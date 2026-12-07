@@ -706,11 +706,11 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 				// `channelNames`, so its eight rows read `Ch 1`-`Ch 8`; the plan says they are all
 				// FM, which is what the row is really about. Keyed on the plan rather than on a
 				// device id, so the OPL family and the OPX arrive here the same way.
-				// **A channel past the plan's coverage is a second half and numbers itself from
-				// one.** The YMF278B declares 18 FM plus five rhythm and says the wavetable half is
-				// not decoded - so channels 23..41 are the 24 PCM voices, and calling them `Ch 24`
-				// upwards would put "Ch 1" nowhere in the mixer. Every other chip's channels fall
-				// inside the plan, so this branch is inert for them.
+				// **The YMF278B's 24 declared channels are the wavetable half.** libvgm hands the
+				// FM half to a linked YMF262 child, which is not a track device yet (stage 2); the
+				// parent's channels are all sample voices, and calling them `FM` was the naming
+				// mistake this branch replaces. Every other chip's channels fall inside the plan,
+				// so the special case is inert for them.
 				// **The OPL family's own name table is bare numbers** ("1".."9"), which tells a reader
 				// less than the fallback below does. Every other FM chip here either ships no table
 				// or ships names this code would not improve on, so the table is used only where it
@@ -728,11 +728,15 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 				const int plannedChannels = plan.melodicCount + plan.oneShotCount + plan.tailMelodicCount;
 				const int beyondPlan = channel - plannedChannels;
 
-				const juce::String name = (tableNames && channelNames[channel] != nullptr)
-					? juce::String (channelNames[channel])
-					: (channel < fmChannels ? ("FM " + juce::String (channel + 1))
-					   : (beyondPlan >= 0 ? ("Ch " + juce::String (beyondPlan + 1))
-										  : ("Ch " + juce::String (channel + 1))));
+				const juce::String name
+					= (tableNames && channelNames[channel] != nullptr)
+						  ? juce::String (channelNames[channel])
+						  : (deviceKind == midi::ChipKind::ymf278b
+								 ? ("WT " + juce::String (channel + 1))
+								 : (channel < fmChannels
+										? ("FM " + juce::String (channel + 1))
+										: (beyondPlan >= 0 ? ("Ch " + juce::String (beyondPlan + 1))
+														   : ("Ch " + juce::String (channel + 1)))));
 				addTrack (channel, name, true, device.id, channel, device.type);
 			}
 		}

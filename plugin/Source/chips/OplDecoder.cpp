@@ -433,6 +433,15 @@ void OplDecoder::attachMemory (const ChipMemory& memory)
 
 void OplDecoder::write (const RegisterWrite& write)
 {
+	// **An OPL3 has two register banks, not five ports.** The YMF278B shares the 0xD0 command and
+	// puts its wavetable file on ports 2-5; reading those as bank 1 was what made a wavetable write
+	// an operator write. The wavetable half has its own decoder now, and this one refuses the file
+	// rather than silently folding it into bank 1.
+	if (write.port > 1)
+	{
+		return;
+	}
+
 	const uint8_t reg = write.reg;
 	const int port = write.port != 0 ? 1 : 0;
 	const uint32_t time = write.sampleTime;

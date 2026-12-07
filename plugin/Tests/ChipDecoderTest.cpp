@@ -40,6 +40,7 @@
 #include "chips/Es5503Decoder.h"
 #include "chips/MikeyDecoder.h"
 #include "chips/Pitch.h"
+#include "chips/Ymf278bDecoder.h"
 #include "formats/vgm/VgmSongLoader.h"
 #include "chips/Msm5232Decoder.h"
 #include "chips/K005289Decoder.h"
@@ -8310,6 +8311,68 @@ void testOpmPatchUsesTheChipsOwnStride (void)
 		check (at (0xBD) == 0xC0, "and both LFO depths, with rhythm left off");
 	}
 
+	/** **The OPL4's wavetable half is a sample player on port 2.** The register file is ten bytes
+		per voice, and the pitch is the step divided by the sample's own cycle - not the step as a
+		frequency. A 100-sample square loop at FN 0 / OCT 1 is 441 Hz, which is the number the row
+		and the MIDI note should both see. */
+	void testYmf278bWavetableVoice (void)
+	{
+		using toybox::chips::ChannelKind;
+		using toybox::chips::ChipConfig;
+		using toybox::chips::ChipMemory;
+		using toybox::chips::RegisterWrite;
+		using toybox::chips::Ymf278bDecoder;
+
+		// Twelve-byte header, then one 100-sample 8-bit square. Start 12, loop 0, and the endpoint
+		// is the chip's negated length: 0x10000 - 100.
+		std::vector<uint8_t> rom (12 + 100, 0);
+		rom[2] = 12;		// start address low; bits 7-6 are the 8-bit format
+		const uint16_t end = (uint16_t) (0x10000u - 100u);
+		rom[5] = (uint8_t) (end & 0xFF);
+		rom[6] = (uint8_t) (end >> 8);
+
+		for (int i = 0; i < 100; ++i)
+		{
+			rom[12 + (std::size_t) i] = (uint8_t) (i < 50 ? 28 : 228);
+		}
+
+		Ymf278bDecoder decoder;
+		decoder.reset (ChipConfig { 28636350u, 44100.0, 0, 44100.0 });
+
+		ChipMemory memory;
+		memory.bytes = &rom;
+		decoder.attachMemory (memory);
+
+		const auto write = [&decoder] (uint16_t reg, uint8_t value)
+		{
+			RegisterWrite w;
+			w.sampleTime = 0;
+			w.port = 2;		// the wavetable register file, not the linked OPL3's banks
+			w.reg = (uint8_t) reg;
+			w.value = value;
+			decoder.write (w);
+		};
+
+		write (0x08, 0x00);		// wave number 0
+		write (0x20, 0x00);		// FN bits 7-0: zero
+		write (0x38, 0x10);		// OCT +1, FN bits 9-8 zero
+		write (0x50, 0x00);		// TL: loudest
+		write (0x68, 0x80);		// key on
+
+		const auto state = decoder.channelState (0);
+		check (state.present, "the OPL4 reports its first wavetable voice");
+		check (state.gate, "and the key bit is a gate");
+		check (state.keyOns == 1, "one key-on was counted");
+		check (decoder.channelKind (0) == ChannelKind::ymf278bPcm, "the voice is a wavetable sample");
+		check (state.wave != nullptr && state.wave->size () == 100,
+			   "the row gets the sample's own hundred-byte shape");
+		check (state.hz > 430.0 && state.hz < 450.0,
+			   "and 441 Hz from one sample per output sample over hundred-sample cycle");
+
+		write (0x68, 0x00);		// key off
+		check (! decoder.channelState (0).gate, "the key bit falling releases the gate");
+	}
+
 int main (void){
 	std::printf ("chip decoder test\n");
 
@@ -8351,6 +8414,7 @@ int main (void){
 	testOpllPatchIsTheInstrumentByte();
 	testOpl2PatchIsBothOperators();
 	testOpl3PatchCarriesBothWaveforms();
+	testYmf278bWavetableVoice();
 	testOpnThreeChannels();
 	testOpnChannelFamilies();
 	testOpnAdpcmBShape();

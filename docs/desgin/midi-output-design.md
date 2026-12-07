@@ -444,7 +444,7 @@ void ToyboxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 | YM2413 | 0–8 | 9–13 | 9–13 是 5 个鼓 |
 | YM3526 / YM3812 | 0–8 | 9–13 | |
 | Y8950 | 0–8 | 9–14 | 14 是 Delta-T |
-| YMF262 / YMF278B | 0–17 | 18–22 | YMF278B 只接 FM 半（§11.2 行 22） |
+| YMF262 / YMF278B | 0–17 | 18–22 | YMF278B 的 FM 半是链接的 YMF262；父设备 24 路是波表半（阶段 1，见 `docs/desgn/2026-12-07-ymf278b-wavetable-visualisation.md`） |
 | YMF271 | 0–11 | — | 12 个 group；某组是 FM 还是 PCM 由歌曲写的 sync 模式决定，能力位是静态的，所以按 FM 报，PCM 组由解码器自己发 one-shot 标记 |
 | AY8910 | 0–2 | — | noise 没有独立 track |
 | SN76496 | 0–2 | 3 | |
@@ -719,7 +719,7 @@ void render (const playback::OutputBusBuffers* buses, int numBuses, int numSampl
 | 19 | FDS | ✗ | — | libvgm 无核心 |
 | 20 | MMC5 | ✗ | — | libvgm 无核心 |
 | 21 | YMF262 | YMF262 | 旋律 1–18 + 5 鼓触发 | |
-| 22 | YMF278B | YMF278B | 旋律 1–18 + 5 鼓触发（仅 FM） | FM 半复用 OPL3 解码器（`0xD0`，端口 0/1）；wavetable 半（端口 2–5）无解码器，将来只能 one-shot |
+| 22 | YMF278B | YMF278B | 波表 1–24（阶段 1）；FM 1–18 + 5 鼓（阶段 2） | 父设备的 24 声道是波表半（`Ymf278bDecoder`，`0xD0` 端口 2–5，0x84 ROM）；FM 半是链接的 YMF262，尚未成为轨道；见 `docs/desgn/2026-12-07-ymf278b-wavetable-visualisation.md` |
 | 23 | VRC7 | ✗ | — | OPLL 变体，有核心后可复用 YM2413 解码器 |
 | 24 | C352 | C352 | 旋律 ×32 | 采样播放器，有音高，C140 的近亲。频率寄存器同样是播放率（`frequency * clock / (288 * 65536)`，与 C140 同一个除数），音符同样由采样自身周期决定（`chips::estimateCycleLength()`，与 C140 共用）。三处不同各有一个用例：①**键开是独立的写**——flag 里的 `0x4000` 不起作用，offset `0x202` 的执行写才启动所有请求过的声部（键关同理：`0x2000` 加执行写），执行后请求位被清掉，第二次执行写不再触发；②**寄存器是 16 位整字**，`0xE1` 一次带 16 位大端 offset（bit 15 选第二片）与 16 位大端值，读取器把值的高/低字节放进 `RegisterWrite::value`/`value2`；③**采样地址是 `(bank << 16) | start`** 并按 ROM 容量（2 的幂）取掩码，所以 bank 1 是同一偏移再向里 64 KB。结束地址结束不循环的声部；置 loop 位（`0x0002`）后只有键关能停。μ-law 采样先按 `c352.c` 的表解码再测周期；测不出周期的退回 `chips::quantisePlaybackRate()`，根音取芯片自身码率 `clock / 576`（0x8000 即中央 C，寄存器顶高一个八度）。ROM 来自 `0x67` 的 `0x92` 块（`assembleRom(reader, 0x92, 32 MB)`）；头部时钟按 libvgm 的读法 `hdr[0xDC] * 72 / hdr[0xD6]`。`c352.vgm` 用一次执行写同时键开两个声部（voice 0 靠结束地址、voice 1（循环、采样在 bank 1）靠键关），`[13]` 实测两轨各 4 个音符、A4/A5、rms 0.21。**真实曲目**：`test_file/c352` 的两首 Galaga 小曲（Ship Captured / Ship Recovered，头部时钟 24 576 000、divider 72）实测 3 轨全部有声且音符对齐（Ch 1/2/3 = 21/20/12 个音符），并暴露了一个生成资产抓不到的问题——**整首曲子靠一个 16 字节的单周期波表**（`wave_start` 0x23A、`wave_end` 0x249、loop 回 0x23A、ROM 块只传 16 字节载荷），比自相关窗口还短，测不出周期就退回根音，于是全曲低了 40 个半音（Ch 1 报 36，实际是 E5）。修法：loop 短于 256 字节（`kSingleCycleBytes`）且测不出周期时，把 loop 长度当作一个周期；同时 `wave_end` 是**闭区间**（核心先取样再判断结束，`c352.c` 的 `C352_fetch_sample`），区域与 loop 都要 +1 字节——16 与 15 字节差一个半音。修复后两首曲子是同一段下行三度旋律的 C 大调与 A 大调版本（Ch1 76/72/74/71/72/69…），单测 `a one-cycle wavetable loop of sixteen bytes at 7040 a second is A4` 钉住这条规则 |
 | 25 | YM3526 | YM3526 | 旋律 1–9 + 5 鼓触发 | |
@@ -784,7 +784,7 @@ void render (const playback::OutputBusBuffers* buses, int numBuses, int numSampl
 **优先级**
 
 1. 方波/波形 PSG：X1_010——都是「周期→音高」，`chips/Pitch.h` 的曲线直接可用，单个解码器约 100–200 行，测试全在 `vgm_chip_test` 里。（HuC6280、K051649、SAA1099、POKEY、WSwan 已按此路径完成。）
-2. FM：YMF271——已完成（见 §11.2 表行 35）。（YMF278B 的 FM 半已按此路径完成，见 §11.2 表行 22。YMZ280B 原属这一批，已**搁置**：vgmrips 的成套录音是“一条长样本、一路发声”，验收条件③“真实曲目的 note-on 数非零”只能得到 1 个音符，见 `docs/memo/2026-10-20-ymz280b-shelved.md`。）
+2. FM：YMF271——已完成（见 §11.2 表行 35）。（YMF278B 的波表半已在阶段 1 接入，FM 半仍是链接的 YMF262，阶段 2 才成为轨道；见 §11.2 表行 22。YMZ280B 原属这一批，已**搁置**：vgmrips 的成套录音是“一条长样本、一路发声”，验收条件③“真实曲目的 note-on 数非零”只能得到 1 个音符，见 `docs/memo/2026-10-20-ymz280b-shelved.md`。）
 3. 带音高的采样播放器：C140（**已完成**，见 §11.2 表行 6）、C352（**已完成**，见 §11.2 表行 24）、K053260（**已完成**，见 §11.2 表行 39）、K054539（**已完成**，见 §11.2 表行 40）、QSound（**已完成**，见 §11.2 表行 37）、GA20（**已完成**，见 §11.2 表行 38）、ES5503（**已完成**，见 §11.2 表行 51）——音高来自步进/采样率，需要「步进→音分 + 根音」的换算，与 ADPCM-B 的根音问题同型（§11.1）。C140 与 C352 已经把两件共用件放进 `chips/Pitch.h`：`chips::quantisePlaybackRate (rate, rootRate, finePitch)` 把根音做成参数而不是常量，`chips::estimateCycleLength (waveform, loopOffset, loopLength)` 从 ROM 里测出一个周期的长度（自相关取最强局部峰，再按 loop 是整数个周期吸附，识别不出的返回 0）——M4 余下的七项只提供自己的 rate、根音与采样波形即可，不要再各写一份换算或测周期。
 4. 无音高的：PWM、uPD7759、OKIM6258——收益最小，最后做。
 

@@ -221,6 +221,7 @@ target_sources(VGMToybox PRIVATE
 	Source/chips/Ga20Decoder.cpp
 	Source/chips/SegaPcmDecoder.cpp
 	Source/chips/Ymf271Decoder.cpp
+	Source/chips/Ymf278bDecoder.cpp
 	Source/chips/Ymz280bDecoder.cpp
 	Source/chips/Sn76489Decoder.cpp
 	Source/chips/OpmDecoder.cpp
@@ -446,6 +447,7 @@ add_executable(vgm_mixer_test EXCLUDE_FROM_ALL
 	Source/chips/Ga20Decoder.cpp
 	Source/chips/SegaPcmDecoder.cpp
 	Source/chips/Ymf271Decoder.cpp
+	Source/chips/Ymf278bDecoder.cpp
 	Source/chips/Ymz280bDecoder.cpp
 	Source/chips/Sn76489Decoder.cpp
 	Source/chips/OpmDecoder.cpp
@@ -648,6 +650,7 @@ Source/playback/WaveformSource.cpp
 	Source/chips/Ga20Decoder.cpp
 	Source/chips/SegaPcmDecoder.cpp
 	Source/chips/Ymf271Decoder.cpp
+	Source/chips/Ymf278bDecoder.cpp
 	Source/chips/Ymz280bDecoder.cpp
 	Source/chips/Sn76489Decoder.cpp
 	Source/chips/OpmDecoder.cpp

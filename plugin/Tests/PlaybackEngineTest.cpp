@@ -2279,21 +2279,16 @@ int main (int argc, char* argv[])
 		}
 		else if (asset == "opl4.vgm")
 		{
-			// **Nothing, on purpose, and this asset is the poorer for it.**
+			// **This asset is the FM half only, and stage 1 draws the wavetable half.**
 			//
-			// `channelPlanFor (ymf278b)` is `{18, 5, 0}` and says so in as many words: "the OPL3
-			// half; the wavetable half is not decoded". The device reports 24 channels, so the one
-			// wavetable row is channel 23 - `Ch 1` in the row list, **silent** (`rms 0.0000`), and
-			// the ten wavetable channels these expectations used to name never exist here.
+			// `opl4.vgm` writes ports 0/1 (the linked YMF262). The parent YMF278B's 24 rows are
+			// now the wavetable voices, so this file has no rows of its own until the FM child
+			// becomes a track device. The old `Ch 1`/`Ch 10` expectations were the two FM notes
+			// under a name the naming fix had already removed.
 			//
-			// They looked satisfied before only because the naming called every melodic channel
-			// `FM`, so neither name was found: the assertion failed for the wrong reason and had
-			// been failing since long before this file noticed.
-			//
-			// **TODO (trigger: the YMF278B's wavetable half is decoded into tracks)** - put
-			// `Ch 1` and `Ch 10` back, with their times and pitches. The OPL3 half of this asset is
-			// still covered by the sections above, which is why removing these costs less than
-			// leaving an assertion that cannot be satisfied.
+			// **TODO (trigger: the linked YMF262 is a track device)** - put `FM 1` and `FM 10`
+			// back, with their times and pitches. The wavetable half is covered by the generated
+			// asset in `chip decoder test`, not by this FM-only file.
 		}
 		else if (asset == "ym2610.vgm")
 		{

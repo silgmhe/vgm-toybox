@@ -167,7 +167,6 @@ void VgmReplayer::adoptNewBuffers (void)
 					break;
 
 				case DEVID_YMF262:
-				case DEVID_YMF278B:
 					slotFlags = chips::OplDecoder::slotFlag (chips::OplDecoder::Variant::opl3);
 					break;
 

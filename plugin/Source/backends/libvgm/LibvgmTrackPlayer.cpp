@@ -1000,7 +1000,9 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 				// Keyed on the kind, not on a device id: the OPL family and the OPX will arrive
 				// the same way, and each of them should say `FM n` without another edit here.
 				const bool fm = kind == chips::ChannelKind::fm || kind == chips::ChannelKind::fmDrum;
-				channelName = (fm ? "FM " : "Ch ") + std::to_string (channel + 1);
+				const bool wavetableSample = kind == chips::ChannelKind::ymf278bPcm;
+				channelName = (fm ? "FM " : (wavetableSample ? "WT " : "Ch "))
+							  + std::to_string (channel + 1);
 			}
 
 			auto state = playback::channelFromChip (

@@ -30,6 +30,7 @@
 #include "chips/WswanDecoder.h"
 #include "chips/X1_010Decoder.h"
 #include "chips/Ymf271Decoder.h"
+#include "chips/Ymf278bDecoder.h"
 #include "chips/Ymz280bDecoder.h"
 #include "chips/GbcApuDecoder.h"
 #include "chips/NesApuDecoder.h"
@@ -178,7 +179,12 @@ void ChipWriteRouter::route (const midi::SongIr& ir, const chips::RegisterWrite&
 		decoders.decoder<chips::OplDecoder> ().queue (deviceFor (DEVID_YMF262, instance), reg, value, time, port);
 		break;
 	case midi::ChipKind::ymf278b:
-		decoders.decoder<chips::OplDecoder> ().queue (deviceFor (DEVID_YMF278B, instance), reg, value, time, port);
+		// **The 24 voices on port 2 are the wavetable half.** The OPL3 decoder used to receive
+		// these too and coerced any non-zero port to bank 1 (`OplDecoder.cpp:437`), so wavetable
+		// operator writes landed in the FM file. Ports 0 and 1 are the linked YMF262 and are stage 2;
+		// the decoder ignores them rather than misreading them.
+		decoders.decoder<chips::Ymf278bDecoder> ().queue (deviceFor (DEVID_YMF278B, instance), reg,
+														 value, time, port);
 		break;
 	case midi::ChipKind::ym2612:
 		decoders.decoder<chips::OpnDecoder> ().queue (deviceFor (DEVID_YM2612, instance), reg, value, time, port);

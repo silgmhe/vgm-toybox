@@ -29,7 +29,7 @@ namespace
 		/* ym3526      */ { 9,  5, 0 },
 		/* y8950       */ { 9,  6, 0 },	// nine FM, five rhythm, Delta-T
 		/* ymf262      */ { 18, 5, 0 },
-		/* ymf278b     */ { 18, 5, 0 },	// the OPL3 half; the wavetable half is not decoded
+		/* ymf278b     */ { 24, 0, 0 },	// the wavetable half; the FM half is a linked YMF262
 		/* ym2612      */ { 6,  1, 0 },	// six FM, then the DAC's trigger
 		/* ym2203      */ { 3,  0, 3 },	// three FM, then its linked SSG
 		/* ym2608      */ { 6,  6, 4 },	// six FM, six ADPCM-A triggers, ADPCM-B + SSG
@@ -110,8 +110,9 @@ bool carriesFm (ChipKind kind)
 	// `melodicCount`, because that number is also non-zero for every sample player.
 	//
 	// `ymz280b` sits in that block of the enum and is **not** here: it is a sample player, and its
-	// "real pitch register" is what put it there. `ymf278b` and `y8950` are their FM halves only -
-	// their PCM halves have kinds of their own.
+	// "real pitch register" is what put it there. `y8950` is its FM half only; `ymf278b` is the
+	// opposite - the 24 wavetable voices are the device libvgm reports, and the FM half is the
+	// linked YMF262, which stage 2 will give tracks of its own.
 	switch (kind)
 	{
 	case ChipKind::ym2413:
@@ -119,7 +120,6 @@ bool carriesFm (ChipKind kind)
 	case ChipKind::ym3526:
 	case ChipKind::y8950:
 	case ChipKind::ymf262:
-	case ChipKind::ymf278b:
 	case ChipKind::ym2612:
 	case ChipKind::ym2203:
 	case ChipKind::ym2608:

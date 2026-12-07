@@ -43,6 +43,7 @@
 #include "chips/Rf5c68Decoder.h"
 #include "chips/X1_010Decoder.h"
 #include "chips/Ymf271Decoder.h"
+#include "chips/Ymf278bDecoder.h"
 #include "chips/Ymz280bDecoder.h"
 #include "chips/Saa1099Decoder.h"
 #include "chips/Sn76489Decoder.h"
@@ -202,6 +203,7 @@ namespace
 			flushDecoded (router.decoder<chips::SegaPcmDecoder> (), ir, lastSampleTime);
 			flushDecoded (router.decoder<chips::Es5503Decoder> (), ir, lastSampleTime);
 			flushDecoded (router.decoder<chips::Ymf271Decoder> (), ir, lastSampleTime);
+			flushDecoded (router.decoder<chips::Ymf278bDecoder> (), ir, lastSampleTime);
 			flushDecoded (router.decoder<chips::Ymz280bDecoder> (), ir, lastSampleTime);
 
 			return std::move (stream);
@@ -494,7 +496,6 @@ namespace
 				return chips::OplDecoder::Variant::opll;
 
 			case DEVID_YMF262:
-			case DEVID_YMF278B:	// the OPL4's FM half is register-compatible with an OPL3
 				return chips::OplDecoder::Variant::opl3;
 
 			default:
@@ -524,13 +525,6 @@ namespace
 				uint32_t clock = (info.devCfg != nullptr && info.devCfg->clock > 0)
 										  ? info.devCfg->clock
 										  : fallbackClock;
-
-				// the OPL4 clocks its linked OPL3 at 8/19 of its own clock (libvgm's
-				// init_opl3_devinfo does the same), so the pitch table needs that clock
-				if (info.type == DEVID_YMF278B)
-				{
-					clock = clock * 8u / 19u;
-				}
 
 				chips::OplDecoder decoder (variant, adpcm);
 				decoder.reset (chips::ChipConfig { clock, tickRate });
