@@ -7,10 +7,12 @@
 #include "utils/MemoryLoader.h"
 
 #include "LibvgmMuteIsolation.h"
+#include "Yrw801Rom.h"
 #include "emu/SoundDevs.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "playback/ChannelFromChip.h"
 #include "settings/SettingsStore.h"
@@ -31,6 +33,39 @@ namespace toybox::backends::libvgm
 			that a row does not stay lit on its own.
 		*/
 		constexpr int kHitBlocks = 16;
+
+		/** **The one file the player may ask for, served from the binary.** libvgm's VGMPlayer
+			requests `yrw801.rom` for an OPL4 song that leaves the MoonSound ROM out; there is no
+			file next to a plugin bundle, and the bytes are already compiled in. */
+		DATA_LOADER* requestBuiltInRom (void*, PlayerBase*, const char* fileName)
+		{
+			if (fileName == nullptr || std::strcmp (fileName, "yrw801.rom") != 0)
+			{
+				return nullptr;
+			}
+
+			const auto& rom = yrw801Rom ();
+
+			if (rom.empty ())
+			{
+				return nullptr;
+			}
+
+			DATA_LOADER* loader = MemoryLoader_Init (rom.data (), (uint32_t) rom.size ());
+
+			if (loader == nullptr)
+			{
+				return nullptr;
+			}
+
+			if (DataLoader_Load (loader) == 0)
+			{
+				return loader;
+			}
+
+			DataLoader_Deinit (loader);
+			return nullptr;
+		}
 	}
 
 
@@ -90,6 +125,7 @@ LibvgmTrackPlayer::LibvgmTrackPlayer (void)
 	playerEngine.RegisterPlayerEngine (new GYMPlayer);
 	playerEngine.SetEventCallback (eventCallback, this);
 	playerEngine.SetLogCallback (logCallback, nullptr);
+	playerEngine.SetFileReqCallback (requestBuiltInRom, nullptr);
 }
 
 LibvgmTrackPlayer::~LibvgmTrackPlayer (void)

@@ -34,8 +34,13 @@ public:
 	Ymf278bDecoder();
 	~Ymf278bDecoder() override;
 
-	/** The 0x84 block is the chip's sample ROM. Its address space is 22 bits (4 MB). */
-	static constexpr ChipRequirements kRequirements { 28636350u, true, 0x84, 1u << 22, false, false };
+	/** **Two memories: the 0x84 ROM and the 0x87 RAM.** MoonSound has a 2 MB YRW801 ROM at 0 and
+		a 640 KB sample RAM behind it; a song may upload either or both. The ROM is 4 MB addressable
+		on the chip, the RAM is a separate device that starts where the ROM ends. */
+	static constexpr ChipRequirements kRequirements {
+		28636350u, true, 0x84, 1u << 22, false, false,
+		0x87, 640u * 1024u
+	};
 
 	void reset (const ChipConfig& config) override;
 	void write (const RegisterWrite& write) override;
@@ -50,6 +55,7 @@ public:
 	bool isDrum (int channel) const override;
 
 	void attachMemory (const ChipMemory& memory) override;
+	void attachSecondaryMemory (const ChipMemory& memory) override;
 
 private:
 	struct Impl;

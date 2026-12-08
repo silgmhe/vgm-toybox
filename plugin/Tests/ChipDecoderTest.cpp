@@ -8373,6 +8373,69 @@ void testOpmPatchUsesTheChipsOwnStride (void)
 		check (! decoder.channelState (0).gate, "the key bit falling releases the gate");
 	}
 
+	/** **The 0x87 half is RAM behind the ROM.** A MoonSound wave 384 lives at `0x200000` and its
+		sample at `0x201200`; the decoder has to read the header out of the RAM image and the sample
+		from the same image, not look for either in the ROM. */
+	void testYmf278bRamWave (void)
+	{
+		using toybox::chips::ChipConfig;
+		using toybox::chips::ChipMemory;
+		using toybox::chips::RegisterWrite;
+		using toybox::chips::Ymf278bDecoder;
+
+		std::vector<uint8_t> rom (0x200000, 0);
+		std::vector<uint8_t> ram (0x1200 + 100, 0);
+
+		// Header at RAM offset 0: 8-bit, start 0x201200, loop 0, 100-sample negated end.
+		ram[0] = 0x20;
+		ram[1] = 0x12;
+		ram[2] = 0x00;
+		const uint16_t end = (uint16_t) (0x10000u - 100u);
+		ram[5] = (uint8_t) (end & 0xFF);
+		ram[6] = (uint8_t) (end >> 8);
+
+		for (int i = 0; i < 100; ++i)
+		{
+			ram[0x1200 + (std::size_t) i] = (uint8_t) (i < 50 ? 28 : 228);
+		}
+
+		Ymf278bDecoder decoder;
+		decoder.reset (ChipConfig { 28636350u, 44100.0, 0, 44100.0 });
+
+		ChipMemory romMemory;
+		romMemory.bytes = &rom;
+		decoder.attachMemory (romMemory);
+
+		ChipMemory ramMemory;
+		ramMemory.bytes = &ram;
+		ramMemory.type = 0x87;
+		decoder.attachSecondaryMemory (ramMemory);
+
+		const auto write = [&decoder] (uint16_t reg, uint8_t value)
+		{
+			RegisterWrite w;
+			w.sampleTime = 0;
+			w.port = 2;
+			w.reg = (uint8_t) reg;
+			w.value = value;
+			decoder.write (w);
+		};
+
+		write (0x02, 0x10);		// header base 4 -> 0x200000
+		write (0x08, 0x80);		// wave 0x180: low byte
+		write (0x20, 0x01);		// wave bit 8, FN low zero
+		write (0x38, 0x10);		// OCT +1
+		write (0x50, 0x00);
+		write (0x68, 0x80);		// key on
+
+		const auto state = decoder.channelState (0);
+		check (state.gate, "the RAM voice keys on");
+		check (state.wave != nullptr && state.wave->size () == 100,
+			   "the sample comes from the 0x87 image behind the ROM");
+		check (state.hz > 430.0 && state.hz < 450.0,
+			   "and its 100-sample cycle at FN 0/OCT 1 is 441 Hz");
+	}
+
 int main (void){
 	std::printf ("chip decoder test\n");
 
@@ -8415,6 +8478,7 @@ int main (void){
 	testOpl2PatchIsBothOperators();
 	testOpl3PatchCarriesBothWaveforms();
 	testYmf278bWavetableVoice();
+	testYmf278bRamWave();
 	testOpnThreeChannels();
 	testOpnChannelFamilies();
 	testOpnAdpcmBShape();

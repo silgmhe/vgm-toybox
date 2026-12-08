@@ -261,6 +261,7 @@ target_sources(VGMToybox PRIVATE
 	Source/backends/libvgm/MidiSequenceBuilder.cpp
 	Source/backends/libvgm/VgmCommandReader.cpp
 	Source/backends/libvgm/VgmReplayer.cpp
+	Source/backends/libvgm/Yrw801Rom.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
 	Source/backends/libvgm/LibvgmSongInstance.cpp
 	Source/backends/libvgm/LibvgmTrackPlayer.cpp
@@ -355,6 +356,17 @@ juce_add_binary_data(VGMToyboxI18n
 		assets/i18n/en.lang
 		assets/i18n/zh-Hans.lang)
 target_link_libraries(VGMToybox PUBLIC VGMToyboxI18n)
+
+# **The MoonSound sample ROM is part of the hardware, not of a song.** OPL4 rips leave it out and
+# ask the player to bring `yrw801.rom`; the audio player and the wavetable decoder both need the
+# same 2 MB, and a file next to the executable would be a second source that can go missing. It is
+# compiled in, like the translations, and shared through `Yrw801Rom`.
+juce_add_binary_data(VGMToyboxYrw801
+	HEADER_NAME Yrw801Data.h
+	NAMESPACE Yrw801Data
+	SOURCES
+		assets/rom/yrw801.rom)
+target_link_libraries(VGMToybox PUBLIC VGMToyboxYrw801)
 
 # The JUCE configuration *every* target in this project compiles with.
 #
@@ -493,6 +505,7 @@ add_executable(vgm_mixer_test EXCLUDE_FROM_ALL
 	Source/backends/libvgm/MidiSequenceBuilder.cpp
 	Source/backends/libvgm/VgmCommandReader.cpp
 	Source/backends/libvgm/VgmReplayer.cpp
+	Source/backends/libvgm/Yrw801Rom.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
 	Source/backends/libvgm/LibvgmSongInstance.cpp
 	Source/backends/libvgm/LibvgmTrackPlayer.cpp
@@ -843,6 +856,7 @@ target_link_libraries(vgm_mixer_test PRIVATE
 	# preference before it builds the MIDI sequence (design doc section 15)
 	juce::juce_data_structures
 	juce::juce_recommended_config_flags
+	VGMToyboxYrw801
 )
 
 # --- CTest -------------------------------------------------------------------------------------

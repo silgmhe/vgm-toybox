@@ -12,6 +12,7 @@
 #include "chips/GbcApuDecoder.h"
 #include "chips/NesApuDecoder.h"
 #include "chips/OplDecoder.h"
+#include "Yrw801Rom.h"
 #include "chips/OpnDecoder.h"
 
 #include "emu/cores/fmopn_2608rom.h"
@@ -252,6 +253,22 @@ void VgmReplayer::adoptNewBuffers (void)
 					attached.bytes = image.get ();
 					attached.banking = banking;
 					decoder->attachMemory (attached);	// the decoder copies what it needs
+				}
+				else if (device != nullptr && device->type == DEVID_YMF278B)
+				{
+					// **The MoonSound ROM is hardware, not song data.** A MoonDriver rip carries
+					// only its 0x87 RAM and expects `yrw801.rom` from the player; the binary data
+					// target is that ROM, and the decoder needs its 2 MB before it can map the RAM
+					// at 0x200000.
+					const auto& builtIn = yrw801Rom ();
+
+					if (! builtIn.empty ())
+					{
+						chips::ChipMemory attached;
+						attached.bytes = &builtIn;
+						attached.type = 0x84;
+						decoder->attachMemory (attached);
+					}
 				}
 
 				attachRhythmRom (*decoder, slotFlags);

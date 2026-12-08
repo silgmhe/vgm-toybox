@@ -9,6 +9,7 @@
 
 #include "ChipMemoryAssembly.h"
 #include "ChipWriteRouter.h"
+#include "Yrw801Rom.h"
 #include "VgmCommandReader.h"
 #include "formats/vgm/VgmSongLoader.h"
 #include "midi/NoteStream.h"
@@ -595,6 +596,48 @@ namespace
 				if (requirements.hasMemory)
 				{
 					decoder.attachMemory (memory);
+
+					if ((memory.bytes == nullptr || memory.bytes->empty ())
+						&& device->second->type == DEVID_YMF278B)
+					{
+						const auto& builtIn = yrw801Rom ();
+
+						if (! builtIn.empty ())
+						{
+							chips::ChipMemory attached;
+							attached.bytes = &builtIn;
+							attached.type = 0x84;
+							decoder.attachMemory (attached);
+						}
+					}
+				}
+
+				// The images a decoder asks for beyond the first: the YMF278B's 0x87 sample RAM
+				// arrives here, and the OPN family's Delta-T uses its own dedicated path.
+				const uint8_t extraTypes[2] = { requirements.secondaryMemoryType,
+												requirements.alternateMemoryType };
+				const std::size_t extraBytes[2] = { requirements.secondaryMemoryBytes,
+													requirements.alternateMemoryBytes };
+
+				for (int extra = 0; extra < 2; ++extra)
+				{
+					if (extraTypes[extra] == 0)
+					{
+						continue;
+					}
+
+					const std::vector<uint8_t> secondary
+						= memory::rom (ir, extraTypes[extra], extraBytes[extra], false);
+
+					if (secondary.empty ())
+					{
+						continue;
+					}
+
+					chips::ChipMemory attached;
+					attached.bytes = &secondary;
+					attached.type = extraTypes[extra];
+					decoder.attachSecondaryMemory (attached);
 				}
 
 				const int channelOffset = (scope == DecoderScope::opnSsg

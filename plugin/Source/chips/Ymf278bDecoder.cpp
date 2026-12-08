@@ -116,6 +116,7 @@ struct Ymf278bDecoder::Impl
 	std::array<Voice, kVoices> voices {};
 	std::array<VoiceNoteTable, kVoices> tables {};
 	std::vector<uint8_t> rom;
+	std::vector<uint8_t> ram;		// 0x87: MoonSound's sample RAM, after the ROM
 	mutable std::map<uint32_t, Sample> samples;
 
 	double clock = 28636350.0;
@@ -148,9 +149,49 @@ struct Ymf278bDecoder::Impl
 		return (uint32_t) header * 0x80000u + (uint32_t) (wave - 384) * 12u;
 	}
 
+	uint32_t ramBase (void) const
+	{
+		return (uint32_t) rom.size ();
+	}
+
+	/** Bytes available from `address` inside the region that owns it, or 0 when unmapped. */
+	uint32_t availableFrom (uint32_t address) const
+	{
+		if (address < rom.size ())
+		{
+			return (uint32_t) rom.size () - address;
+		}
+
+		const uint32_t base = ramBase ();
+
+		if (address >= base && address - base < ram.size ())
+		{
+			return (uint32_t) ram.size () - (address - base);
+		}
+
+		return 0;
+	}
+
+	bool readable (uint32_t address, uint32_t length) const
+	{
+		return length <= availableFrom (address);
+	}
+
 	uint8_t byteAt (uint32_t address) const
 	{
-		return address < rom.size () ? rom[address] : 0;
+		if (address < rom.size ())
+		{
+			return rom[address];
+		}
+
+		const uint32_t base = ramBase ();
+
+		if (address >= base && address - base < ram.size ())
+		{
+			return ram[address - base];
+		}
+
+		return 0;
 	}
 
 	/** The sample's own shape and period. Length and endpoint follow `ymf278b_getSample` and
@@ -170,7 +211,7 @@ struct Ymf278bDecoder::Impl
 		Sample sample;
 		const uint32_t headerBytes = headerAddress (wave);
 
-		if (headerBytes + 12u > rom.size ())
+		if (! readable (headerBytes, 12u))
 		{
 			samples.emplace (key, sample);
 			return sample;
@@ -186,7 +227,7 @@ struct Ymf278bDecoder::Impl
 										 | ((uint16_t) byteAt (headerBytes + 5) << 8));
 		sample.length = 0x10000u - (uint32_t) end;
 
-		if (sample.start >= rom.size () || sample.length == 0)
+		if (sample.length == 0 || availableFrom (sample.start) == 0)
 		{
 			samples.emplace (key, sample);
 			return sample;
@@ -194,7 +235,7 @@ struct Ymf278bDecoder::Impl
 
 		// The three widths read a different number of bytes per sample, so the span has to be
 		// clamped in samples - not bytes - or a 12-bit voice reads past the image.
-		const std::size_t available = rom.size () - sample.start;
+		const std::size_t available = availableFrom (sample.start);
 		std::size_t limit = available;
 
 		if (sample.bits == 2)
@@ -319,6 +360,26 @@ void Ymf278bDecoder::attachMemory (const ChipMemory& memory)
 	if (memory.bytes != nullptr && ! memory.bytes->empty ())
 	{
 		impl->rom = *memory.bytes;
+	}
+
+	impl->samples.clear ();
+}
+
+void Ymf278bDecoder::attachSecondaryMemory (const ChipMemory& memory)
+{
+	if (memory.bytes == nullptr || memory.bytes->empty ())
+	{
+		return;
+	}
+
+	impl->ram = *memory.bytes;
+
+	// **The RAM starts after the ROM, and MoonSound's ROM is 2 MB.** A song that uploads only
+	// 0x87 still addresses its wave table at `0x200000`; keeping the ROM at its hardware size
+	// (zero-filled when no 0x84 block exists) is what puts the RAM where the driver expects it.
+	if (impl->rom.size () < 0x200000u)
+	{
+		impl->rom.resize (0x200000u, 0);
 	}
 
 	impl->samples.clear ();
