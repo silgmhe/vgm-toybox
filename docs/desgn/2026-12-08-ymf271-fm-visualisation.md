@@ -3,7 +3,7 @@
 > 2026-12-08。回答「OPX 的 12 行什么时候能像 OPM/OPL 那样画出整个音符」。
 >
 > 结论：**sync 0 / 2 的组现在有整音波形**，走的是和其它 FM 芯片同一条路——抓 `VoicePatch`，用内核自己渲染。
-> sync 1 与 sync 3 不做，理由见 §5；PCM 行只改名、不做波形，见 §6。
+> sync 1 的整音波形不做，sync 3 的四路采样仍是一击（理由见 §5、§6）；PCM 行只改名、不做波形。
 
 ## 一、芯片：四种模式，按组切换
 
@@ -54,16 +54,16 @@ sync:    3 0 0 0 3 0 0 0 3 0  0  0
 |---|---|---|---|
 | M1 | sync 0/2 组的整音波形 | `01 Title Demo` 的 9 个 FM 行有波形、音符名与 `--notes` 一致；`fmOutputBits` 实测 14 | **完成**（2026-12-08） |
 | M2 | 行名按歌曲的 sync 区分 FM/PCM | `01 Title Demo` 显示 `PCM 1/2/3` 与 `FM 1..9`；`08 Destruction Mission` 同样 | **完成**（2026-12-08） |
-| M3 | 单元测试 | `testYmf271ReachesFullScale`（峰 1.000）、`testYmf271RequestedPitchIsWhatComesOut`（440 → 440，核心 44 100）、`testOpxCapturePatch`（sync 字节在前、4×15、无键位、sync 3 拒绝） | **完成**（2026-12-08） |
+| M3 | 单元测试 | `testYmf271ReachesFullScale`（峰 1.000）、`testYmf271RequestedPitchIsWhatComesOut`（440 → 440，核心 44 100）、`testOpxCapturePatch`（sync 字节在前、4×15、无键位、sync 3 拒绝、sync 2 只取 3 bank） | **完成**（2026-12-08） |
 | M4 | PCM 半的真实波形 | 用 `0x85` ROM 量周期、画采样、标真音高 | **未开始**（见 §6） |
-| M5 | sync 1 / 2 | 一个 group 两个声部的 patch 与两行 | **未开始**（见 §5） |
+| M5 | sync 1（一个 group 两个声部） | 两路的 patch 与两行/一行的显示规则；目前 `capturePatch` 明确返回 false | **未开始**（见 §5） |
 
 当前基线：`ctest` 55/55；`01 Title Demo` 面板实测 6 条 FM 行各渲染 **70 560 样本 @ 44 100**（1.6 s）。
 
-## 五、为什么 sync 1 与 sync 2 不在这一版
+## 五、sync 2 已支持，sync 1 不做
 
-- **sync 1 是一个 group 两个声部**（bank 0/2 一对、1/3 一对，各有自己的算法与键位）。我们的行模型是「一行 = 一个 group」，一个 patch 描述不了两路，硬做会把第二路画成第一路的音色。
-- **sync 2 是 3 算子 FM + 1 个 PCM slot**：FM 那半可以做成 patch（bank 0–2），但 PCM slot 只能继续当一击。测试素材里没有一首用这两个模式，所以没有可验收的样本；`capturePatch` 对 sync 1 明确返回 false，而不是给一个半对的形状。
+- **sync 2（3 算子 FM + 1 个 PCM）已经支持**：`capturePatch` 取 bank 0–2，sync 字节在前；第四个 slot 是采样，本来就不属于这个 patch，它的按键仍按 PCM 一击处理。**但没有一首真实曲目用它**，所以只有单元测试覆盖「patch 的形状」（`testOpxCapturePatch` 的 sync 2 段），没有内核级的渲染断言——这份支持目前是「读懂了内核 + 能被单测调用」，不是「听过」。
+- **sync 1 不做**：它是一个 group **两个声部**（bank 0/2 一对、1/3 一对，各有自己的算法与键位）。我们的行模型是「一行 = 一个 group」，一个 patch 描述不了两路，硬做会把第二路画成第一路的音色——那是错的图，不是缺的图。所以 `capturePatch` 对它明确返回 false，行回退成一周期形状（和没有音符时一样）。
 
 ## 六、已知限制
 

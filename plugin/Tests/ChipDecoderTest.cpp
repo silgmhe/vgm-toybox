@@ -3189,6 +3189,25 @@ namespace
 			}
 
 			check (! decoder.capturePatch (0, patch), "a sync-3 group is not one FM patch");
+
+			// **Sync 2 is three operators plus a PCM slot**, so its patch is the three banks that
+			// make the voice - the fourth slot is the sample, not an operator.
+			Stream threeOperator;
+			writeOpx (threeOperator, 0, 6, 0x0, 2, 0x02);		// group 2: 3-op FM + PCM
+			startOpxFm (threeOperator, 2, 0x04);				// algorithm 4: S2 and S3 carry
+			writeOpx (threeOperator, 100, 0, 0x0, 2, 0x01);	// key on the key bank
+
+			toybox::chips::Ymf271Decoder second;
+			second.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+
+			for (const auto& write : threeOperator.writes)
+			{
+				second.write (write);
+			}
+
+			check (second.capturePatch (2, patch), "a sync-2 group's FM half is one patch");
+			check (patch.regs.size () == 1 + 3 * 15, "sync 2 captures three banks, not four");
+			check (patch.regs.front ().first == 0x602, "and its sync byte still leads");
 		}
 
 		/** In PCM mode the port is the bank and the address's low nibble the group - and the
