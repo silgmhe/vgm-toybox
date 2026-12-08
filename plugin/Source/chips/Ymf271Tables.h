@@ -1,0 +1,132 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace toybox::chips::opx
+{
+
+/** **One set of tables for the YMF271, shared by the decoder and the renderer.**
+
+	Both sides need the same three facts - which group an address names, which slots a group's
+	algorithm makes audible, and what `fns / block / multiple` mean in hertz - and both used to be
+	the only place they existed. A second copy in the renderer would be a second answer to "what
+	pitch is this patch", which is the kind of pair that stays in agreement until someone fixes one
+	of them.
+
+	Numbers and their reasons come from `ymf271.c`; the line numbers in the comments are where.
+*/
+
+constexpr int kBanks = 4;
+constexpr int kGroups = 12;
+constexpr int kSlots = kBanks * kGroups;
+
+/** Channel output levels 13..15 are -96 dB in the core's attenuation table, i.e. silence. */
+constexpr int kSilentLevel = 13;
+
+/** A pitch word packs the twelve-bit FNS at the bottom, a four-bit multiple above it, and the
+	block in the high nibble of whichever byte holds FNS's top four bits. */
+constexpr uint32_t kFnsMask = 0x0FFF;
+constexpr int kMultipleShift = 12;
+constexpr uint32_t kMultipleMask = 0x0F;
+constexpr uint32_t kBlockMask = 0x0F;
+
+/** `ymf271.c:409-437`: the FM step is `2*fns * pow[block] * multiple * 1024 / (536870912/65536)`,
+	which reduces to `fns * pow[block] * multiple / 4` table entries per sample. One period is
+	`1024 << 16` of those, so hertz is `rate * fns * pow[block] * multiple / 2^28`. */
+constexpr double kStepDivisor = 268435456.0;
+
+/** `ymf271.c:278`. **Not monotonic in the index**: block 8 is 0.5 and block 0 is 128, so the
+	frequency order runs 8..15 then 0..7. Every FM group in the test set stays inside 0-6. */
+constexpr double kPowTable[16] = { 128, 256, 512, 1024, 2048, 4096, 8192, 16384,
+								   0.5, 1, 2, 4, 8, 16, 32, 64 };
+
+/** `ymf271.c:276`: index 0 is *half* speed, not one. */
+constexpr double kMultipleTable[16] = { 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+
+/** `ymf271.c` `fm_tab`: the low nibble of an FM address is the group, and 3/7/11/15 are holes. */
+constexpr int kFmGroup[16] = { 0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1 };
+
+/** Which slots of a group reach the output under an algorithm.
+
+	Bit n is bank n (slot n + 1 in the core's diagrams). The tables are read off the switches in
+	`ymf271_update`: four-operator algorithms 0-5 end in S4 only, 6/7 add S3, 8/9 add S1, 10-12 add
+	S2 and S3, 13-15 pick the remaining combinations; the two-operator algorithm only looks at its
+	low two bits (0/1 = carrier S3, 2/3 = both); the three-operator one uses three bits (0-2 = S2
+	only, 3 = S1+S2, 4/5 = S2+S3, 6/7 = all three).
+*/
+constexpr uint8_t kCarriers4[16] = { 0x8, 0x8, 0x8, 0x8, 0x8, 0x8, 0xC, 0xC,
+										  0x9, 0x9, 0xE, 0xE, 0xE, 0xB, 0xD, 0xF };
+constexpr uint8_t kCarriers2[4] = { 0x2, 0x2, 0x3, 0x3 };
+constexpr uint8_t kCarriers3[8] = { 0x2, 0x2, 0x2, 0x3, 0x6, 0x6, 0x7, 0x7 };
+
+/** The algorithm index is as wide as the bank type needs: four bits on the four-operator banks,
+	two on the two-operator ones, three on the three-operator. */
+constexpr uint8_t kAlgorithmMask4 = 0x0F;
+constexpr uint8_t kAlgorithmMask2 = 0x03;
+constexpr uint8_t kAlgorithmMask3 = 0x07;
+
+/** Does `bank` of a group in this sync mode and algorithm reach the output? */
+constexpr bool isCarrier (int sync, int algorithm, int bank)
+{
+	switch (sync)
+	{
+	case 0:
+		return ((kCarriers4[algorithm & kAlgorithmMask4] >> bank) & 1) != 0;
+
+	case 1:
+	{
+		// pair A is banks 0/2, pair B is banks 1/3, each pair answering to its own alg
+		const int local = bank >> 1;
+		return ((kCarriers2[algorithm & kAlgorithmMask2] >> local) & 1) != 0;
+	}
+
+	case 2:
+		return bank < 3 && ((kCarriers3[algorithm & kAlgorithmMask3] >> bank) & 1) != 0;
+
+	default:
+		return false;
+	}
+}
+
+/** What one slot's frequency word is worth, in hertz. */
+inline double slotHz (double nativeRate, uint32_t fns, int block, int multiple)
+{
+	return nativeRate * (double) fns * kPowTable[block & kBlockMask]
+			   * kMultipleTable[multiple & 0x0F] / kStepDivisor;
+}
+
+/** **The other end of `slotHz`: the frequency word that plays `hz` with this multiple.**
+
+	`hz = rate * fns * pow[block] * multiple / 2^28`, so `fns = hz * 2^28 / (rate * pow * multiple)`.
+
+	**The block is searched over 0-7 only.** Those eight cover 0.01 Hz to 165 kHz on a 16.9344 MHz
+	clock; 8-15 are the same eight pitches again with smaller f-numbers, which is fewer bits of
+	resolution for nothing - and every FM group in the test set stays inside 0-6. The search starts
+	at 0, where the f-number is largest, and moves up until it fits twelve bits: the largest f-number
+	that fits is the one with the most resolution.
+*/
+inline void frequencyWord (double nativeRate, double hz, int multiple, uint32_t& fns, int& block)
+{
+	const double perFns = std::max (1e-9, nativeRate * kMultipleTable[multiple & 0x0F] / kStepDivisor);
+	block = 0;
+
+	double value = hz / (perFns * kPowTable[0]);
+
+	while (value > (double) kFnsMask && block < 7)
+	{
+		++block;
+		value = hz / (perFns * kPowTable[block]);
+	}
+
+	while (value < 1.0 && block > 0)
+	{
+		--block;
+		value = hz / (perFns * kPowTable[block]);
+	}
+
+	fns = (uint32_t) std::lround (std::clamp (value, 0.0, (double) kFnsMask));
+}
+
+} // namespace toybox::chips::opx

@@ -1155,10 +1155,12 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 
 				state.noteWaveform = entry.wave;
 
-				// **This is the panel's copy, so it carries the panel's rate.** Export renders its
-				// own through `renderNoteAt`, at the chip's rate, and says so in `noteWaveformRate`
-				// when it hands the channel over - see `RenderedNote`.
-				state.noteWaveformRate = (float) chips::kVisualNoteRate;
+				// **This is the panel's copy, so it carries the rate it was made at.** That is
+				// `kVisualNoteRate` for every core that generates at whatever rate it is asked for,
+				// but not for the ones that cannot: the OPX runs at `clock / 384` and says so
+				// through `rate()`. Declaring 8 kHz about samples made at 44 100 drew every OPX note
+				// five and a half times too long.
+				state.noteWaveformRate = (float) voiceDriver->rate ();
 			}
 
 

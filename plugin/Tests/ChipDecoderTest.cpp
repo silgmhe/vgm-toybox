@@ -3141,6 +3141,56 @@ namespace
 			check (distance (notes[0].endSample, 3628) <= 64, "the 80 ms gate ends the sample");
 		}
 
+		/** **The patch is the whole group**: four operator banks of fifteen registers behind one
+			sync byte, with no key bit in it. A sync-3 group is four PCM slots and cannot be one
+			voice, so it says so rather than handing back the first operator's registers.
+		*/
+		void testOpxCapturePatch (void)
+		{
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+
+			Stream stream;
+			startOpxFm (stream, 1, 0x08);						// group 1: four operators
+			writeOpx (stream, 100, 0, 0x0, 1, 0x01);			// key on, which must not travel
+
+			for (const auto& write : stream.writes)
+			{
+				decoder.write (write);
+			}
+
+			toybox::chips::VoicePatch patch;
+			check (decoder.capturePatch (1, patch), "an OPX group in sync 0 is one patch");
+			check (patch.model == toybox::chips::ChipModel::ymf271, "the patch names the OPX");
+			check (! patch.regs.empty () && patch.regs.front ().first == 0x601,
+				   "the group's sync byte leads the patch");
+			check (patch.regs.size () == 1 + 4 * 15, "four operator banks of fifteen registers");
+			check (! patch.oneShot, "a four-operator voice is not a one-shot");
+
+			bool carriesKeyOn = false;
+
+			for (const auto& reg : patch.regs)
+			{
+				if ((reg.first & 0x0F) == 1 && (reg.first & 0xF0) == 0x00 && (reg.second & 0x01) != 0)
+				{
+					carriesKeyOn = true;
+				}
+			}
+
+			check (! carriesKeyOn, "the patch does not carry a key-on");
+
+			// Sync 3 on the same decoder: four PCM slots, no single voice to serialise.
+			Stream pcm;
+			writeOpx (pcm, 0, 6, 0x0, 0, 0x03);
+
+			for (const auto& write : pcm.writes)
+			{
+				decoder.write (write);
+			}
+
+			check (! decoder.capturePatch (0, patch), "a sync-3 group is not one FM patch");
+		}
+
 		/** In PCM mode the port is the bank and the address's low nibble the group - and the
 			nibbles 3, 7, 11 and 15 have no group behind them. */
 		void testOpxPcmBanksAreIndependent (void)
@@ -8574,6 +8624,7 @@ int main (void){
 	testOpxBlockIsAnOctave();
 	testOpxSyncOneCopiesToThePair();
 	testOpxPcmIsAOneShot();
+	testOpxCapturePatch();
 	testOpxPcmBanksAreIndependent();
 
 	testC140Note();

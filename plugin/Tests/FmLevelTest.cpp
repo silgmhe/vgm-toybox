@@ -350,6 +350,103 @@ void testChipTremoloDepthChangesTheVoice (void)
 	check (relative > 0.02, "the chip's tremolo depth reaches the render, or an export plays flat");
 }
 
+/** **One OPX group, as a patch.** Four operators in sync 0, algorithm 0, bank 3 the only carrier:
+	one sine at total level zero, which is what "a single voice" means on this chip.
+
+	The patch opens with the group's sync byte (`0x600`), and that order matters to the core: it
+	copies the synced registers into the other banks only after it knows the group's mode.
+*/
+toybox::chips::VoicePatch makeOpxPatch (void)
+{
+	toybox::chips::VoicePatch patch;
+	patch.model = toybox::chips::ChipModel::ymf271;
+	patch.regs.push_back ({ 0x600, 0x00 });		// group 0: sync 0, four-operator FM
+
+	for (int bank = 0; bank < 4; ++bank)
+	{
+		const auto address = [bank] (int reg) { return (uint16_t) ((bank << 8) | (reg << 4)); };
+
+		patch.regs.push_back ({ address (0x0), 0x00 });		// no key, no external output
+		patch.regs.push_back ({ address (0x1), 0x00 });		// LFO off
+		patch.regs.push_back ({ address (0x2), 0x00 });
+		patch.regs.push_back ({ address (0x3), 0x01 });		// multiple 1, no detune
+		patch.regs.push_back ({ address (0x4), (uint16_t) (bank == 3 ? 0x00 : 0x7F) });
+		patch.regs.push_back ({ address (0x5), 0x1F });		// attack at once
+		patch.regs.push_back ({ address (0x6), 0x00 });
+		patch.regs.push_back ({ address (0x7), 0x00 });
+		patch.regs.push_back ({ address (0x8), 0x03 });		// slow release
+		patch.regs.push_back ({ address (0x9), 0x00 });
+		patch.regs.push_back ({ address (0xA), 0x30 });		// pitch; `noteOn` rewrites it
+		patch.regs.push_back ({ address (0xB), 0x00 });		// sine, no feedback
+		patch.regs.push_back ({ address (0xC), 0x00 });		// algorithm 0
+		patch.regs.push_back ({ address (0xD), 0x00 });		// both outputs at full level
+		patch.regs.push_back ({ address (0xE), 0x00 });
+	}
+
+	return patch;
+}
+
+/** **What an OPX reaches - and whether it makes a sound at all.**
+
+	The OPX is the one chip whose core renders nothing until it has a memory image:
+	`ymf271_update` skips every group while `mem_base == NULL` (`ymf271.c:791`), FM included. The
+	driver attaches silent banks through the core's own `rwFuncs` for exactly this reason, so a peak
+	of zero here means the attachment never happened - not that the patch was wrong.
+*/
+void testYmf271ReachesFullScale (void)
+{
+	const double wanted = toybox::playback::noteWave::frequencyOf (60);
+
+	const auto driver = toybox::backends::libvgm::makeFmVoiceDriver (true, 0.0);
+	const auto wave = toybox::playback::noteWave::render (*driver, makeOpxPatch (), wanted, 0.6, 0.05,
+														 false);
+
+	double peak = 0.0;
+
+	for (const float sample : wave)
+	{
+		peak = std::max (peak, (double) std::abs (sample));
+	}
+
+	std::printf ("    YMF271 chip  peak %.3f  (rate %.0f, %zu samples, width %d)\n", peak,
+				 driver->rate (), wave.size (), driver->noteWidth ());
+
+	check (peak > 0.9, "the OPX reaches full scale on one voice");
+}
+
+/** **The OPX's pitch is solved for the carrier's own multiple**, so this is the check that the
+	inverse of `slotHz` reaches the core intact. Without it, a patch with a carrier at 2x would land
+	at the right f-number and the wrong note.
+*/
+void testYmf271RequestedPitchIsWhatComesOut (void)
+{
+	const auto driver = toybox::backends::libvgm::makeFmVoiceDriver (true, 48000.0);
+	const auto wave = toybox::playback::noteWave::render (*driver, makeOpxPatch (), 440.0, 0.5, 0.0,
+														 false);
+
+	// **The rate the samples were actually made at**, which for the OPX is `clock / 384` and not the
+	// 48 kHz that was asked for - the core has no rate converter.
+	const double rate = driver->rate ();
+
+	int crossings = 0;
+	const std::size_t from = wave.size () / 4;
+	const std::size_t to = wave.size () - wave.size () / 4;
+
+	for (std::size_t i = from + 1; i < to; ++i)
+	{
+		if (wave[i - 1] <= 0.0f && wave[i] > 0.0f)
+		{
+			++crossings;
+		}
+	}
+
+	const double seconds = (double) (to - from) / rate;
+	const double measured = (double) crossings / seconds;
+
+	std::printf ("    YMF271 requested 440.0  measured %.1f  (core rate %.0f)\n", measured, rate);
+	check (measured > 431.0 && measured < 449.0, "a requested 440 Hz comes out at 440 Hz on the OPX");
+}
+
 int main()
 {
 	std::printf ("FM level fixtures: what each chip reaches, measured off libvgm's core\n");
@@ -363,6 +460,8 @@ int main()
 	testOpl2ReachesFullScale ();
 	testChipTremoloDepthChangesTheVoice ();
 	testRequestedPitchIsWhatComesOut ();
+	testYmf271ReachesFullScale ();
+	testYmf271RequestedPitchIsWhatComesOut ();
 
 	std::printf ("\n  %d check(s) failed\n", failures);
 	return failures == 0 ? 0 : 1;

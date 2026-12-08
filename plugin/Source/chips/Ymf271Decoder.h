@@ -75,6 +75,11 @@ public:
 	ChannelKind channelKind (int channel) const override;
 	bool isDrum (int channel) const override;
 
+	/** **One FM group, replayed register by register.** Sync 0 and 2 are a single FM voice (the
+		second one is three operators plus a PCM slot); sync 1 is *two* voices in one group and sync
+		3 is four PCM slots, so neither can be one patch - those groups say false. */
+	bool capturePatch (int channel, VoicePatch& out) const override;
+
 private:
 	struct Impl;
 	std::unique_ptr<Impl> impl;

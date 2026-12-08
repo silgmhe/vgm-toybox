@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "chips/Ymf271Tables.h"
 #include "emu/EmuStructs.h"
 #include "emu/SoundDevs.h"
 #include "emu/SoundEmu.h"
@@ -11,6 +12,9 @@ namespace toybox::backends::libvgm
 {
 namespace
 {
+
+/** The OPX's own tables live with the decoder that derived them; this file only reads them. */
+namespace opx = toybox::chips::opx;
 
 /** The YM2612's clock, the Mega Drive's - the same one the decoder's note table assumes. */
 constexpr uint32_t kClock = 7670453;
@@ -46,6 +50,7 @@ constexpr DEV_ID deviceIdFor (chips::ChipModel model)
 	case chips::ChipModel::ym2413:		return DEVID_YM2413;
 	case chips::ChipModel::ym3812:		return DEVID_YM3812;
 	case chips::ChipModel::ymf262:		return DEVID_YMF262;
+	case chips::ChipModel::ymf271:		return DEVID_YMF271;
 
 	case chips::ChipModel::ym2612:
 	case chips::ChipModel::vrc7:
@@ -85,6 +90,11 @@ constexpr uint32_t clockFor (chips::ChipModel model)
 	case chips::ChipModel::ym2151:	return 3579545;
 	case chips::ChipModel::ym3812:	return 3579545;
 
+	// **The OPX's own nominal clock**, the one its note table divides by 384. A song that names
+	// another clock still plays in tune because the core normalises to `STD_CLOCK`, but the rate it
+	// generates is then not 44 100.
+	case chips::ChipModel::ymf271:	return 16934400;
+
 	case chips::ChipModel::ym2612:
 	case chips::ChipModel::vrc7:
 	case chips::ChipModel::unknown:	break;
@@ -116,6 +126,14 @@ constexpr uint32_t clockFor (chips::ChipModel model)
 constexpr bool isOpm (chips::ChipModel model)
 {
 	return model == chips::ChipModel::ym2151;
+}
+
+/** **The OPX, whose group mode decides whether it is an FM voice at all.** Unlike every other
+	family here, its sync mode is part of the patch: the same four banks are four operators, two
+	pairs, three operators plus a PCM slot, or four samples. */
+constexpr bool isOpx (chips::ChipModel model)
+{
+	return model == chips::ChipModel::ymf271;
 }
 
 /** **The OPLL, whose patch is a preset number.** */
@@ -170,10 +188,11 @@ constexpr uint8_t sixChannelMode = 0x80 | 0x1F;
 	functions take it and `Dialect` is declared in the header. The header only forward-declares it; its
 	members are the engine's own types, which this file exists to keep out of everyone else.
 */
-/** **Give a chip its sample banks, silent.** Only the YM2610 needs this - its sole core is the MAME
-	one, and it renders nothing at all until the ADPCM banks exist, the FM voices included. Measured
-	as `peak 0.000` from a standalone `SndEmu_Start`, which is why its output width could never be
-	calibrated from a test.
+/** **Give a chip its sample banks, silent.** Two chips render nothing at all until these exist:
+	the YM2610's sole core is the MAME one and it stays silent without the ADPCM banks, the FM
+	voices included, and the YMF271 skips every group while `mem_base == NULL` (`ymf271.c:791`) -
+	its FM voices too. Both were measured as `peak 0.000` from a standalone `SndEmu_Start`, and the
+	YMF271's width could never have been calibrated from a test without this.
 
 	`DEV_GEN_CFG` has no ROM field, so this goes through the core's own `rwFuncs`: allocate with
 	`DEVRW_MEMSIZE`, then fill with `DEVRW_BLOCK`. Two passes rather than one, because the table lists
@@ -223,6 +242,15 @@ struct Core
 
 	/** Which bit of `0x0E` starts the loaded rhythm voice. Zero for everything else. */
 	uint8_t rhythmTrigger = 0;
+
+	/** **The OPX's carrier frequency multiplier**, taken from the patch when it is loaded.
+
+		An OPX pitch is `fns * pow[block] * multiple`, and the multiple belongs to the carrier: a
+		patch whose carrier runs at 4x sounds an octave and a fifth above the same f-number at 1x.
+		`noteOn` has to write a frequency word for a target pitch, so it has to know which multiplier
+		that word is being solved for. One is right only for a patch built on 1x.
+	*/
+	int opxMultiple = 1;
 
 	Core (double sampleRate, chips::ChipModel model)
 		: rate (sampleRate)
@@ -584,8 +612,140 @@ void opl2AfterPatch ( Core&, int )
 	// Nothing: an OPL2 has no pan, and its nine registers are the whole voice.
 }
 
+/** **Which multiplier the patch's note is built on.**
+
+	The OPX has no single pitch register: every slot has its own frequency word and its own
+	multiple, and the note the listener hears is the one the *carriers* produce. Two rules decide
+	which carrier that is, and `Ymf271Decoder::channelState` already applies both:
+
+	1. the algorithm decides which banks reach the output (`opx::isCarrier`);
+	2. of those, the loudest wins - a modulator never sets the pitch.
+
+	So this reads the sync mode, the algorithm and the per-bank total levels back out of the patch
+	and returns the same slot's multiple. One is the honest answer when no carrier survives: a
+	patch whose carriers are all at maximum attenuation has no pitch to be wrong about.
+*/
+int opxCarrierMultiple (const chips::VoicePatch& patch)
+{
+	int sync = 0;
+	int algorithm = 0;
+	bool haveAlgorithm = false;
+	uint8_t tl[opx::kBanks] = { 0x7F, 0x7F, 0x7F, 0x7F };
+	uint8_t multiple[opx::kBanks] = { 1, 1, 1, 1 };
+
+	for (const auto& reg : patch.regs)
+	{
+		const int regPort = (int) ((reg.first >> 8) & 0x07);
+		const int number = (int) ((reg.first >> 4) & 0x0F);
+		const int value = (int) (reg.second & 0xFF);
+
+		if (regPort == 6)
+		{
+			sync = value & 0x03;
+			continue;
+		}
+
+		if (regPort >= opx::kBanks)
+		{
+			continue;
+		}
+
+		if (number == 0xC && ! haveAlgorithm)
+		{
+			algorithm = value & 0x0F;
+			haveAlgorithm = true;
+		}
+		else if (number == 0x4)
+		{
+			tl[regPort] = (uint8_t) (value & 0x7F);
+		}
+		else if (number == 0x3)
+		{
+			multiple[regPort] = (uint8_t) (value & 0x0F);
+		}
+	}
+
+	const int banks = (sync == 2) ? 3 : opx::kBanks;
+
+	int bestBank = -1;
+	int bestLevel = 0x80;
+
+	for (int bank = 0; bank < banks; ++bank)
+	{
+		if (! opx::isCarrier (sync, algorithm, bank))
+		{
+			continue;
+		}
+
+		if (tl[bank] < bestLevel)
+		{
+			bestLevel = tl[bank];
+			bestBank = bank;
+		}
+	}
+
+	if (bestBank < 0)
+	{
+		return 1;
+	}
+
+	return multiple[bestBank];
+}
+
+/** **The OPX has nothing to configure before its registers.** Its group mode - four operators, two
+	pairs, three plus a PCM slot, four samples - is part of the patch itself, and it has to be the
+	*first* register written because the core copies the synced registers only once it knows the
+	mode. Doing it here as well would give one fact two writers, and the one here would lose to the
+	patch's.
+*/
+void opxInit ( Core&, int, chips::ChipModel )
+{
+}
+
+/** **The OPX's pitch is the patch's own multiple**, so `noteOn` solves for the f-number that plays
+	`hz` *with the carrier's multiplier* rather than with a fixed one. The multiplier arrives from
+	`load`, which read it off the patch - the carrier is the loudest of the slots the algorithm
+	lets through, the same rule `Ymf271Decoder::channelState` uses to report the note.
+*/
+void opxNoteOn ( Core& core, int port, int channel, chips::ChipModel model, double hz )
+{
+	(void) model;
+
+	uint32_t fns = 0;
+	int block = 0;
+
+	// **The rate the core actually runs at**, which `load` pins to `clock / 384` - the pitch is
+	// `rate * fns * pow * multiple / 2^28`, and this core has no converter to hide a different one.
+	opx::frequencyWord (core.rate, hz, core.opxMultiple, fns, block);
+
+	// **0xA before 0x9, for the OPN's reason.** `0x9` latches the whole frequency word: the low
+	// eight bits from that write, and the block plus the top four bits from whatever `0xA` last
+	// held. Writing 0x9 first keeps the previous note's octave.
+	core.write (port, (uint8_t) (0xA0 | channel), (uint8_t) (((block & 0x0F) << 4) | ((fns >> 8) & 0x0F)));
+	core.write (port, (uint8_t) (0x90 | channel), (uint8_t) (fns & 0xFF));
+
+	// **Key bank 0, because it is the bank the core copies from.** In sync 0 a key written to any
+	// other bank's register keys that slot alone, which is one operator of a four-operator voice -
+	// a note at a quarter of its volume and a fraction of its timbre.
+	core.write (0, (uint8_t) (0x00 | channel), 0x01);
+}
+
+void opxNoteOff ( Core& core, int port, int channel )
+{
+	(void) port;
+
+	// The synced key register, so the falling edge reaches all four banks at once.
+	core.write (0, (uint8_t) (0x00 | channel), 0x00);
+}
+
+void opxAfterPatch ( Core&, int )
+{
+	// Nothing: the OPX's output levels travel in the patch (`0xD`/`0xE`), not in a pan register.
+}
+
 constexpr Dialect kOpnDialect { 0x03, &opnInit, &opnNoteOn, &opnNoteOff, &opnAfterPatch };
 constexpr Dialect kOpmDialect { 0x07, &opmInit, &opmNoteOn, &opmNoteOff, &opmAfterPatch };
+constexpr Dialect kOpxDialect { 0x0F, &opxInit, &opxNoteOn, &opxNoteOff, &opxAfterPatch };
 
 /** **The OPLL's rhythm section: a trigger bit, not a frequency.**
 
@@ -695,7 +855,17 @@ bool FmVoiceDriver::load (const chips::VoicePatch& patch)
 	// player does exactly the same thing - it starts every core at the host's rate - and the reason
 	// is that resampling afterwards is a step nobody needs: the core times itself from `freqbase`, so
 	// the pitch and the timbre are the same at any rate, and only the top of the spectrum moves.
-	const double wantedRate = exportQuality
+	//
+	// **The OPX is the exception, and it is a different shape of core.** It has no `freqbase` and no
+	// rate converter: `ymf271_update` advances one phase step per sample, and its own LFO divides by
+	// 44 100 in so many words (`ymf271.c:623`). Asked for 8 kHz it would therefore play five and a
+	// half times low with an envelope five and a half times too fast - both wrong, neither audible
+	// as an error. So it runs at `clock / 384` whatever the caller wants, reports that rate, and
+	// lets the panel and `WaveExport`'s low-pass do the conversion, which is the same arrangement
+	// `LibvgmTrackPlayer::renderNoteAt` already makes for the OPM and the OPLL.
+	const double wantedRate = isOpx (patch.model)
+								  ? chips::noteRateFor (patch.model)
+								  : exportQuality
 								  ? (exportRate > 0.0 ? exportRate : chips::noteRateFor (patch.model))
 								  : chips::kVisualNoteRate;
 
@@ -723,6 +893,7 @@ bool FmVoiceDriver::load (const chips::VoicePatch& patch)
 	dialect = (patch.oneShot && isOpll (patch.model))  ? &kOpllRhythmDialect
 			  : (patch.oneShot && isOpl2 (patch.model)) ? &kOpl2RhythmDialect
 			  : isOpm (patch.model)						? &kOpmDialect
+			  : isOpx (patch.model)						? &kOpxDialect
 			  : isOpll (patch.model)					? &kOpllDialect
 			  // **The OPL3 keys a channel exactly the way the OPL2 does** - `0xA0` then `0xB0`, key
 			  // in bit 5 - and a patch is always rendered on channel 0 of port 0, so the OPL2 dialect
@@ -732,7 +903,17 @@ bool FmVoiceDriver::load (const chips::VoicePatch& patch)
 														: &kOpnDialect;
 
 	channelInPort = (int) (patch.regs.front ().first & dialect->channelMask);
-	port = (patch.regs.front ().first & 0x100) ? 1 : 0;
+
+	// **The port a patch keys on is the lowest one it writes.** Two chips have two banks, so "first
+	// or second" was enough for them; the OPX writes four operator banks, a PCM file and a timer
+	// file, and its patch opens with the timer file's sync byte - a port that cannot key anything.
+	// The bank the core copies the synced registers from is the lowest FM bank, and every patch
+	// includes it.
+	port = 0x07;
+	for (const auto& reg : patch.regs)
+	{
+		port = std::min (port, (reg.first >> 8) & 0x07);
+	}
 
 	// **Start from silence, not from whatever the last channel left.** The core is shared, and the
 	// previous channel is still releasing when this patch arrives.
@@ -740,13 +921,17 @@ bool FmVoiceDriver::load (const chips::VoicePatch& patch)
 
 	dialect->init (*core, channelInPort, patch.model);
 
+	core->opxMultiple = opxCarrierMultiple (patch);
+
 	for (const auto& reg : patch.regs)
 	{
 		// **The port is per register, not per patch.** A patch is mostly one bank, but `0x104` and
 		// `0x105` live above it - and writing those to port 0 sends bank-0 `0x04`/`0x05`, which the
 		// chip drops. Measured: a 4-op patch rendered **identically** to the same operators taken two
 		// at a time, because the pairing never reached the core.
-		const int registerPort = (reg.first & 0x100) ? 1 : port;
+		//
+		// Three bits, not one: the OPX's banks are 0-3 and its timer file is 6.
+		const int registerPort = (int) ((reg.first >> 8) & 0x07);
 
 		core->write (registerPort, (uint8_t) (reg.first & 0xFF), (uint8_t) reg.second);
 	}

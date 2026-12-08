@@ -25,6 +25,7 @@ enum class ChipModel : uint8_t
 	ym2413,		// OPLL, nine two-operator channels whose voice is a *preset number*, not registers
 	ym3812,		// OPL2, two operators, eight registers per voice
 	ymf262,		// OPL3, the same voice twice over: two banks of nine, plus `0xE0` waveforms
+	ymf271,		// OPX, four operator banks whose arrangement is the group's sync mode
 	vrc7		// the NES expansion chip, an OPL2 relative
 };
 
@@ -191,6 +192,11 @@ constexpr int fmOutputBits (ChipModel model)
 	// eight times too loud for a stem.
 	case ChipModel::ymf262:		return 16;
 
+	// **Fourteen for the OPX, measured on the core.** One four-operator group with its carrier at
+	// total level zero peaks at `±0x2000` - `peak 0.250` when sixteen was declared - which is the
+	// same accumulation as the YM2151 and the YM2612 rather than the OPL2's int16 mix.
+	case ChipModel::ymf271:		return 14;
+
 	// **The VRC7 is still sixteen, and has not been measured.** Its notes are rendered by
 	// `Vrc7VoiceDriver`, not by this table's core, so it needs its own fixture.
 	case ChipModel::vrc7:		return 16;
@@ -233,15 +239,20 @@ constexpr double noteRateFor (ChipModel model)
 	// raising the output rate. A 14.3 MHz YMF262 therefore lands on the same 49 716 Hz as the OPL2.
 	case ChipModel::ymf262:		return 14318180.0 / 288.0;
 
+	// **The OPX runs at `clock / 384`** (`ymf271.c:1868`), which on its usual 16.9344 MHz is exactly
+	// 44 100 Hz - the rate the panel draws at.
+	case ChipModel::ymf271:		return 16934400.0 / 384.0;
+
 	case ChipModel::vrc7:
 	case ChipModel::unknown:	break;
 	}
 
 	// **The OPN's figure is for `unknown`, not for "a chip nobody filled in yet".** A model added to
 	// the enum without a case here lands on this number, which is plausible enough to survive review
-	// and wrong for anything that is not an OPN. `ymf271` is in that state today: it has no
-	// `capturePatch`, so nothing calls this - see
-	// `docs/issue/2026-11-22-the-drag-that-kept-the-panels-shape.md` §5.
+	// and wrong for anything that is not an OPN. `ymf271` used to be the example of that state; it
+	// has a case above now that `Ymf271Decoder` produces patches - see
+	// `docs/issue/2026-11-22-the-drag-that-kept-the-panels-shape.md` §5 for why the default is
+	// still a trap.
 	return 7670453.0 / 144.0;
 }
 
