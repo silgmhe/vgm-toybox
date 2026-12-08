@@ -116,6 +116,18 @@ namespace
 				{
 					trackByDeviceChannel[deviceChannelKey (tracks[i].deviceId, tracks[i].channelIndex)] = (int) i;
 				}
+
+				// **A linked voice set has an identity of its own.** The row's `deviceId` is the
+				// head (that is what the mixer mutes), but the decoder that produces its notes
+				// reports the child's id and a zero-based channel - the YMF262 FM half behind an
+				// OPL4, for instance. The source pair is the key that decoder's notes use. It is
+				// added only when the two ids differ: an SSG reported under the parent's id would
+				// otherwise overwrite the parent's channel 0.
+				if (tracks[i].deviceChannel >= 0 && tracks[i].sourceDeviceId != tracks[i].deviceId)
+				{
+					trackByDeviceChannel[deviceChannelKey (tracks[i].sourceDeviceId,
+															 tracks[i].deviceChannel)] = (int) i;
+				}
 			}
 		}
 
@@ -530,8 +542,24 @@ namespace
 				chips::OplDecoder decoder (variant, adpcm);
 				decoder.reset (chips::ChipConfig { clock, tickRate });
 
-				appendNotes (&info,
-								  chips::extractPerformance (decoder, entry.second, totalSamples));
+				const auto performance = chips::extractPerformance (decoder, entry.second, totalSamples);
+
+				// **The child's notes are numbered from zero; its rows start after the parent's.**
+				// libvgm gives a linked YMF262 the parent's device id on the OPL4, so the track map
+				// cannot tell the halves apart by id - the row's global `channelIndex` is the
+				// offset. Track 24 (FM 1) carries local channel 0, so the answer is 24, not 0.
+				int channelOffset = 0;
+
+				for (const auto& track : tracks)
+				{
+					if (track.sourceDeviceType == info.type)
+					{
+						channelOffset = track.channelIndex - track.deviceChannel;
+						break;
+					}
+				}
+
+				appendNotes (&info, performance, channelOffset);
 			}
 
 			router.decoder<chips::OplDecoder> ().writes.clear();

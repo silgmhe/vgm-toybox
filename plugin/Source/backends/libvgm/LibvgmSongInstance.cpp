@@ -672,12 +672,15 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 		// `sourceId` and `deviceChannel` are what identify the voice: `device.id` is the head's, which a
 		// linked voice set shares, and `channelIndex` is the song-wide number. Both are known here and
 		// nowhere downstream, so they are written down rather than reconstructed later.
-		const auto addTrack = [&result, &device, deviceIndex, &groupName] (int channelIndex,
-																			const juce::String& name,
-																			bool trackIsolatable,
-																			playback::DeviceId sourceId,
-																			int deviceChannel,
-																			uint16_t sourceType)
+		const auto addTrack = [&result, &device, deviceIndex] (int channelIndex,
+																 const juce::String& name,
+																 bool trackIsolatable,
+																 playback::DeviceId sourceId,
+																 int deviceChannel,
+																 uint16_t sourceType,
+																 const juce::String& trackGroup,
+																 const PLR_DEV_INFO& capabilityDevice,
+																 int capabilityChannel)
 		{
 			playback::TrackInfo track;
 			track.id = (playback::TrackId) result.tracks.size();	// the handle the core passes back
@@ -689,14 +692,17 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 			track.deviceChannel = deviceChannel;
 			track.sourceDeviceType = sourceType;
 			track.name = name;
-			track.groupName = groupName;
-			track.midiCapability = midiCapabilityFor (device, channelIndex);
+			track.groupName = trackGroup;
+			// **Capability belongs to the source device, not to the head.** A linked YMF262 has
+			// its own 18+5 plan; asking the parent's 24-voice plan about channel 24 answered
+			// "unavailable" and would have left every FM row out of the MIDI grid.
+			track.midiCapability = midiCapabilityFor (capabilityDevice, capabilityChannel);
 			result.tracks.push_back (std::move (track));
 		};
 
 		if (! isolatable)
 		{
-			addTrack (-1, "All", false, device.id, -1, device.type);
+			addTrack (-1, "All", false, device.id, -1, device.type, groupName, device, -1);
 		}
 		else
 		{
@@ -707,10 +713,10 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 				// FM, which is what the row is really about. Keyed on the plan rather than on a
 				// device id, so the OPL family and the OPX arrive here the same way.
 				// **The YMF278B's 24 declared channels are the wavetable half.** libvgm hands the
-				// FM half to a linked YMF262 child, which is not a track device yet (stage 2); the
-				// parent's channels are all sample voices, and calling them `FM` was the naming
-				// mistake this branch replaces. Every other chip's channels fall inside the plan,
-				// so the special case is inert for them.
+				// FM half to a linked YMF262 child, which now gets its own rows below; the parent's
+				// channels are all sample voices, and calling them `FM` was the naming mistake this
+				// branch replaces. Every other chip's channels fall inside the plan, so the special
+				// case is inert for them.
 				// **The OPL family's own name table is bare numbers** ("1".."9"), which tells a reader
 				// less than the fallback below does. Every other FM chip here either ships no table
 				// or ships names this code would not improve on, so the table is used only where it
@@ -737,7 +743,8 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 										? ("FM " + juce::String (channel + 1))
 										: (beyondPlan >= 0 ? ("Ch " + juce::String (beyondPlan + 1))
 														   : ("Ch " + juce::String (channel + 1)))));
-				addTrack (channel, name, true, device.id, channel, device.type);
+				addTrack (channel, name, true, device.id, channel, device.type, groupName, device,
+						  channel);
 			}
 		}
 
@@ -759,11 +766,49 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 
 			const int childChannels = channelCountOf (child);
 			const bool childIsolatable = isIsolatable (child);
+			const midi::ChipKind childKind = chipKindForDevice (child.type);
+
+			// **The group is the second block the user sees.** An OPL4's FM half is not more
+			// "YMF278B WT"; it is the linked YMF262, the same split MDPlayer draws.
+			juce::String childGroup = groupName;
+
+			if (childKind == midi::ChipKind::ymf262)
+			{
+				// The snapshots name both instances after their device declarations, so the FM
+				// rows must use the same name: "YMF262", not a second string for the same chip.
+				const char* childName = SndEmu_GetDevName (child.type, 0x01, child.devCfg);
+				childGroup = (childName != nullptr) ? juce::String (childName) : juce::String ("YMF262");
+			}
+
+			static const char* const kDrumNames[5] = { "Bass Drum", "Snare Drum", "Tom",
+														"Cymbal", "Hi-Hat" };
 
 			for (int channel = 0; channel < childChannels; ++channel)
 			{
-				addTrack (linkedBase + channel, "SSG " + juce::String (channel + 1), childIsolatable,
-						 child.id, channel, child.type);
+				juce::String childName;
+
+				if (childKind == midi::ChipKind::ymf262)
+				{
+					childName = channel < 18
+									? ("FM " + juce::String (channel + 1))
+									: juce::String (kDrumNames[juce::jlimit (0, 4, channel - 18)]);
+				}
+				else if (childKind == midi::ChipKind::ay8910)
+				{
+					childName = "SSG " + juce::String (channel + 1);
+				}
+				else if (child.devDecl != nullptr && child.devDecl->channelNames != nullptr
+						 && child.devDecl->channelNames (child.devCfg)[channel] != nullptr)
+				{
+					childName = child.devDecl->channelNames (child.devCfg)[channel];
+				}
+				else
+				{
+					childName = "Ch " + juce::String (channel + 1);
+				}
+
+				addTrack (linkedBase + channel, childName, childIsolatable, child.id, channel,
+						  child.type, childGroup, child, channel);
 			}
 
 			linkedBase += childChannels;

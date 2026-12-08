@@ -440,39 +440,39 @@ void LibvgmTrackPlayer::applyIsolation (void)
 
 		if (parentChannels > 0 && myTrackInfo->channelIndex >= parentChannels)
 		{
-			// The parent device contributes nothing to this track, so it is suspended rather than
-			// muted channel by channel - and the mask below is read against the linked device's own
-			// numbering, starting at zero.
-			PLR_MUTE_OPTS linked = {};
-			linked.disable = kSuspendMainDevice;
-
+			// **A linked voice set has its own zero-based numbering.** The parent contributes
+			// nothing to this row, so mute all of the parent's channels and leave only the child's
+			// local channel audible. Masks, not `disable`: libvgm reads `disable` per chain and
+			// applying the same options to parent and child would suspend the very child the row
+			// is for (measured: every FM row at rms 0.0000).
 			const int localChannel = myTrackInfo->channelIndex - parentChannels;
+			PLR_MUTE_OPTS linked = {};
+			linked.chnMute[0] = 0xFFFFFFFF;
 			linked.chnMute[1] = myTrackInfo->isolatable
 									? (0xFFFFFFFF & ~channelMuteBit (localChannel))
 									: 0x00000000;
 
-			applyMuteGroup (deviceIndex, linked);
+			// **One chain, one mask.** The linked child shares the parent's device id on an OPL4;
+			// sending the same options a second time under the child id overwrote the parent's
+			// `chnMute[1]` and left every FM row silent. The parent's mute options already apply
+			// to both halves of its chain (`VGMPlayer::RefreshMuting`), so only the head is set.
+			applyMuting (devices[deviceIndex].id, linked);
 			continue;
 		}
 
-		// the track's own device: every channel muted except the track's own one - unless the
-		// core cannot mute single channels, in which case the whole device is the track
+		// The track's own device: every parent channel muted except the track's own one - unless
+		// the core cannot mute single channels, in which case the whole device is the track.
 		PLR_MUTE_OPTS isolate = singleChannelMuteOptions (myTrackInfo->channelIndex,
 														 myTrackInfo->isolatable);
 
-		// A linked device with channel numbers of its own does not belong in this track's render:
-		// the mask's second half is read against *its* numbering, so a track for FM channel 2 left
-		// SSG channel 2 audible - measured at 32% of that strip's energy on a song where the SSG
-		// is loud, and heard as crosstalk and a noise floor under the FM. The same mistake is in
-		// every OPN chip: YM2203 leaks all three of its SSG channels into its three FM tracks, and
-		// YM2608 leaks them into tracks 0-2.
-		//
-		// The SSG has no track of its own yet, so suspending it costs nothing that is mixed. A
-		// mirror - an OPL4's OPL3 - must keep the mask in both halves: there the linked device is
-		// where the chip's audio is, and suspending it silences the whole chip.
+		// **A linked voice set with its own numbering must be muted in the second word.** The
+		// parent's bit n is not the child's bit n: an OPL4's WT1 and FM1 are different voices.
+		// Muting the whole child here is what makes a WT row play only its PCM sample. A mirror
+		// child (the second half of a T6W28) keeps the same mask, because its channel n really is
+		// the parent's channel n.
 		if (linkedKindOf (deviceIndex) == LinkedDeviceKind::extraVoices)
 		{
-			isolate.disable |= kSuspendLinkedDevices;
+			isolate.chnMute[1] = 0xFFFFFFFF;
 		}
 
 		applyMuteGroup (deviceIndex, isolate);
@@ -954,6 +954,23 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 	snapshot.channels.clear ();
 	snapshot.positionSeconds = seconds;
 	snapshot.valid = true;
+
+	// **A device with no decoder instance still owns its rows.** An OPL4 file that writes only
+	// the FM half has 24 PCM tracks but no Ymf278bDecoder instance (the buffer is created on its
+	// first write), and `snapshot.chips` would then declare only YMF262 while the PCM rows named
+	// YMF278B. The track list is the authority on which groups are on screen.
+	if (tracks != nullptr)
+	{
+		for (const auto& track : *tracks)
+		{
+			if (! track.groupName.isEmpty ()
+				&& std::find (snapshot.chips.begin (), snapshot.chips.end (),
+							  track.groupName.toStdString ()) == snapshot.chips.end ())
+			{
+				snapshot.chips.push_back (track.groupName.toStdString ());
+			}
+		}
+	}
 
 	// **A voice is found by the pair `describeSong` wrote down, not by where it sits in a container.**
 	// `TrackInfo::sourceDeviceId` names the device a row really describes (a linked voice set keeps the

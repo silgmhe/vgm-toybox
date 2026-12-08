@@ -1018,13 +1018,15 @@ int main (int argc, char* argv[])
 		check (ssgTracks == 3, "the YM2608's linked SSG has three tracks of its own");
 
 		// The policy the isolation hinges on: what is linked behind a chip decides whether one mask
-		// can serve both halves. An SSG is a voice set of its own; an OPL3 behind an OPL4 is a mirror.
+		// can serve both halves. An SSG and an OPL4's YMF262 are both voice sets of their own -
+		// their channel n is not the parent's channel n, so the parent's isolation must suspend
+		// them and they get tracks after the parent's.
 		check (toybox::backends::libvgm::linkedDeviceKindFor (DEVID_AY8910)
 				   == toybox::backends::libvgm::LinkedDeviceKind::extraVoices,
 			   "an SSG is a set of extra voices");
 		check (toybox::backends::libvgm::linkedDeviceKindFor (DEVID_YMF262)
-				   == toybox::backends::libvgm::LinkedDeviceKind::mirror,
-			   "an OPL3 behind an OPL4 is a mirror");
+				   == toybox::backends::libvgm::LinkedDeviceKind::extraVoices,
+			   "an OPL3 behind an OPL4 is a set of extra voices, not a mirror");
 
 		// A track whose capability says "unavailable" shows no MIDI mark in the mixer and cannot be
 		// routed, however many notes its decoder produces.
@@ -1388,8 +1390,13 @@ int main (int argc, char* argv[])
 	// The MIDI side knows which tracks play without rendering the audio thirteen times.
 	int fixtureTrack = 0;
 	bool fixtureFound = false;
+	if (tracks.size() <= 16)
 	{
-		const std::size_t surveyChannels = juce::jmin (tracks.size(), (std::size_t) 16);
+		// **The MIDI survey only works while every row has a channel of its own.** An OPL4 has 47
+		// rows; assigning i+1 would wrap past channel 16 and report a silent PCM row as the
+		// fixture because some later FM row had taken its channel. The audio survey below handles
+		// that case.
+		const std::size_t surveyChannels = tracks.size();
 		for (std::size_t i = 0; i < surveyChannels; ++i)
 		{
 			engine.setTrackMidiChannel (i, (int) i + 1);
@@ -1416,7 +1423,7 @@ int main (int argc, char* argv[])
 	// notes at all, and the MIDI survey above leaves the fixture on track 0. Ask the audio instead.
 	if (! fixtureFound && tracks.size() > 1)
 	{
-		for (std::size_t i = 0; i < juce::jmin (tracks.size(), (std::size_t) 16); ++i)
+		for (std::size_t i = 0; i < tracks.size(); ++i)
 		{
 			for (std::size_t j = 0; j < tracks.size(); ++j)
 			{
@@ -2279,16 +2286,11 @@ int main (int argc, char* argv[])
 		}
 		else if (asset == "opl4.vgm")
 		{
-			// **This asset is the FM half only, and stage 1 draws the wavetable half.**
-			//
-			// `opl4.vgm` writes ports 0/1 (the linked YMF262). The parent YMF278B's 24 rows are
-			// now the wavetable voices, so this file has no rows of its own until the FM child
-			// becomes a track device. The old `Ch 1`/`Ch 10` expectations were the two FM notes
-			// under a name the naming fix had already removed.
-			//
-			// **TODO (trigger: the linked YMF262 is a track device)** - put `FM 1` and `FM 10`
-			// back, with their times and pitches. The wavetable half is covered by the generated
-			// asset in `chip decoder test`, not by this FM-only file.
+			// The two FM notes are back on the FM half's own rows: `opl4.vgm` writes ports 0/1,
+			// which the router sends to the linked YMF262, and that child now has tracks 24..46.
+			// The group is the child's device name, because the snapshot declares names per device.
+			expectNote ("opl4.vgm", { "YMF262", "FM 1", 0, 0.00, 69 });
+			expectNote ("opl4.vgm", { "YMF262", "FM 10", 0, 1.00, 69 });
 		}
 		else if (asset == "ym2610.vgm")
 		{
