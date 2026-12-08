@@ -462,8 +462,14 @@ void LibvgmTrackPlayer::applyIsolation (void)
 
 		// The track's own device: every parent channel muted except the track's own one - unless
 		// the core cannot mute single channels, in which case the whole device is the track.
-		PLR_MUTE_OPTS isolate = singleChannelMuteOptions (myTrackInfo->channelIndex,
-														 myTrackInfo->isolatable);
+		//
+		// **The OPX is masked by slot, not by channel**: its rows are the 48 slots, and the two
+		// 32-bit words are slots 0-31 and 32-47 rather than a device and its linked child.
+		PLR_MUTE_OPTS isolate = (info.type == DEVID_YMF271)
+									? ymf271RowMuteOptions (myTrackInfo->channelIndex,
+															myTrackInfo->isolatable)
+									: singleChannelMuteOptions (myTrackInfo->channelIndex,
+																myTrackInfo->isolatable);
 
 		// **A linked voice set with its own numbering must be muted in the second word.** The
 		// parent's bit n is not the child's bit n: an OPL4's WT1 and FM1 are different voices.
@@ -1052,10 +1058,24 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 				//
 				// Keyed on the kind, not on a device id: the OPL family and the OPX will arrive
 				// the same way, and each of them should say `FM n` without another edit here.
+				//
+				// **The OPX is the exception, and it is a different question.** Its rows are slots,
+				// not voices: a group's sync decides whether its four slots are one four-operator
+				// voice, two pairs, three operators plus a sample, or four samples - and a song may
+				// change that while it plays. `组-槽` is the only name that stays true through it.
 				const bool fm = kind == chips::ChannelKind::fm || kind == chips::ChannelKind::fmDrum;
 				const bool wavetableSample = kind == chips::ChannelKind::ymf278bPcm;
-				channelName = (fm ? "FM " : (wavetableSample ? "WT " : "Ch "))
-							  + std::to_string (channel + 1);
+				const bool opxSlot = device != nullptr && device->type == DEVID_YMF271;
+
+				if (opxSlot)
+				{
+					channelName = std::to_string (channel / 4 + 1) + "-" + std::to_string (channel % 4 + 1);
+				}
+				else
+				{
+					channelName = (fm ? "FM " : (wavetableSample ? "WT " : "Ch "))
+								  + std::to_string (channel + 1);
+				}
 			}
 
 			auto state = playback::channelFromChip (

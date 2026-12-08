@@ -48,6 +48,19 @@ constexpr double kMultipleTable[16] = { 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 
 /** `ymf271.c` `fm_tab`: the low nibble of an FM address is the group, and 3/7/11/15 are holes. */
 constexpr int kFmGroup[16] = { 0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1 };
 
+/** **Rows are numbered `组-槽`, the core's slots are numbered `槽*12+组`.**
+
+	A row (`1-1 … 12-4`) is what the mixer, the mute mask and the MIDI channel name; the core keeps
+	its 48 slots bank-major so that a group's four operators are one stride apart. The two
+	numberings meet here and nowhere else - getting the conversion wrong unmutes somebody else's
+	slot, and the only symptom is silence.
+*/
+constexpr int kRowsPerGroup = 4;
+
+inline int groupOfRow (int row) { return row / kRowsPerGroup; }
+inline int bankOfRow (int row) { return row % kRowsPerGroup; }
+inline int slotIndexOfRow (int row) { return bankOfRow (row) * kGroups + groupOfRow (row); }
+
 /** Which slots of a group reach the output under an algorithm.
 
 	Bit n is bank n (slot n + 1 in the core's diagrams). The tables are read off the switches in

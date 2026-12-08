@@ -8,7 +8,6 @@
 #include "X1010Samples.h"
 #include "C140Samples.h"
 #include "C352Samples.h"
-#include "chips/Ymf271Tables.h"
 #include "Es5503Samples.h"
 #include "Ga20Samples.h"
 #include "K005289Samples.h"
@@ -216,25 +215,6 @@ bool LibvgmSongInstance::prepare (double hostSampleRate, int newMaxBlockSize, ju
 	// reads both from here. The probe is never rendered, so it costs no CPU.
 	probe->start();
 
-	// The same walk the MIDI path makes, kept because the display needs it while the song plays.
-	// Failure leaves it null and the panel draws nothing, which is the same answer that path gives
-	// for a file it cannot read.
-	//
-	// **Parsed before `enumerate()`, not after.** The row names need it: an OPX group is FM or PCM
-	// depending on a register the song writes at time zero, and a name is part of the row, so it has
-	// to be known while the rows are being built. Everything further down that reads `songIr` still
-	// reads it - the C140 collector is the load-bearing one, and it runs after this either way.
-	{
-		midi::SongIr parsed;
-		std::string error;
-
-		formats::vgm::VgmSongLoader loader;
-		if (loader.load (playerMemory.data, playerMemory.size, parsed, error))
-		{
-			songIr = std::make_shared<const midi::SongIr> (std::move (parsed));
-		}
-	}
-
 	enumerate();
 	midiSequence = buildMidiSequence (playerMemory.data, playerMemory.size, deviceInfo, tracks,
 									  toybox::settings::SettingsStore::getInstance().getTransposeBySampleRoot());
@@ -280,6 +260,24 @@ bool LibvgmSongInstance::prepare (double hostSampleRate, int newMaxBlockSize, ju
 	// already filled deviceInfo.
 	const bool hasNes = std::any_of (deviceInfo.begin (), deviceInfo.end (),
 									 [] (const PLR_DEV_INFO& device) { return device.type == DEVID_NES_APU; });
+
+	// The same walk the MIDI path makes, kept because the display needs it while the song plays.
+	// Failure leaves it null and the panel draws nothing, which is the same answer that path gives
+	// for a file it cannot read.
+	//
+	// Read before the sample collection below, and that order is load-bearing: the C140 collector
+	// walks the parsed writes, so asking it before this has run finds nothing and reports a song
+	// with no samples - which is exactly what a file whose samples are all C140 looked like.
+	{
+		midi::SongIr parsed;
+		std::string error;
+
+		formats::vgm::VgmSongLoader loader;
+		if (loader.load (playerMemory.data, playerMemory.size, parsed, error))
+		{
+			songIr = std::make_shared<const midi::SongIr> (std::move (parsed));
+		}
+	}
 
 	// One list, because the menu exports one folder: which chip a sample came from is in its name.
 	// Each collector only looks at its own chip's writes, so a file with both gets both.
@@ -520,68 +518,9 @@ struct SongDescription
 	std::vector<PLR_DEV_INFO> devices;
 };
 
-/** **Which OPX groups are FM and which are PCM**, read from the song's own sync writes.
-
-	Every other chip's rows have one kind, so the plan says it and nothing has to look. The OPX does
-	not: its twelve groups are four-operator FM, two pairs, three operators plus a sample, or four
-	samples, and which one it is comes from one register per group (`0x00|group` on port 6).
-
-	A group the song never switches stays 0 - the core's own reset value, and a four-operator FM
-	voice. Index 0 is the first YMF271 in the file and 1 the second, which is all a VGM can carry.
-*/
-std::array<std::array<int8_t, 12>, 2> ymf271GroupModes (const midi::SongIr* song)
-{
-	std::array<std::array<int8_t, 12>, 2> modes {};
-
-	if (song == nullptr)
-	{
-		return modes;
-	}
-
-	for (const auto& write : song->writes)
-	{
-		if ((std::size_t) write.deviceId >= song->chips.size ())
-		{
-			continue;
-		}
-
-		const auto& slot = song->chips[(std::size_t) write.deviceId];
-
-		if (slot.kind != midi::ChipKind::ymf271 || slot.instance < 0 || slot.instance > 1)
-		{
-			continue;
-		}
-
-		// **The mode is one byte**: `0x00|group` on port 6, the timer file it shares with the two
-		// timers. Everything the four operator banks and the PCM file carry describes a voice; this
-		// byte says what kind of voice the group is.
-		if ((write.port & 0x7F) != 6 || (write.reg & 0xF0) != 0)
-		{
-			continue;
-		}
-
-		const int group = chips::opx::kFmGroup[write.reg & 0x0F];
-
-		if (group >= 0)
-		{
-			modes[(std::size_t) slot.instance][(std::size_t) group]
-				= (int8_t) (write.value & 0x03);
-		}
-	}
-
-	return modes;
-}
-
-SongDescription describeSong (LibvgmTrackPlayer* probe, const midi::SongIr* song)
+SongDescription describeSong (LibvgmTrackPlayer* probe)
 {
 	SongDescription result;
-
-	if (probe == nullptr)
-	{
-		return result;
-	}
-
-	const auto ymf271Sync = ymf271GroupModes (song);
 
 	if (probe == nullptr)
 	{
@@ -722,14 +661,6 @@ SongDescription describeSong (LibvgmTrackPlayer* probe, const midi::SongIr* song
 
 		const bool isolatable = isIsolatable (device);
 
-		// **An OPX group's kind is the song's to say**, and `scanYmf271GroupModes` has already
-		// asked - see the comment on the name below. `0xFFFF` is libvgm's "the only one", which is
-		// instance 0 in the parsed stream.
-		const int ymf271Instance = (device.instance == 0xFFFF) ? 0 : (int) device.instance;
-		const bool ymf271Names = deviceKind == midi::ChipKind::ymf271
-								 && ymf271Instance >= 0 && ymf271Instance < 2;
-		int fmIndex = 0;
-		int pcmIndex = 0;
 
 		// `sourceId` and `deviceChannel` are what identify the voice: `device.id` is the head's, which a
 		// linked voice set shares, and `channelIndex` is the song-wide number. Both are known here and
@@ -806,15 +737,13 @@ SongDescription describeSong (LibvgmTrackPlayer* probe, const midi::SongIr* song
 				{
 					name = "WT " + juce::String (channel + 1);
 				}
-				else if (ymf271Names)
+				else if (deviceKind == midi::ChipKind::ymf271)
 				{
-					// **The OPX's groups are not one kind.** A group is four-operator FM, two pairs,
-					// three operators plus a sample or four samples, and which one it is comes from a
-					// register the song writes - see `scanYmf271GroupModes`. Each kind numbers from
-					// one because "FM 3" and "PCM 3" are different voices, and the row's identity
-					// (mute, solo, MIDI) stays the group index either way.
-					const bool pcm = ymf271Sync[(std::size_t) ymf271Instance][(std::size_t) channel] == 3;
-					name = (pcm ? "PCM " : "FM ") + juce::String (pcm ? ++pcmIndex : ++fmIndex);
+					// **The OPX's rows are slots, not voices.** Twelve groups of four, and what a
+					// slot is - a carrier, a modulator, a sample - depends on the group's sync mode,
+					// which the song can change while it plays. `组-槽` is the one name that stays
+					// true through that; see `docs/desgn/2026-12-08-ymf271-fm-visualisation.md`.
+					name = juce::String (channel / 4 + 1) + "-" + juce::String (channel % 4 + 1);
 				}
 				else if (channel < fmChannels)
 				{
@@ -902,7 +831,7 @@ SongDescription describeSong (LibvgmTrackPlayer* probe, const midi::SongIr* song
 }
 void LibvgmSongInstance::enumerate (void)
 {
-	const SongDescription described = describeSong (probe.get (), songIr.get ());
+	const SongDescription described = describeSong (probe.get ());
 
 	info = described.info;
 	tracks = described.tracks;

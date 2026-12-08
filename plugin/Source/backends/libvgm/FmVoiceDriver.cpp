@@ -630,6 +630,7 @@ int opxCarrierMultiple (const chips::VoicePatch& patch)
 	int sync = 0;
 	int algorithm = 0;
 	bool haveAlgorithm = false;
+	bool present[opx::kBanks] = { false, false, false, false };
 	uint8_t tl[opx::kBanks] = { 0x7F, 0x7F, 0x7F, 0x7F };
 	uint8_t multiple[opx::kBanks] = { 1, 1, 1, 1 };
 
@@ -649,6 +650,8 @@ int opxCarrierMultiple (const chips::VoicePatch& patch)
 		{
 			continue;
 		}
+
+		present[regPort] = true;
 
 		if (number == 0xC && ! haveAlgorithm)
 		{
@@ -672,6 +675,14 @@ int opxCarrierMultiple (const chips::VoicePatch& patch)
 
 	for (int bank = 0; bank < banks; ++bank)
 	{
+		// **Only the banks the patch actually carries.** A sync-1 pair is two banks, and the other
+		// pair's banks are not in this patch at all - reading their defaults would pick a carrier
+		// that is not there.
+		if (! present[bank])
+		{
+			continue;
+		}
+
 		if (! opx::isCarrier (sync, algorithm, bank))
 		{
 			continue;
@@ -724,18 +735,18 @@ void opxNoteOn ( Core& core, int port, int channel, chips::ChipModel model, doub
 	core.write (port, (uint8_t) (0xA0 | channel), (uint8_t) (((block & 0x0F) << 4) | ((fns >> 8) & 0x0F)));
 	core.write (port, (uint8_t) (0x90 | channel), (uint8_t) (fns & 0xFF));
 
-	// **Key bank 0, because it is the bank the core copies from.** In sync 0 a key written to any
-	// other bank's register keys that slot alone, which is one operator of a four-operator voice -
-	// a note at a quarter of its volume and a fraction of its timbre.
-	core.write (0, (uint8_t) (0x00 | channel), 0x01);
+	// **The key bank, which `load` found as the lowest port the patch writes.** Sync 0 and 2 key
+	// from bank 0 and the core copies it to the other operators; sync 1 has a key bank per pair, so
+	// pair B's patch opens with bank 1 and its key has to land there - bank 0 would key the other
+	// voice.
+	core.write (port, (uint8_t) (0x00 | channel), 0x01);
 }
 
 void opxNoteOff ( Core& core, int port, int channel )
 {
-	(void) port;
-
-	// The synced key register, so the falling edge reaches all four banks at once.
-	core.write (0, (uint8_t) (0x00 | channel), 0x00);
+	// The pair's own key bank, which is where the note was started: in sync 0 the synced key
+	// register reaches all four banks from bank 0, in sync 1 each pair has its own.
+	core.write (port, (uint8_t) (0x00 | channel), 0x00);
 }
 
 void opxAfterPatch ( Core&, int )

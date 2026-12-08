@@ -3012,14 +3012,19 @@ namespace
 
 			const auto notes = runOpx (stream, 12000);
 
-			check (notes.size() == 1, "one OPX key-on is one note");
-			if (notes.empty())
+			// **Every row is a slot**, so the two carriers of algorithm 8 are two notes - rows 0 and
+			// 3 of group 0. They are the same pitch because the pitch registers are synced, which is
+			// what a four-operator voice is: two operators that reach the output together.
+			check (notes.size() == 2, "algorithm 8 keys the two carriers it lets through");
+			if (notes.size() != 2)
 			{
 				return;
 			}
 
 			check (absoluteNote (notes[0]) == 69, "block 4, fns 0x51C, multiple 1 is A4");
-			check (notes[0].logicalChannel == 0, "group 0 is its own track");
+			check (notes[0].logicalChannel == 0 && notes[1].logicalChannel == 3,
+				   "the carriers are their own rows: group 0 banks 0 and 3");
+			check (absoluteNote (notes[1]) == 69, "both carriers are tuned alike");
 			check (notes[0].channelKind == toybox::chips::ChannelKind::fm, "the note carries the FM family");
 			check (! notes[0].isDrum, "a four-operator group is melodic");
 			check (notes[0].velocity == 127, "total level 0 is full velocity");
@@ -3044,8 +3049,7 @@ namespace
 			check (runOpx (silent, 8000).empty(),
 				   "algorithm 5 with a silenced carrier makes no note");
 			check (runOpx (audible, 8000).size() == 1,
-				   "algorithm 8 adds S1 beside the silenced S4");
-		}
+				   "algorithm 8 adds S1 beside the silenced S4");		}
 
 		/** Register 0xD is the group's two output levels: 13 and up are -96 dB in the core, so a
 			muted group must not look like a sounding one. */
@@ -3061,7 +3065,7 @@ namespace
 			writeOpx (muted, 0, 0, 0xD, 0, 0xDD);				// both outputs at -96 dB
 			writeOpx (muted, 100, 0, 0x0, 0, 0x01);
 
-			check (runOpx (loud, 4000).size() == 1, "a group at 0 dB sounds");
+			check (runOpx (loud, 4000).size() == 2, "a group at 0 dB sounds, one note per carrier");
 			check (runOpx (muted, 4000).empty(), "a group at -96 dB is not a note");
 		}
 
@@ -3112,7 +3116,8 @@ namespace
 			}
 
 			check (absoluteNote (notes[0]) == 69, "the pair's carrier plays A4");
-			check (notes[0].logicalChannel == 0, "the pair reports on the group's channel");
+			check (notes[0].logicalChannel == 2,
+				   "the pair's carrier is its own row: group 0, bank 2");
 		}
 
 		/** Sync mode 3 makes the four banks four PCM slots. A sample has no pitch and no readable
@@ -3160,7 +3165,7 @@ namespace
 			}
 
 			toybox::chips::VoicePatch patch;
-			check (decoder.capturePatch (1, patch), "an OPX group in sync 0 is one patch");
+			check (decoder.capturePatch (4, patch), "an OPX group in sync 0 is one patch");
 			check (patch.model == toybox::chips::ChipModel::ymf271, "the patch names the OPX");
 			check (! patch.regs.empty () && patch.regs.front ().first == 0x601,
 				   "the group's sync byte leads the patch");
@@ -3205,9 +3210,96 @@ namespace
 				second.write (write);
 			}
 
-			check (second.capturePatch (2, patch), "a sync-2 group's FM half is one patch");
+			check (second.capturePatch (8, patch), "a sync-2 group's FM half is one patch");
 			check (patch.regs.size () == 1 + 3 * 15, "sync 2 captures three banks, not four");
 			check (patch.regs.front ().first == 0x602, "and its sync byte still leads");
+			check (! second.capturePatch (11, patch), "and its fourth bank is the sample, not a voice");
+		}
+
+		/** **Sync 1 has two voices in one group, and each pair is its own patch**: banks 0+2 and
+			banks 1+3, each keyed by its own bank. Capturing one pair alone is what lets the row for
+			its carrier be drawn and soloed without the other pair.
+		*/
+		void testOpxSyncOnePairsAreSeparatePatches (void)
+		{
+			Stream stream;
+			stream.at (0, 6, 0x00, 0x01);						// group 0: two 2-operator voices
+
+			for (uint8_t port = 0; port < 4; ++port)
+			{
+				writeOpx (stream, 0, port, 0x3, 0, 0x01);		// multiple 1 on every slot
+			}
+
+			writeOpx (stream, 0, 0, 0xA, 0, 0x45);				// pair A pitch, copied to bank 2
+			writeOpx (stream, 0, 1, 0xA, 0, 0x55);				// pair B an octave up, copied to bank 3
+			writeOpx (stream, 0, 0, 0x9, 0, 0x1C);
+			writeOpx (stream, 0, 1, 0x9, 0, 0x1C);
+			writeOpx (stream, 0, 0, 0xC, 0, 0x00);				// algorithm 0: the second slot carries
+			writeOpx (stream, 0, 1, 0xC, 0, 0x00);
+			writeOpx (stream, 100, 0, 0x0, 0, 0x01);			// key pair A
+			writeOpx (stream, 200, 1, 0x0, 0, 0x01);			// key pair B
+
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+
+			for (const auto& write : stream.writes)
+			{
+				decoder.write (write);
+			}
+
+			toybox::chips::VoicePatch patch;
+			check (decoder.capturePatch (2, patch), "pair A's carrier is a patch");
+			check (patch.regs.size () == 1 + 2 * 15, "a pair is two banks, not four");
+			check (patch.regs[1].first == 0x000, "pair A's first bank is bank 0");
+			check (patch.regs[1 + 15].first == 0x200, "and its second bank is bank 2");
+
+			check (decoder.capturePatch (3, patch), "pair B's carrier is a patch of its own");
+			check (patch.regs.size () == 1 + 2 * 15, "also two banks");
+			check (patch.regs[1].first == 0x100, "pair B's first bank is bank 1");
+			check (patch.regs[1 + 15].first == 0x300, "and its second bank is bank 3");
+		}
+
+		/** **A sync change rebuilds what every row means, never how many rows there are.** That
+			is the whole reason a row is a slot: the alternative - rows that follow the mode - would
+			have to add and remove tracks while the song plays.
+		*/
+		void testOpxSyncChangeKeepsTheRows (void)
+		{
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+
+			Stream fm;
+			startOpxFm (fm, 0, 0x00);
+			writeOpx (fm, 100, 0, 0x0, 0, 0x01);
+
+			for (const auto& write : fm.writes)
+			{
+				decoder.write (write);
+			}
+
+			check (decoder.channelCount () == 48, "the chip has 48 rows in every mode");
+			check (decoder.channelKind (0) == toybox::chips::ChannelKind::fm,
+				   "slot 1 is an operator while the group is sync 0");
+			check (decoder.channelState (0).audible == false,
+				   "and slot 1 modulates under algorithm 0, so it is not a voice");
+			check (decoder.channelState (3).audible == true,
+				   "while slot 4 is the carrier that does reach the mix");
+
+			Stream pcm;
+			pcm.at (0, 6, 0x00, 0x03);						// group 0: four PCM slots
+			writeOpx (pcm, 200, 2, 0x0, 0, 0x01);				// key the sample in bank 2
+
+			for (const auto& write : pcm.writes)
+			{
+				decoder.write (write);
+			}
+
+			check (decoder.channelCount () == 48, "still 48 rows after the change");
+			check (decoder.channelKind (0) == toybox::chips::ChannelKind::adpcmDrum,
+				   "and slot 1 is now a sample");
+
+			toybox::chips::VoicePatch patch;
+			check (! decoder.capturePatch (0, patch), "a sample slot has no FM patch");
 		}
 
 		/** In PCM mode the port is the bank and the address's low nibble the group - and the
@@ -3228,7 +3320,7 @@ namespace
 				return;
 			}
 
-			check (notes[0].logicalChannel == 0 && notes[1].logicalChannel == 3,
+			check (notes[0].logicalChannel == 1 && notes[1].logicalChannel == 14,
 				   "the port picks the bank, the low nibble the group, and 3/7/11/15 are holes");
 		}
 	}
@@ -8644,6 +8736,8 @@ int main (void){
 	testOpxSyncOneCopiesToThePair();
 	testOpxPcmIsAOneShot();
 	testOpxCapturePatch();
+	testOpxSyncOnePairsAreSeparatePatches();
+	testOpxSyncChangeKeepsTheRows();
 	testOpxPcmBanksAreIndependent();
 
 	testC140Note();

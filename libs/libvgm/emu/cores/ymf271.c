@@ -53,6 +53,7 @@ static void ymf271_alloc_rom(void* info, uint32_t memsize);
 static void ymf271_write_rom(void *info, uint32_t offset, uint32_t length, const uint8_t* data);
 
 static void ymf271_set_mute_mask(void *info, uint32_t MuteMask);
+static void ymf271_set_slot_mute(void *info, uint64_t SlotMask);
 static void ymf271_set_log_cb(void *info, DEVCB_LOG func, void* param);
 
 
@@ -63,6 +64,7 @@ static DEVDEF_RWFUNC devFunc[] =
 	{RWF_MEMORY | RWF_WRITE, DEVRW_BLOCK, 0, ymf271_write_rom},
 	{RWF_MEMORY | RWF_WRITE, DEVRW_MEMSIZE, 0, ymf271_alloc_rom},
 	{RWF_CHN_MUTE | RWF_WRITE, DEVRW_ALL, 0, ymf271_set_mute_mask},
+	{RWF_CHN_MUTE | RWF_WRITE, DEVRW_SLOTMUTE, 0, ymf271_set_slot_mute},
 	{0x00, 0x00, 0, NULL}
 };
 static DEV_DEF devDef =
@@ -89,9 +91,20 @@ static const char* DeviceName(const DEV_GEN_CFG* devCfg)
 	return "YMF271";
 }
 
+/** **Forty-eight channels: one per slot, not one per group.**
+
+	The chip has twelve groups of four slots, and what those four slots are is the group's sync
+	mode: one four-operator voice, two two-operator voices, three operators plus a sample, or four
+	samples. "A group is a channel" is therefore true only in the first case - the two samples of a
+	PCM group are heard separately, and so are the two pairs of a sync-1 group. A slot is the only
+	numbering that survives a sync change, which is why the rows and this count are the same 48.
+
+	`SetMuteMask` still speaks groups (12 bits, the core's own `YMF271Group.Muted`); the per-slot
+	mask is `ymf271_set_slot_mute` through `DEVRW_SLOTMUTE`.
+*/
 static uint16_t DeviceChannels(const DEV_GEN_CFG* devCfg)
 {
-	return 12;
+	return 48;
 }
 
 static const char** DeviceChannelNames(const DEV_GEN_CFG* devCfg)
@@ -372,6 +385,15 @@ typedef struct
 	// internal state
 	YMF271Slot slots[48];
 	YMF271Group groups[12];
+
+	/** **One bit per slot**, not per group: a PCM group's four samples are heard separately, and
+		so are the two voices of a sync-1 group. A four-operator FM voice's operators are not, but
+		the caller decides that - this layer only knows which slots reach the mix.
+
+		Kept out of `device_reset_ymf271` on purpose: a seek resets the chip, and a mute is a
+		listener's choice, not chip state. Same rule as `YMF271Group.Muted`.
+	*/
+	uint64_t SlotMute;
 
 	uint8_t regs_main[0x10];
 
@@ -656,6 +678,26 @@ INLINE int calculate_slot_volume(YMF271Chip *chip, YMF271Slot *slot)
 	return volume;
 }
 
+/** **How much of one slot reaches the mix.**
+
+	A muted slot contributes nothing, but it keeps modulating: the YMF271's algorithms route one
+	operator's output into another's phase, and silencing a modulator by cutting that routing would
+	change the *timbre* of the operator that does sound - a different row's business. So this scales
+	only the mix terms; `calculate_op` is untouched, and a muted modulator's influence on its
+	carrier survives.
+
+	One bit per slot, 48 bits, because that is the granularity a listener has: a PCM group's four
+	samples are separate voices, and so are the two pairs of a sync-1 group. `YMF271Group.Muted`
+	still exists for a whole group and is checked before any of this runs.
+*/
+INLINE int slot_mix_attenuation(const YMF271Chip* chip, int slotnum, int level)
+{
+	if (chip->SlotMute & ((uint64_t) 1 << slotnum))
+		return 0;
+
+	return chip->lut_attenuation[level];
+}
+
 static void update_pcm(YMF271Chip *chip, int slotnum, int32_t *mixp, uint32_t length)
 {
 	uint32_t i;
@@ -721,6 +763,16 @@ static void update_pcm(YMF271Chip *chip, int slotnum, int32_t *mixp, uint32_t le
 		ch1_vol = (final_volume * chip->lut_attenuation[slot->ch1_level]) >> 16;
 		ch2_vol = (final_volume * chip->lut_attenuation[slot->ch2_level]) >> 16;
 		ch3_vol = (final_volume * chip->lut_attenuation[slot->ch3_level]) >> 16;
+
+		// A muted sample is silent, and only the mix changes: the slot keeps playing its bytes, so
+		// unmuting returns to the same place in the sample rather than restarting it.
+		if (chip->SlotMute & ((uint64_t) 1 << slotnum))
+		{
+			ch0_vol = 0;
+			ch1_vol = 0;
+			ch2_vol = 0;
+			ch3_vol = 0;
+		}
 
 		if (ch0_vol > 65536) ch0_vol = 65536;
 		if (ch1_vol > 65536) ch1_vol = 65536;
@@ -1017,14 +1069,14 @@ static void ymf271_update(void *info, uint32_t samples, DEV_SMPL** outputs)
 								break;
 						}
 
-						mixp[i*2+0] += ((output1 * chip->lut_attenuation[chip->slots[slot1].ch0_level]) +
-										(output2 * chip->lut_attenuation[chip->slots[slot2].ch0_level]) +
-										(output3 * chip->lut_attenuation[chip->slots[slot3].ch0_level]) +
-										(output4 * chip->lut_attenuation[chip->slots[slot4].ch0_level])) >> 16;
-						mixp[i*2+1] += ((output1 * chip->lut_attenuation[chip->slots[slot1].ch1_level]) +
-										(output2 * chip->lut_attenuation[chip->slots[slot2].ch1_level]) +
-										(output3 * chip->lut_attenuation[chip->slots[slot3].ch1_level]) +
-										(output4 * chip->lut_attenuation[chip->slots[slot4].ch1_level])) >> 16;
+						mixp[i*2+0] += ((output1 * slot_mix_attenuation(chip, slot1, chip->slots[slot1].ch0_level)) +
+										(output2 * slot_mix_attenuation(chip, slot2, chip->slots[slot2].ch0_level)) +
+										(output3 * slot_mix_attenuation(chip, slot3, chip->slots[slot3].ch0_level)) +
+										(output4 * slot_mix_attenuation(chip, slot4, chip->slots[slot4].ch0_level))) >> 16;
+						mixp[i*2+1] += ((output1 * slot_mix_attenuation(chip, slot1, chip->slots[slot1].ch1_level)) +
+										(output2 * slot_mix_attenuation(chip, slot2, chip->slots[slot2].ch1_level)) +
+										(output3 * slot_mix_attenuation(chip, slot3, chip->slots[slot3].ch1_level)) +
+										(output4 * slot_mix_attenuation(chip, slot4, chip->slots[slot4].ch1_level))) >> 16;
 					}
 				}
 				break;
@@ -1083,10 +1135,10 @@ static void ymf271_update(void *info, uint32_t samples, DEV_SMPL** outputs)
 									break;
 							}
 
-							mixp[i*2+0] += ((output1 * chip->lut_attenuation[chip->slots[slot1].ch0_level]) +
-											(output3 * chip->lut_attenuation[chip->slots[slot3].ch0_level])) >> 16;
-							mixp[i*2+1] += ((output1 * chip->lut_attenuation[chip->slots[slot1].ch1_level]) +
-											(output3 * chip->lut_attenuation[chip->slots[slot3].ch1_level])) >> 16;
+							mixp[i*2+0] += ((output1 * slot_mix_attenuation(chip, slot1, chip->slots[slot1].ch0_level)) +
+											(output3 * slot_mix_attenuation(chip, slot3, chip->slots[slot3].ch0_level))) >> 16;
+							mixp[i*2+1] += ((output1 * slot_mix_attenuation(chip, slot1, chip->slots[slot1].ch1_level)) +
+											(output3 * slot_mix_attenuation(chip, slot3, chip->slots[slot3].ch1_level))) >> 16;
 						}
 					}
 				}
@@ -1192,12 +1244,12 @@ static void ymf271_update(void *info, uint32_t samples, DEV_SMPL** outputs)
 								break;
 						}
 
-						mixp[i*2+0] += ((output1 * chip->lut_attenuation[chip->slots[slot1].ch0_level]) +
-										(output2 * chip->lut_attenuation[chip->slots[slot2].ch0_level]) +
-										(output3 * chip->lut_attenuation[chip->slots[slot3].ch0_level])) >> 16;
-						mixp[i*2+0] += ((output1 * chip->lut_attenuation[chip->slots[slot1].ch1_level]) +
-										(output2 * chip->lut_attenuation[chip->slots[slot2].ch1_level]) +
-										(output3 * chip->lut_attenuation[chip->slots[slot3].ch1_level])) >> 16;
+						mixp[i*2+0] += ((output1 * slot_mix_attenuation(chip, slot1, chip->slots[slot1].ch0_level)) +
+										(output2 * slot_mix_attenuation(chip, slot2, chip->slots[slot2].ch0_level)) +
+										(output3 * slot_mix_attenuation(chip, slot3, chip->slots[slot3].ch0_level))) >> 16;
+						mixp[i*2+0] += ((output1 * slot_mix_attenuation(chip, slot1, chip->slots[slot1].ch1_level)) +
+										(output2 * slot_mix_attenuation(chip, slot2, chip->slots[slot2].ch1_level)) +
+										(output3 * slot_mix_attenuation(chip, slot3, chip->slots[slot3].ch1_level))) >> 16;
 					}
 				}
 
@@ -1870,6 +1922,8 @@ static uint8_t device_start_ymf271(const DEV_GEN_CFG* cfg, DEV_INFO* retDevInf)
 	chip->mem_size = 0x00;
 	chip->mem_base = NULL;
 
+	chip->SlotMute = 0;		// calloc already did, but the mask is state a caller sets, not a table
+
 	chip->irq_handler = NULL;
 	chip->irq_param = NULL;
 
@@ -1966,10 +2020,22 @@ static void ymf271_set_mute_mask(void *info, uint32_t MuteMask)
 {
 	YMF271Chip *chip = (YMF271Chip *)info;
 	uint8_t CurChn;
-	
+
 	for (CurChn = 0; CurChn < 12; CurChn ++)
 		chip->groups[CurChn].Muted = (MuteMask >> CurChn) & 0x01;
 	
+	return;
+}
+
+/** **One bit per slot**, the granularity `DeviceChannels` now reports. A muted slot keeps its
+	phase, its envelope and its modulation - only its contribution to the mix is scaled to zero -
+	so unmuting a voice returns it mid-note instead of restarting it.
+*/
+static void ymf271_set_slot_mute(void *info, uint64_t SlotMask)
+{
+	YMF271Chip *chip = (YMF271Chip *)info;
+
+	chip->SlotMute = SlotMask;
 	return;
 }
 

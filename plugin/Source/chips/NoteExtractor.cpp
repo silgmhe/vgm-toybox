@@ -117,7 +117,10 @@ ExtractedPerformance extractPerformance (IChipDecoder& decoder,
 			lastKeyOns[(std::size_t) channel] = state.keyOns;
 
 			int finePitch = 0;
-			const int note = (state.present && state.gate)
+			// **A keyed operator that only modulates is not a note.** On the YMF271 a row is a slot,
+			// and three of a four-operator voice's slots can be silently shaping the fourth - the
+			// row draws, but no MIDI note belongs to it.
+			const int note = (state.present && state.gate && state.audible)
 								 ? decoder.noteTable (channel).noteFor (state.period, state.block, &finePitch)
 								 : -1;
 

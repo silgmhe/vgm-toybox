@@ -1,6 +1,7 @@
 #pragma once
 
 #include "stdtype.h"
+#include "chips/Ymf271Tables.h"
 #include "emu/SoundDevs.h"
 #include "player/playerbase.hpp"
 
@@ -115,6 +116,37 @@ inline PLR_MUTE_OPTS singleChannelMuteOptions (int channelIndex, bool isolatable
 	opts.chnMute[1] = mask;
 
 	return opts;
+}
+
+/** **The OPX's row mask, in the core's own slot numbering.**
+
+	The row a mixer track names is `组-槽` (`group * 4 + bank`); the core numbers its slots
+	`bank * 12 + group`, because a group's four operators are one stride apart there. Handing the
+	row number straight to `ymf271_set_slot_mute` unmutes *another* slot - and the only symptom is
+	that the row is silent and a different voice plays under a different track.
+*/
+inline PLR_MUTE_OPTS singleSlotMuteOptions (int slotIndex, bool isolatable)
+{
+	PLR_MUTE_OPTS opts = {};
+	opts.disable = 0x00;
+
+	uint64_t mask = 0;
+
+	if (isolatable && slotIndex >= 0 && slotIndex < 64)
+	{
+		mask = ~((uint64_t) 1 << slotIndex);
+	}
+
+	opts.chnMute[0] = (uint32_t) (mask & 0xFFFFFFFFu);
+	opts.chnMute[1] = (uint32_t) (mask >> 32);
+
+	return opts;
+}
+
+/** A mixer row → the mask that leaves exactly that row audible. */
+inline PLR_MUTE_OPTS ymf271RowMuteOptions (int rowIndex, bool isolatable)
+{
+	return singleSlotMuteOptions (toybox::chips::opx::slotIndexOfRow (rowIndex), isolatable);
 }
 
 /** Mutes one device through the chips card. Mixer tracks mute the main device (`0x01`, the

@@ -445,7 +445,7 @@ void ToyboxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 | YM3526 / YM3812 | 0–8 | 9–13 | |
 | Y8950 | 0–8 | 9–14 | 14 是 Delta-T |
 | YMF262 / YMF278B | 0–17 | 18–22 | YMF278B 的 FM 半是链接的 YMF262；父设备 24 路是波表半（阶段 1，见 `docs/desgn/2026-12-07-ymf278b-wavetable-visualisation.md`） |
-| YMF271 | 0–11 | — | 12 个 group；某组是 FM 还是 PCM 由歌曲写的 sync 模式决定，能力位是静态的，所以按 FM 报，PCM 组由解码器自己发 one-shot 标记。**行名按歌曲的 sync 报 `FM n` / `PCM n`**，整音波形只给 sync 0/2（见 `docs/desgn/2026-12-08-ymf271-fm-visualisation.md`） |
+| YMF271 | 0–47 | — | **48 个 slot 行**（12 组 × 4 槽，`组-槽` 命名）：某槽是载波、调制器还是 PCM 由该组的 sync 决定。能力位是静态的「旋律」，但音符只从**载波**槽发出（`ChannelState::audible`），调制器不产生 MIDI 音符。见 `docs/desgn/2026-12-08-ymf271-fm-visualisation.md` |
 | AY8910 | 0–2 | — | noise 没有独立 track |
 | SN76496 | 0–2 | 3 | |
 | RF5C68 | — | 0–7 | 也覆盖 RF5C164 |

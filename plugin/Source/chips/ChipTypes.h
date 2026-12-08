@@ -154,6 +154,15 @@ struct ChannelState
 	bool gate = false;				// key on: the channel is producing sound
 	bool released = false;			// key off, but the envelope is still audible
 
+	/** **Whether this row can be heard at all**, as distinct from whether it is keyed.
+
+		True by default, because for every other chip a channel is a voice. On the YMF271 a row is a
+		*slot*: a four-operator voice's modulators are keyed and carry pitch, but their output feeds
+		another operator and never the mix. Those rows are drawn (MDPlayer draws them too) and must
+		not produce a MIDI note - there is no separate voice behind them to notate.
+	*/
+	bool audible = true;
+
 	/** **This channel's `wave` is one cycle by definition**, not a recording.
 
 		A wavetable chip states a rate because it walks its table at one - the VSU's

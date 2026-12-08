@@ -1,77 +1,85 @@
-# YMF271（OPX）的 FM 整音波形
+# YMF271（OPX）：48 个槽行，按槽静音
 
-> 2026-12-08。回答「OPX 的 12 行什么时候能像 OPM/OPL 那样画出整个音符」。
->
-> 结论：**sync 0 / 2 的组现在有整音波形**，走的是和其它 FM 芯片同一条路——抓 `VoicePatch`，用内核自己渲染。
-> sync 1 的整音波形不做，sync 3 的四路采样仍是一击（理由见 §5、§6）；PCM 行只改名、不做波形。
+> 2026-12-08。上一版把「一个 group = 一条通道」，sync 1 的两条声部因此挤在一行里，没法按轨区分。
+> 这一版改成 **MDPlayer 的模型：一行 = 一个 slot**（12 组 × 4 槽 = 48 行），并给内核加了**按槽静音**。
 
-## 一、芯片：四种模式，按组切换
+## 一、为什么行必须是 slot
 
-12 个 group，每组 4 个 slot，组的 sync 模式决定这 4 个 slot 是什么（`ymf271.c:1367-1405`、写 `0x00|group` 到 port 6）：
-
-| sync | 4 个 slot | 输出路径 |
+| sync | 一个 group 的四个 slot | 可听声部 |
 |---|---|---|
-| 0 | **1 个 4 算子 FM 声部** | `ymf271_update` case 0 |
-| 1 | 2 个 2 算子 FM 声部（bank 0/2、1/3 各一对） | case 1 |
-| 2 | **3 算子 FM + 1 个 PCM slot** | case 2 |
-| 3 | **4 个独立 PCM slot** | case 3 |
+| 0 | 1 个 4 算子声部 | 1（算法决定哪几个算子进混音） |
+| 1 | 2 个 2 算子声部（bank 0+2、1+3） | 2 |
+| 2 | 3 算子 + 1 个 PCM | 2 |
+| 3 | 4 个 PCM slot | 4 |
 
-sync 是寄存器写出来的，运行中可以变；**同一个 group 不是「一条 FM 通道」或「一条 PCM 通道」，它此刻是什么由这个字节决定。**
+「组」只在 sync 0 里等于一个声部。sync 1 的两条声部同时响时，组行只能显示其中一条——听众无法区分、
+也无法单独静音。**slot 是唯一在播放中改 sync 也不会失效的身份。**
 
-## 二、22 首测试素材的实际情况
+行名 `组-槽`（`1-1 … 12-4`），角色由当前 sync + 算法决定：
 
-`test_file/YMF271` 的 22 首全部是同一个驱动、同一套布局：
+- **CAR**：进混音，可听、可独奏；
+- **MOD**：只做相位调制（`ymf271.c` 的算法 switch 里该算子没有 `outputN =` 赋值），按键与音高都有，
+  但**独奏是静音**——它本来就没有独立的混音项；
+- **PCM**：采样槽（sync 3 的四个、sync 2 的第四个）。
 
-```
-groups:  0 1 2 3 4 5 6 7 8 9 10 11
-sync:    3 0 0 0 3 0 0 0 3 0  0  0
-```
+界面上 MOD 行在波形格写 `MOD`，PCM 行暂时只有 C4 命中标记（M5 才画采样）。
 
-- **groups 0/4/8 = sync 3**，即 **12 个 PCM slot**；**其余 9 组 = sync 0**，即 **9 个 4 算子声部**；
-- 全库只写过 `sync=0`（198 次）与 `sync=3`（66 次），**没有 sync 1/2**；
-- 每首都带 `0x67` type `0x85` 的 ROM 块（180–421 KB）。**内核在 `mem_base == NULL` 时连 FM 组都直接静音**（`ymf271.c:791`），所以这份 ROM 不是可选的；
-- 以 `01 Title Demo` 为例：FM key-on 810、PCM key-on 826；FM 组用到的算法只有 0/2/3/6/10/12/15，波形只选 0 与 7；
-- 驱动每键一次都重写整套 4-slot 参数：`0xD/0xE`（输出电平）、`0x4`×4（TL）、`0xC`（算法）、`0x1/0x2`（LFO）、`0xB`×4（波形+反馈）、`0x3`×4（multiple+detune）、`0x5..0x8`×4（包络），最后 `0x9/0xA` 音高。
+## 二、内核：按槽静音（vendored libvgm）
 
-**所以行名不能说谎**：12 行里 9 行是 FM、3 行是 PCM，而它们都叫过 `FM n`。
+组掩码只有 12 位（每组一位），48 个 slot 表达不了，所以：
 
-## 三、实现
+1. `libs/libvgm/emu/cores/ymf271.c`
+   - `DeviceChannels` **12 → 48**（一行一个 slot）。
+   - 新增 `SlotMute`（64 位）与 `ymf271_set_slot_mute`，挂在 `DEVRW_SLOTMUTE` 上。
+   - `slot_mix_attenuation()` 只把**该槽在混音里的项**缩放为 0：调制输出照旧，
+     所以静音一个调制器不会改变载波的音色；静音一个载波会让它所在声部少一个分量。
+   - PCM 路径同样在音量后清零，样本继续走位置——取消静音是接着播，不是重头。
+   - 组静音（`YMF271Group.Muted`，12 位）保留，供其它宿主使用。
+2. `libs/libvgm/emu/EmuStructs.h`：新增 `DEVRW_SLOTMUTE`（0x82）。
+3. `vgmplayer.cpp::RefreshMuting`：`DEVID_YMF271` 特例——`chnMute[0]` 是槽 0–31、`chnMute[1]` 是槽 32–47。
+   这芯片没有链接设备，第二个字本来是空的。
+4. 我们的隔离层：`ymf271RowMuteOptions(row)` 把**行号**换成**内核槽号**（`bank*12+group`）再取反。
+   这一层翻译写错过一次：行 3 打成了槽 3，结果独奏静音、别的声部在别的轨下响——症状只有「静音」，
+   没有报错。现在只有 `Ymf271Tables.h` 一处做这个换算。
 
-| 层 | 内容 |
-|---|---|
-| 共享表 | 新增 `chips/Ymf271Tables.h`：pow/multiple 表、`fm_tab`、载体表、`slotHz()` 与它的反函数 `frequencyWord()`。解码器与渲染器读同一份，避免两个答案 |
-| 解码器 | 每个 slot 保存 15 个寄存器字节；`capturePatch` 输出「sync 字节 + 每个 bank 15 个寄存器」，键位清零；`channelState` 在寄存器变化时重建并缓存 patch（`Group::version`），行只在 patch 身份变化时重绘 |
-| 型号 | `ChipModel::ymf271`：`deviceIdFor → DEVID_YMF271`、`clockFor = 16934400`、`noteRateFor = 16934400/384 = 44 100`、`fmOutputBits = 14`（实测峰值 0.250@16 位） |
-| 驱动 | `kOpxDialect`：`init` 什么也不做（sync 在 patch 里且必须最先写，因为核心只对「已知模式」的组复制 synced 寄存器）；`noteOn` 先写 `0xA` 再写 `0x9`（`0x9` 会锁存整个频率字），然后写 bank 0 的键位；`noteOff` 清同一个键位；`afterPatch` 为空（输出电平在 patch 的 `0xD/0xE` 里） |
-| 端口 | `VoicePatch` 的端口从「bit 8 一位」推广到 bits 8–10，因为 OPX 有 4 个算子 bank 加 PCM/定时器文件；按键的 bank 取 patch 里**最小的端口**（OPX 的 sync 字节在 port 6，不可能按键） |
-| 音高 | **载波的 multiple 参与基频**，所以 `load` 从 patch 的算法与各 bank 的 TL 里挑出「最响的载体」（与解码器同一条规则），把它的 multiple 交给方言；`noteOn` 用 `frequencyWord` 反算 fns/block |
-| 速率 | **OPX 内核没有重采样器**：`ymf271_update` 每个输出样本只前进一步，LFO 还硬编码除了 44 100（`ymf271.c:623`）。所以它固定跑在 `clock/384`，`rate()` 如实返回 44 100，面板与导出按这个速率重采样；面板的 `noteWaveformRate` 从常量改成 `voiceDriver->rate()` |
-| 行名 | `prepare()` 把 `SongIr` 的解析提前到 `enumerate()` 之前，`describeSong` 扫 `0xD1` 的 sync 写，按 kind 命名：`FM 1..9` / `PCM 1..3` |
+## 三、解码器：一行一个槽
 
-## 四、里程碑
+- `channelState(row)`：`row/4` 是组、`row%4` 是 bank；PCM 槽返回一击标记，FM 槽返回自己的音高/电平，
+  并把 `audible` 置为「该算法让这个算子进混音，且 TL/电平不是静音」。`audible` 是 patch 的属性，
+  不是「此刻有没有按键」，所以 MOD 行在音符之间也标 MOD。
+- `voicePatch` 只挂在 **CAR** 槽上，按 `(group, pair)` 缓存；一次寄存器变化重建一次，行只在
+  `voicePatch` 身份变化时重绘。
+- `capturePatch(row)`：sync 0 取 4 个 bank，sync 2 取 3 个，**sync 1 取该行所在的一对（0+2 或 1+3）**；
+  PCM 槽返回 false。patch 的第一个字节是 sync 模式（内核只对已知模式的组复制 synced 寄存器）。
+- MIDI：`NoteExtractor` 现在要求 `gate && audible`，所以调制器不再产生重复音符；面板仍显示它的按键。
+
+## 四、播放中改 sync
+
+行集与 sync 无关：**永远 48 行**，改的只是每行「此刻是什么」。已验证：
+
+- 合成用例 `testOpxSyncChangeKeepsTheRows`：sync 0 时 slot 1 是算子、slot 4 是载波；切成 sync 3 后
+  slot 1 变成采样、`capturePatch` 返回 false；行数始终 48。
+- 真实素材 22 首 **264 个 group 全都只用一种模式**，50 ms 之后没有任何 sync 写入——所以现有曲子
+  踩不到，但实现不依赖这一点。
+
+## 五、里程碑
 
 | # | 内容 | 可数验收 | 状态 |
 |---|---|---|---|
-| M1 | sync 0/2 组的整音波形 | `01 Title Demo` 的 9 个 FM 行有波形、音符名与 `--notes` 一致；`fmOutputBits` 实测 14 | **完成**（2026-12-08） |
-| M2 | 行名按歌曲的 sync 区分 FM/PCM | `01 Title Demo` 显示 `PCM 1/2/3` 与 `FM 1..9`；`08 Destruction Mission` 同样 | **完成**（2026-12-08） |
-| M3 | 单元测试 | `testYmf271ReachesFullScale`（峰 1.000）、`testYmf271RequestedPitchIsWhatComesOut`（440 → 440，核心 44 100）、`testOpxCapturePatch`（sync 字节在前、4×15、无键位、sync 3 拒绝、sync 2 只取 3 bank） | **完成**（2026-12-08） |
-| M4 | PCM 半的真实波形 | 用 `0x85` ROM 量周期、画采样、标真音高 | **未开始**（见 §6） |
-| M5 | sync 1（一个 group 两个声部） | 两路的 patch 与两行/一行的显示规则；目前 `capturePatch` 明确返回 false | **未开始**（见 §5） |
-
-当前基线：`ctest` 55/55；`01 Title Demo` 面板实测 6 条 FM 行各渲染 **70 560 样本 @ 44 100**（1.6 s）。
-
-## 五、sync 2 已支持，sync 1 不做
-
-- **sync 2（3 算子 FM + 1 个 PCM）已经支持**：`capturePatch` 取 bank 0–2，sync 字节在前；第四个 slot 是采样，本来就不属于这个 patch，它的按键仍按 PCM 一击处理。**但没有一首真实曲目用它**，所以只有单元测试覆盖「patch 的形状」（`testOpxCapturePatch` 的 sync 2 段），没有内核级的渲染断言——这份支持目前是「读懂了内核 + 能被单测调用」，不是「听过」。
-- **sync 1 不做**：它是一个 group **两个声部**（bank 0/2 一对、1/3 一对，各有自己的算法与键位）。我们的行模型是「一行 = 一个 group」，一个 patch 描述不了两路，硬做会把第二路画成第一路的音色——那是错的图，不是缺的图。所以 `capturePatch` 对它明确返回 false，行回退成一周期形状（和没有音符时一样）。
+| M1 | 48 槽行 + `组-槽` 命名 + role | 22 首全部 48 行；`01 Title Demo` 显示 `1-1 … 4-3`；PCM 行无 `MOD` | **完成** |
+| M2 | 按槽静音（内核 + 播放器 + 隔离） | 独奏 `2-3` → rms 0.01398；独奏 `1-1` → 0；全混音 0.04862 | **完成** |
+| M3 | sync 1 / 2 各自成 patch | `testOpxSyncOnePairsAreSeparatePatches`（pair A = bank 0+2、pair B = 1+3）；sync 2 取 3 bank | **完成** |
+| M4 | 播放中改 sync | `testOpxSyncChangeKeepsTheRows` | **完成** |
+| M5 | PCM 槽的波形 | 用 `0x85` ROM 量周期、画采样、标真音高 | 未开始 |
+| M6 | 48 个播放器实例的开销 | 测量混音器开启时每首歌的 CPU/内存；必要时按组合并播放器并只按槽静音 | 未开始 |
 
 ## 六、已知限制
 
-1. **PCM 的 3 行只有 C4 一击**（`ChannelKind::adpcmDrum`、80 ms 门），没有波形。要做真波形需要 `0x85` ROM、start/end/loop 与 `srcnote/srcb/fs`，工作量与 OPL4 的波表半相当。
-2. **patch 在键开时抓取**：之后对 `0x4`（TL）的动态写入（这 22 首里 TL 写了数千次）不进波形。与 OPM/OPN 的既有取舍一致。
-3. **MIDI 能力位仍是「12 路旋律」**：PCM 组在 MIDI 里发 C4 音符（`ChannelPlan` 是每芯片一张表，无法按歌曲区分组）。
-4. **行在无音符时回退成一周期形状**：这是所有 FM 芯片共用的既有行为（`KeyboardRowPaint` 用 `voicePatch` 是否为空决定），不是 OPX 特有。
-
-## 七、一句话
-
-> **9 个 4 算子组现在画的是内核渲染的整个音符，3 个 PCM 组如实叫 PCM——这一版不再假装 12 行都是 FM。**
+1. **PCM 槽仍是 C4 一击**，没有波形（M5）。
+2. **一个 group 的 4 个算子现在各占一行**：4 算子声部因此有 1 个 CAR 行 + 3 个 MOD 行；
+   MOD 行独奏是静音，界面已标 `MOD`。
+3. **调制器被静音时只去掉它的混音项**：它的相位调制仍作用于载波（与芯片行为一致，
+   但意味着「静音调制器」听不出变化——它本来就没有声音）。
+4. **sync 2 的上游问题**：`ymf271.c` 的 3 算子混音把两个声道都写进 `mixp[i*2+0]`（右声道拿不到）。
+   这是 vendored 代码的既有行为，本次未改，也没有素材覆盖。
+5. **行数从 12 变 48**：旧会话里 YMF271 的轨道设置按新编号会错位。

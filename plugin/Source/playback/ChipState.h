@@ -28,6 +28,10 @@ struct ChannelState
 	std::string chipName;				// "2A03", "N163", ...
 
 	bool active = false;				// key on / currently producing a tone
+
+	/** **Keyed and reaching the mix are two questions.** False for an operator that only modulates
+		another one - see `chips::ChannelState::audible`. The row is still drawn; it is not a voice. */
+	bool audible = true;
 	int note = -1;						// semitones above C-1, -1 when silent
 
 	/** The song is still being scanned, so this row's note is not known yet.

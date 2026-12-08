@@ -35,7 +35,7 @@ namespace
 		/* ym2608      */ { 6,  6, 4 },	// six FM, six ADPCM-A triggers, ADPCM-B + SSG
 		/* ym2610      */ { 6,  6, 4 },	// the same, minus channels 0 and 3 on the non-B part
 		/* ym2151      */ { 8,  0, 0 },
-		/* ymf271      */ { 12, 0, 0 },
+		/* ymf271      */ { 48, 0, 0 },	// one row per slot: 12 groups x 4; the group's sync decides what a slot is
 		/* ymz280b     */ { 0,  8, 0 },	// a playback rate, not a note: triggers only
 		/* c140        */ { 24, 0, 0 },
 		/* c352        */ { 32, 0, 0 },

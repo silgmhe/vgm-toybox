@@ -75,15 +75,29 @@ public:
 	ChannelKind channelKind (int channel) const override;
 	bool isDrum (int channel) const override;
 
-	/** **One FM group, replayed register by register.** Sync 0 and 2 are a single FM voice (the
-		second one is three operators plus a PCM slot); sync 1 is *two* voices in one group and sync
-		3 is four PCM slots, so neither can be one patch - those groups say false. */
+	/** **Forty-eight: one row per slot, not per group.**
+
+		A group is four slots and its sync mode decides what they are - one four-operator voice, two
+		two-operator voices, three operators plus a sample, or four samples. A group is therefore a
+		channel only in the first of those; the two samples of a PCM group are heard separately, and
+		so are the two pairs of a sync-1 group. The row numbering is `组-槽` (`1-1 … 12-4`), which is
+		the one numbering a sync change cannot invalidate.
+	*/
+	static constexpr int kRows = 48;
+
+	/** **One voice, replayed register by register.** A voice is the set of banks the group's mode
+		puts together: all four in sync 0, three in sync 2, and one pair (`0+2` or `1+3`) in sync 1 -
+		so a pair can be captured on its own and rendered on its own. A PCM slot has no registers
+		that describe a voice, and says false. */
 	bool capturePatch (int channel, VoicePatch& out) const override;
 
 private:
 	struct Impl;
 	std::unique_ptr<Impl> impl;
-	int channelCount_ = (int) Ymf271Decoder::numChannels;
+	int channelCount_ = kRows;
+
+	/** The one place a patch is built: `(group, pair)` → the banks of that voice. */
+	bool buildPatch (int group, int pair, VoicePatch& out) const;
 };
 
 } // namespace toybox::chips

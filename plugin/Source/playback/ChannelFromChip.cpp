@@ -53,6 +53,7 @@ ChannelState channelFromChip (const chips::ChannelState& chipState,
 	state.waveKind = hints.waveKind;
 	state.duty = hints.duty;
 	state.channelKind = hints.channelKind;
+	state.audible = chipState.audible;
 	state.noteWaveform = chipState.noteWaveform;
 	state.voicePatch = chipState.voicePatch;
 

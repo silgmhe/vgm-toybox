@@ -33,6 +33,28 @@ namespace
 	// addresses), so the gate is a fixed window from the key-on edge - the X1-010's convention.
 	constexpr uint32_t kPcmGateSamples = 3528;		// 80 ms at 44.1 kHz
 
+	// **A row is a slot** and its name is `组-槽` (`1-1 … 12-4`); `Ymf271Tables.h` owns the one
+	// conversion between the row numbering and the core's slot numbering.
+
+	int rowGroup (int row) { return opx::groupOfRow (row); }
+	int rowBank (int row) { return opx::bankOfRow (row); }
+
+	int slotIndexOf (int row) { return opx::slotIndexOfRow (row); }
+
+	/** A group's four slots are four samples in sync 3, and its fourth slot is one sample in sync 2. */
+	bool isPcmSlot (int sync, int bank)
+	{
+		return sync == 3 || (sync == 2 && bank == 3);
+	}
+
+	/** **The bank whose writes the core copies the synced registers from.** Bank 0 in every mode
+		except sync 1, where each pair has its own key bank - which is also why a pair's patch starts
+		at its own bank and gets that bank keyed. */
+	int keyBankOf (int sync, int bank)
+	{
+		return (sync == 1) ? (bank & 1) : 0;
+	}
+
 	class Ymf271NoteTable final : public NoteTable
 	{
 	public:
@@ -94,13 +116,15 @@ struct Ymf271Decoder::Impl
 	{
 		uint8_t sync = 0;		// 0x0/0x1/0x2/0x3 on the timer port; reset value is 4-op FM
 
-		/** **Every write to the group's slots bumps this.** `channelState` rebuilds the patch only
+		/** **Every write to the group's slots bumps this.** `channelState` rebuilds the patches only
 			when it has moved, because the row redraws on a change of `voicePatch` identity: handing
 			back the same pointer between notes is what keeps sixty registers of patch from being
 			copied on every frame. */
 		uint32_t version = 0;
 		uint32_t patchVersion = 0xFFFFFFFFu;
-		std::shared_ptr<const VoicePatch> patch;
+
+		/** Sync 1 has two voices in one group; every other mode has one. Index is the pair. */
+		std::shared_ptr<const VoicePatch> patch[2];
 	};
 
 	Slot slots[kSlots];
@@ -117,6 +141,7 @@ void Ymf271Decoder::Impl::applySlot (int slotIndex, int reg, uint8_t value,
 {
 	Slot& slot = slots[slotIndex];
 	const int group = slotIndex % kSlotsPerBank;
+	const int bank = slotIndex / kSlotsPerBank;
 
 	if (reg >= 0 && reg < 15)
 	{
@@ -136,7 +161,7 @@ void Ymf271Decoder::Impl::applySlot (int slotIndex, int reg, uint8_t value,
 		{
 			slot.gateOpen = false;
 		}
-		else if (! wasKeyed && groups[group].sync == 3)
+		else if (! wasKeyed && isPcmSlot (groups[group].sync, bank))
 		{
 			slot.gateEnd = time + kPcmGateSamples;
 			slot.gateOpen = true;
@@ -326,94 +351,70 @@ ChannelState Ymf271Decoder::channelState (int channel) const
 
 	state.present = true;
 
-	const int sync = impl->groups[channel].sync;
+	const int group = rowGroup (channel);
+	const int bank = rowBank (channel);
+	const int sync = impl->groups[group].sync;
+	const Impl::Slot& slot = impl->slots[slotIndexOf (channel)];
 
-	if (sync == 3)
+	if (isPcmSlot (sync, bank))
 	{
-		// PCM: no pitch, no readable end - the decoder's own 80 ms gate is the note
-		for (int bank = 0; bank < kBanks; ++bank)
+		// A sample has no pitch its registers describe; the decoder's 80 ms window is the note.
+		state.gate = slot.gateOpen;
+		state.audible = state.gate;
+		state.period = kOneShotPeriod;
+		state.volume = 15;
+		return state;
+	}
+
+	// **An operator is a row whether or not it reaches the output.** MDPlayer reads the chip the
+	// same way: the page shows what each slot is doing, and the mix decides separately which of
+	// them is a voice. `audible` is that second answer - a property of the patch, not of whether a
+	// key happens to be down, so a slot that can never be heard says so between notes too.
+	const int keyBank = keyBankOf (sync, bank);
+	const int algorithm = impl->slots[keyBank * kSlotsPerBank + group].algorithm;
+	const bool silent = slot.tl >= 0x7F
+						|| std::min (slot.ch0Level, slot.ch1Level) >= kSilentLevel;
+
+	state.audible = opx::isCarrier (sync, algorithm, bank) && ! silent;
+
+	if (! slot.keyed)
+	{
+		return state;
+	}
+
+	state.gate = true;
+	state.block = slot.block;
+	state.period = (uint32_t) slot.fns | ((uint32_t) (slot.multiple & 0x0F) << 12);
+	state.volume = 15 - (slot.tl * 15) / 127;
+	state.patch = slot.waveform;
+
+	// **The whole voice rides on the slots that can be heard.** A modulator has no sound of its own,
+	// and handing it the voice's patch would draw a waveform for a row that cannot play one.
+	Impl::Group& voice = impl->groups[group];
+
+	if (voice.patchVersion != voice.version)
+	{
+		for (int pair = 0; pair < 2; ++pair)
 		{
-			if (impl->slots[bank * kSlotsPerBank + channel].gateOpen)
+			VoicePatch built;
+
+			if (buildPatch (group, pair, built))
 			{
-				state.gate = true;
-				state.period = kOneShotPeriod;
-				state.volume = 15;
-				return state;
+				voice.patch[pair] = std::make_shared<const VoicePatch> (std::move (built));
+			}
+			else
+			{
+				voice.patch[pair].reset ();
 			}
 		}
 
-		return state;
+		voice.patchVersion = voice.version;
 	}
 
-	// FM: a keyed carrier that is not silent is the voice. When several carriers answer, the
-	// loudest one decides the pitch and the velocity - a modulator never does.
-	int bestBank = -1;
-	int bestTl = 0x80;
-
-	for (int bank = 0; bank < kBanks; ++bank)
+	if (state.audible)
 	{
-		const Impl::Slot& slot = impl->slots[bank * kSlotsPerBank + channel];
-		if (! slot.keyed)
-		{
-			continue;
-		}
-
-		if (! opx::isCarrier (sync, slot.algorithm, bank))
-		{
-			continue;
-		}
-
-		if (slot.tl >= 0x7F)
-		{
-			continue;		// maximum attenuation: the operator contributes nothing
-		}
-
-		if (std::min (slot.ch0Level, slot.ch1Level) >= kSilentLevel)
-		{
-			continue;		// the group's two outputs are both muted
-		}
-
-		if (slot.tl < bestTl)
-		{
-			bestTl = slot.tl;
-			bestBank = bank;
-		}
+		state.voicePatch = voice.patch[(size_t) ((sync == 1) ? (bank & 1) : 0)];
 	}
-
-	if (bestBank < 0)
-	{
-		return state;
-	}
-
-	const Impl::Slot& voice = impl->slots[bestBank * kSlotsPerBank + channel];
-	state.gate = true;
-	state.block = voice.block;
-	state.period = (uint32_t) voice.fns | ((uint32_t) (voice.multiple & 0x0F) << 12);
-	state.volume = 15 - (bestTl * 15) / 127;
-	state.patch = voice.waveform;
-
-	// **The whole voice rides along, and only when the registers moved.** A row redraws when
-	// `voicePatch` changes *identity*, so the pointer is reused between frames; a fresh one per
-	// frame would re-render eighty thousand samples of a note whose timbre had not changed.
-	Impl::Group& group = impl->groups[channel];
-
-	if (group.patchVersion != group.version)
-	{
-		VoicePatch built;
-
-		if (capturePatch (channel, built))
-		{
-			group.patch = std::make_shared<const VoicePatch> (std::move (built));
-		}
-		else
-		{
-			group.patch.reset ();		// two voices or four samples: no one patch to hand out
-		}
-
-		group.patchVersion = group.version;
-	}
-
-	state.voicePatch = group.patch;
 
 	return state;
 }
@@ -427,13 +428,14 @@ const NoteTable& Ymf271Decoder::noteTable (int channel) const
 ChannelKind Ymf271Decoder::channelKind (int channel) const
 {
 	const bool pcm = channel >= 0 && channel < channelCount_
-					 && impl->groups[channel].sync == 3;
+					 && isPcmSlot (impl->groups[rowGroup (channel)].sync, rowBank (channel));
 	return pcm ? ChannelKind::adpcmDrum : ChannelKind::fm;
 }
 
 bool Ymf271Decoder::isDrum (int channel) const
 {
-	return channel >= 0 && channel < channelCount_ && impl->groups[channel].sync == 3;
+	return channel >= 0 && channel < channelCount_
+		   && isPcmSlot (impl->groups[rowGroup (channel)].sync, rowBank (channel));
 }
 
 bool Ymf271Decoder::capturePatch (int channel, VoicePatch& out) const
@@ -443,14 +445,24 @@ bool Ymf271Decoder::capturePatch (int channel, VoicePatch& out) const
 		return false;
 	}
 
-	const int sync = impl->groups[channel].sync;
+	const int sync = impl->groups[rowGroup (channel)].sync;
+	const int bank = rowBank (channel);
 
-	// **Sync 1 is two voices sharing one group, sync 3 is four PCM slots.** Neither is a single
-	// patch: a row that captured one would draw its group's second voice with the first one's
-	// registers, which is a wrong picture rather than a missing one.
-	if (sync != 0 && sync != 2)
+	if (isPcmSlot (sync, bank))
 	{
-		return false;
+		return false;		// a sample's registers describe its bytes, not a voice
+	}
+
+	return buildPatch (rowGroup (channel), (sync == 1) ? (bank & 1) : 0, out);
+}
+
+bool Ymf271Decoder::buildPatch (int group, int pair, VoicePatch& out) const
+{
+	const int sync = impl->groups[group].sync;
+
+	if (sync == 3 || pair < 0 || pair > 1 || (sync != 1 && pair != 0))
+	{
+		return false;		// four samples, or a second pair in a mode that has only one
 	}
 
 	out = VoicePatch {};
@@ -460,13 +472,26 @@ bool Ymf271Decoder::capturePatch (int channel, VoicePatch& out) const
 	// registers (0x0, 0x9, 0xA, 0xC, 0xD, 0xE) into the other banks only once it knows the group's
 	// mode. A patch written before this line would land in bank 0 alone - a four-operator voice
 	// with three operators missing.
-	out.regs.push_back ({ (uint16_t) (0x600u | channel), (uint16_t) (sync & 0x03) });
+	out.regs.push_back ({ (uint16_t) (0x600u | group), (uint16_t) (sync & 0x03) });
 
-	const int banks = (sync == 2) ? 3 : kBanks;		// sync 2's fourth bank is the PCM slot
+	// **Which banks are one voice.** Sync 0 is four operators; sync 2 is three plus a sample;
+	// sync 1 is two pairs - banks 0+2 and 1+3 - and capturing one pair alone is what lets it be
+	// drawn and keyed without its neighbour.
+	int firstBank = 0;
+	int bankStride = 1;
+	int bankCount = (sync == 2) ? 3 : kBanks;
 
-	for (int bank = 0; bank < banks; ++bank)
+	if (sync == 1)
 	{
-		const Impl::Slot& slot = impl->slots[bank * kSlotsPerBank + channel];
+		firstBank = pair;
+		bankStride = 2;
+		bankCount = 2;
+	}
+
+	for (int i = 0; i < bankCount; ++i)
+	{
+		const int bank = firstBank + i * bankStride;
+		const Impl::Slot& slot = impl->slots[bank * kSlotsPerBank + group];
 
 		for (int reg = 0; reg < 15; ++reg)
 		{
@@ -479,7 +504,7 @@ bool Ymf271Decoder::capturePatch (int channel, VoicePatch& out) const
 				value = (uint8_t) (value & 0xFEu);
 			}
 
-			out.regs.push_back ({ (uint16_t) ((bank << 8) | ((reg << 4) | channel)), value });
+			out.regs.push_back ({ (uint16_t) ((bank << 8) | ((reg << 4) | group)), value });
 		}
 	}
 

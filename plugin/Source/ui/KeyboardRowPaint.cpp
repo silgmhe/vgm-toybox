@@ -358,6 +358,21 @@ void paintWave (juce::Graphics& g, juce::Rectangle<int> area,
 
 	area = area.reduced (kCycleInsetX, kCycleInsetY);
 
+	// **A row that cannot be heard says so.** On the YMF271 a row is a slot, and an operator an
+	// algorithm routes into another one has a pitch and a key but no sound of its own: soloing it
+	// is silence. That is correct, and without a word in the cell it reads as a broken row.
+	//
+	// **Only an operator cell says it.** A PCM slot is a voice too; between its hits it has no
+	// shape to draw, and calling that "MOD" would describe a sample as a modulator.
+	if (! channel.audible && channel.channelKind == chips::ChannelKind::fm
+		&& (channel.noteWaveform == nullptr || channel.noteWaveform->empty ()))
+	{
+		g.setColour (theme::secondaryText ().withAlpha (0.7f));
+		g.setFont (juce::Font (juce::FontOptions (11.0f)));
+		g.drawText ("MOD", area, juce::Justification::centred, false);
+		return;
+	}
+
 	// A cycle the snapshot carries is the core's own and changes as it plays, so it is drawn as
 	// given. The one derived from the registers is a function of three values and the window's
 	// size - and it was being rebuilt thirty times a second anyway: a vector copy, a fresh
