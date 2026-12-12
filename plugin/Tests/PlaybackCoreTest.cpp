@@ -638,9 +638,22 @@ int main (int /*argc*/, char* /*argv*/[])
 		// the renderer runs, and this window is long enough to mean something
 		check (baselineBlocks >= 5, "the renderer runs while nothing else is happening");
 		check (baselineRefused == 0, "and nothing is refused while it runs undisturbed");
-		// a load does not take the lock out from under it: on a machine this slow the bar is half of
-		// what it manages on its own, which a lock held for the whole load cannot reach
-		check (renderedDuring >= baselineBlocks / 2, "the audio thread kept rendering through the load");
+
+		// **`refused` is the gate; the call count is only the precondition.**
+		//
+		// `render` increments `starvedBlocks` on every block whose try-lock failed, so a load that held
+		// the lock refuses every call in this window - measured by holding it: 89 calls, 88 refused, one
+		// FAIL on the line below. That is the engine's own number, not the machine's.
+		//
+		// The count cannot see that: the renderer adds to it after calling `render`, whether the call
+		// was served or refused. It used to be gated at half the undisturbed rate, and that gate both
+		// failed on a 3-core macOS runner (37 blocks undisturbed, 15 during the load, **0 refused** - the
+		// VM was busy, the engine was idle) and would have passed the regression above. A threshold that
+		// cannot tell those two apart is not a gate.
+		//
+		// What the count still proves is that the thread ran at all: zero calls means it never reached
+		// `render`, which is what a load that joins or parks the audio thread would look like.
+		check (renderedDuring > 0, "the audio thread reached render while the load ran");
 		check (refused <= 2, "and was almost never refused the lock - the load builds outside it");
 
 		toybox::backends::fake::setLoadDelayMilliseconds (0);
