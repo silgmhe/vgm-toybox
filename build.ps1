@@ -602,6 +602,29 @@ if ($NoDeploy) {
 }
 Write-Host ''
 
+# **The Windows version resource is generated once and is not refreshed by a reconfigure.** Bumping
+# `project(... VERSION ...)` and then building incrementally leaves
+# `JuceLibraryCode/VGMToybox_resources.rc` at the old version - so the exe's FileVersion, the one
+# Explorer and an installer read, disagrees with the About box and the VST3 module info, which do say
+# the new one. Measured on 0.10.0 -> 0.11.0: a reconfigure plus a build still reported 0.10.0, and
+# deleting the .rc made ninja regenerate it (the generator depends on the file, not on CMakeLists).
+# A release built on CI is clean and was unaffected; this catches the local build, which is where the
+# same bump is made.
+if ($exePath) {
+	$versionMatch = Select-String -LiteralPath (Join-Path $RepoRoot 'CMakeLists.txt') `
+		-Pattern 'project\s*\(\s*vgmtoybox\s+VERSION\s+([0-9][0-9.]*)' |
+		Select-Object -First 1
+	$declared = if ($versionMatch) { $versionMatch.Matches[0].Groups[1].Value } else { $null }
+	$built = (Get-Item -LiteralPath $exePath).VersionInfo.FileVersion
+
+	if ($declared -and $built -and $built -ne $declared) {
+		$staleRc = Join-Path $BuildDir 'plugin\VGMToybox_artefacts\JuceLibraryCode\VGMToybox_resources.rc'
+		throw (("The standalone says file version {0}, but CMakeLists.txt says {1} - the generated " +
+				"resources are stale. Delete '{2}' and build again (or run with -Clean).") -f
+				$built, $declared, $staleRc)
+	}
+}
+
 $dumpbin = Get-Command 'dumpbin.exe' -ErrorAction SilentlyContinue
 if ($dumpbin) {
 	Write-Host 'DLL dependencies:' -ForegroundColor Cyan
