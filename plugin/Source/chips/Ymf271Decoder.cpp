@@ -20,9 +20,7 @@ namespace
 	using opx::kFnsMask;
 	using opx::kMultipleMask;
 	using opx::kMultipleShift;
-	using opx::kSilentLevel;
 	using opx::kSlots;
-	using opx::kStepDivisor;
 
 	constexpr int kSlotsPerBank = opx::kGroups;
 
