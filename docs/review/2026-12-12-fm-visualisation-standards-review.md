@@ -1,43 +1,46 @@
 # FM 可视化 feature 审查（规范 / 可读性 / 文档一致性）
 
-> 分支 `review/fm-visualisation`，与 `feature/fm-visualisation` 同一提交 `12577f3`。
+> 分支 `review/fm-visualisation`，审查时与 `feature/fm-visualisation` 同一提交 `12577f3`。
 > 相对 master：**197 个提交、132 个文件、+17 942 / −662 行**。
 > 本轮深审：**OPX（YMF271）六个提交**（`87bbd03` `ef64b01` `682894c` `8333c8d` `2cd20c4` `12577f3`，合计 +2 185 行）
 > 及其与静音、面板、导出、文档的接缝；其余 191 个提交做结构与规范扫读。
 >
 > 结论：**逻辑与注释质量高于本仓库平均，但有 1 处调试代码进了 `dist`，1 处违反仓库自己写的维护政策，
 > 以及 5 处「同一事实两个写者」。规范类问题集中在最近一轮（OPX）的收尾没有扫干净，不是设计问题。**
+>
+> **已按本文件修复：`2f21808`（16 文件，+446/−194），`ctest` 55/55，`dist` 重建。** 逐条状态见下表，
+> 验证方法见 §九。
 
 ## 修复进度
 
-本轮只做审查，不改代码。修复时按这张表回写。
-
 | 编号 | 内容 | 严重度 | 状态 |
 |---|---|---|---|
-| P0-1 | `DBGPW` 调试打印进入产物（`dist` 已含该字符串） | 阻塞 | 待修 |
-| P0-2 | 三个 vendored 补丁，但没有 `libs/libvgm/PATCHES.md`；政策文件仍写「目前：无本地补丁」 | 阻塞 | 待修 |
-| P1-1 | `FmVoiceDriver.cpp` 尾部四处缩进错 + 文件无结尾换行 | 高 | 待修 |
-| P1-2 | `Ymf271Decoder.h` 类注释仍写「sync 3 = 80 ms one-shot」「sync 2 的 PCM 槽不解码」 | 高 | 待修 |
-| P1-3 | OPX 行名有两处实现（`LibvgmSongInstance.cpp:746` / `LibvgmTrackPlayer.cpp:1072`） | 高 | 待修 |
-| P1-4 | 设计文档 §七/§八 与 §8.8 自相矛盾（M5 已落地但仍写「未动工」「仍是 C4 一击」） | 高 | 待修 |
-| P1-5 | 设计文档 M2 行的 rms 已被 M5 作废（写着独奏 `1-1` → 0，实际 0.0327），与 §6 的同一首歌冲突 | 高 | 待修 |
-| P2-1 | OPX 时钟常量有 4 个生产写入点（解码器两个、`noteRateFor`、`clockFor`） | 中 | 待修 |
-| P2-2 | 方言选择是 5 层嵌套三元，加一族要插在链条中间 | 中 | 待修 |
-| P2-3 | 面板预算按 `channel >= 9` 分「两半」，48 行芯片上含义不成立 | 中 | 待修 |
-| P2-4 | 「最响的载体」这条规则在解码器与驱动各实现一次 | 中 | 待修 |
-| P2-5 | 死代码：`Ymf271Decoder::Channel` 枚举（12 通道）、`Impl::now`、`applySlot` 的 `time` 参数 | 中 | 待修 |
-| P2-6 | `kRows = 48` 与 `opx::kSlots` 两个常量；`ChipPlans` 的 48 没有任何断言绑到解码器 | 中 | 待修 |
-| P2-7 | `testOpxPcmIsAOneShot` 名字与行为相反（已改成跟随键关） | 中 | 待修 |
-| P2-8 | `KeyboardRowPaint.cpp:372` 的 `"MOD"` 绕过语言包（`AUDIO`/`MASTER` 都在 `en.lang` 里） | 中 | 待修 |
-| P2-9 | 两处新增的连续空行（`Ymf271Decoder.cpp:320-321`、`:409-410`） | 中 | 待修 |
-| P2-10 | `ChipDecoderTest.cpp:3052` 语句与右花括号同行 | 中 | 待修 |
-| P2-11 | `midi-output-design.md` 内部矛盾：`:448` 写 0–47，`:735` 写「旋律 ×12」；`:985` 仍提「PCM one-shot」用例 | 中 | 待修 |
-| P3-1 | `isCarrier` 里 `bank >> 1` 是「对内的位置」不是「对号」，与 `keyBankOf` 的 `bank & 1` 并列读起来像 bug | 低 | 待修 |
-| P3-2 | `singleSlotMuteOptions` 的边界写 `< 64`（位数）而不是槽数 | 低 | 待修 |
-| P3-3 | `sampleFor` 的 `count < 16` 阈值没有注释 | 低 | 待修 |
-| P3-4 | `FmVoiceDriver.h:28-29`「OPN 与 OPM 有五处差异」——现在有七种方言 | 低 | 待修 |
-| P3-5 | 「16-bit scale 以前在这里」这类墓碑注释 | 低 | 待修 |
-| P3-6 | `ChipDecoderTest.cpp` 已到 9 038 行 | 低 | 记录 |
+| P0-1 | `DBGPW` 调试打印进入产物（`dist` 已含该字符串） | 阻塞 | ✅ `2f21808` |
+| P0-2 | 三个 vendored 补丁，但没有 `libs/libvgm/PATCHES.md`；政策文件仍写「目前：无本地补丁」 | 阻塞 | ✅ `2f21808` |
+| P1-1 | `FmVoiceDriver.cpp` 尾部四处缩进错 + 文件无结尾换行 | 高 | ✅ `2f21808` |
+| P1-2 | `Ymf271Decoder.h` 类注释仍写「sync 3 = 80 ms one-shot」「sync 2 的 PCM 槽不解码」 | 高 | ✅ `2f21808` |
+| P1-3 | OPX 行名有两处实现（`LibvgmSongInstance.cpp:746` / `LibvgmTrackPlayer.cpp:1072`） | 高 | ✅ `2f21808`（`opx::rowName`） |
+| P1-4 | 设计文档 §七/§八 与 §8.8 自相矛盾（M5 已落地但仍写「未动工」「仍是 C4 一击」） | 高 | ✅ `2f21808` |
+| P1-5 | 设计文档 M2 行的 rms 已被 M5 作废（写着独奏 `1-1` → 0，实际 0.0327），与 §6 的同一首歌冲突 | 高 | ✅ `2f21808`（M2 标注作废、指向 §6 口径） |
+| P2-1 | OPX 时钟常量有 4 个生产写入点（解码器两个、`noteRateFor`、`clockFor`） | 中 | ✅ `2f21808`（`kOpxClock`） |
+| P2-2 | 方言选择是 5 层嵌套三元，加一族要插在链条中间 | 中 | ✅ `2f21808`（`kDialects` 表） |
+| P2-3 | 面板预算按 `channel >= 9` 分「两半」，48 行芯片上含义不成立 | 中 | ✅ `2f21808`（奇偶分半，`panelClockFor`） |
+| P2-4 | 「最响的载体」这条规则在解码器与驱动各实现一次 | 中 | ✅ `2f21808`（`opx::bestCarrierBank` + `isSilentOperator`） |
+| P2-5 | 死代码：`Ymf271Decoder::Channel` 枚举（12 通道）、`Impl::now`、`applySlot` 的 `time` 参数 | 中 | ✅ `2f21808` |
+| P2-6 | `kRows = 48` 与 `opx::kSlots` 两个常量；`ChipPlans` 的 48 没有任何断言绑到解码器 | 中 | ✅ `2f21808`（`testOpxPlanMatchesRows`） |
+| P2-7 | `testOpxPcmIsAOneShot` 名字与行为相反（已改成跟随键关） | 中 | ✅ `2f21808`（`testOpxPcmFollowsTheKey`） |
+| P2-8 | `KeyboardRowPaint.cpp:372` 的 `"MOD"` 绕过语言包（`AUDIO`/`MASTER` 都在 `en.lang` 里） | 中 | ✅ `2f21808`（定为角色缩写，注释写明理由） |
+| P2-9 | 两处新增的连续空行（`Ymf271Decoder.cpp:320-321`、`:409-410`） | 中 | ✅ `2f21808`（另清掉 `LibvgmTrackPlayer.cpp` 四处同类） |
+| P2-10 | `ChipDecoderTest.cpp:3052` 语句与右花括号同行 | 中 | ✅ `2f21808` |
+| P2-11 | `midi-output-design.md` 内部矛盾：`:448` 写 0–47，`:735` 写「旋律 ×12」；`:985` 仍提「PCM one-shot」用例 | 中 | ✅ `2f21808` |
+| P3-1 | `isCarrier` 里 `bank >> 1` 是「对内的位置」不是「对号」，与 `keyBankOf` 的 `bank & 1` 并列读起来像 bug | 低 | ✅ `2f21808`（`positionInPair`） |
+| P3-2 | `singleSlotMuteOptions` 的边界写 `< 64`（位数）而不是槽数 | 低 | ✅ `2f21808`（`opx::kSlots`） |
+| P3-3 | `sampleFor` 的 `count < 16` 阈值没有注释 | 低 | ✅ `2f21808` |
+| P3-4 | `FmVoiceDriver.h:28-29`「OPN 与 OPM 有五处差异」——现在有七种方言 | 低 | ✅ `2f21808` |
+| P3-5 | 「16-bit scale 以前在这里」这类墓碑注释 | 低 | ✅ `2f21808` |
+| P3-6 | `ChipDecoderTest.cpp` 已到 9 038 行 | 低 | 记录，未改 |
+| — | `kOneShotNote` 这个名字偏了（现在是「测不出音高的触发音」） | 低 | **不改**：五个解码器同名，跨芯片约定 |
+
 
 ## 一、审查范围与方法
 
@@ -554,3 +557,53 @@ int carrierBank (int sync, int algorithm, const uint8_t tl[kBanks], const bool p
 8. **P2-2/P2-3/P2-7/P2-8**（方言表、面板预算、测试改名、MOD 文案）。
 
 一条纪律：**第 3 步之前不要动任何行为**。现在 55/55，是后续每一步的对照基线。
+
+## 九、修复记录（`2f21808`）
+
+按 §八 的顺序做的，1→8 全部在一个提交里；**第 3 步之前没有改任何行为**，所以每一步都能对着
+`12577f3` 的 55/55 比。
+
+### 9.1 每条的证据
+
+| 项 | 怎么确认 |
+|---|---|
+| P0-1 | `vgm_mixer_test … \| grep -c DBGPW` 由 **24 → 0**；重建后 `dist` 与 `build` 产物一致，二进制里搜不到该字符串 |
+| P0-2 | `libs/libvgm/PATCHES.md` 新增（三处补丁：文件、改动、理由、能否上游、同步后要跑的四条检查）；`maintenance-policy.md` 的「目前：无本地补丁」改为指向它 |
+| P1-3 | `opx::rowName` 两个调用点共用；`testOpxRowNames` 断言 `0 → "1-1"`、`3 → "1-4"`、`4 → "2-1"`、`47 → "12-4"` |
+| P2-6 | `kRows = opx::kSlots`；`testOpxPlanMatchesRows` 断言 `ChipPlans` 的 48 等于 `Ymf271Decoder::channelCount()` 且等于 `opx::kSlots` |
+| P2-4 | `testOpxCarrierAgreesWithAudible` 走全部 16 个算法：驱动的载体是解码器 `audible` 的行，被衰减到 0x7F 的载体不是 |
+| P2-1 | `kOpxClock` / `kOpxRateDivisor` 在 `VoicePatch.h`，四个原写入点全部改读它 |
+| P2-3 | `panelClockFor(row) = row & 1`；harness `shot` 后 48 行仍按 `1-1 … 12-4` 画出波形与 `MOD` |
+| 音频 | `01 Title Demo` 全混音 **0.09625**、行 `1-1` **0.03271**、`1-2` **0.01589**——与修复前逐位相同 |
+
+### 9.2 三条新断言都做过「改坏会不会红」
+
+| 改动 | 结果 |
+|---|---|
+| `rowName` 去掉 `+ 1` | FAIL 4 条（`row 0 is group 1 slot 1` 等） |
+| `ChipPlans` 的 48 改 47 | FAIL `the OPX plan promises as many rows as the decoder reports` |
+| `bestCarrierBank` 的 `<` 改 `>` | FAIL `the only loud carrier is S4, so the pitch is built on it`（每个算法一条） |
+
+三处改回后重跑：`Result : PASS`。
+
+### 9.3 测试执行上的一个坑（记下来）
+
+`vgm_chip_test` / `vgm_mixer_test` / `vgm_app_test` 在 CMake 里是 `EXCLUDE_FROM_ALL`，所以
+**`ninja -C build` 不会重建它们**，而 `ctest` 会拿旧二进制跑。第一次全量测试就踩到了：代码已经
+改回，`ctest` 却报三类失败——那是上一次「故意改坏」留下的二进制。正确顺序是
+`ninja -C build vgm_chip_test vgm_mixer_test vgm_app_test` 再 `ctest`（`build.ps1 -Test` 就是这样）。
+
+### 9.4 顺带发现的 harness 缺口（未修）
+
+`assert engine wave.<n> <op> <value>` 的 `fieldMatches` 只认 `==`、`!=`、`contains`、`~=`，**没有
+`>`**。写 `assert engine wave.0 > 100` 会失败，而括号里显示的值（6399）看起来明明大于 100——很容易
+被误解成「阈值太低」而去改数字。要么支持 `>`/`<`，要么在语法文档里写明只支持四个运算符。
+
+### 9.5 没做的
+
+1. **P3-6 拆测试文件**：`ChipDecoderTest.cpp` 9 000 行，未动；按 `docs/desgn/testing-architecture.md`
+   的分工应该按芯片族拆，但那是一次纯搬移，值得单独一个提交。
+2. **`kOneShotNote` 改名**：五个解码器同名，改一处就破坏约定，不改。
+3. **面板开销的测量**：P2-3 只把分半规则从「channel >= 9」换成奇偶，并给了具名函数；
+   「48 行 × 1.6 秒音频的芯片首屏要多久」仍然没有数字。这是现在唯一还没量过的 OPX 性能项，
+   要量就用 `shot` 前后读 `panelFrameRenderMs`。
