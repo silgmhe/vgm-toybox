@@ -29,6 +29,10 @@
 	of relaxed atomics. It is not a leak detector - it counts every allocation the run ever made.
 */
 
+#if ! defined(_MSC_VER)
+#error "AllocProbe.cpp is an MSVC allocation probe: CRT alloc hook, dbghelp, and call sites resolved against vgm_app_test.pdb. plugin/CMakeLists.txt adds it for MSVC only."
+#endif
+
 #include <atomic>
 #include <cstdint>
 #include <cstdio>

@@ -792,8 +792,18 @@ target_link_libraries(vgm_ui_test PRIVATE
 #   <build dir>/plugin/vgm_app_test
 add_executable(vgm_app_test EXCLUDE_FROM_ALL
 	Tests/AppHarnessTest.cpp
-	Tests/AllocProbe.cpp
 	)
+
+# **The allocation probe is MSVC only, and it has to say so here.** It replaces the global
+# `operator new` and, in Debug, installs `_CrtSetAllocHook`; neither exists outside the MSVC CRT, and
+# its call sites are resolved against `vgm_app_test.pdb`. Nothing references it by name - it works by
+# being linked in - so nothing but this condition keeps it off the other two platforms, and the first
+# master run of this test proved what happens without one: GCC has no `<intrin.h>` at all, and
+# Apple's clang has one that includes a header it does not ship. Same shape as the tray menu above:
+# one source list per platform, chosen here rather than by `#if` inside the file.
+if(MSVC)
+	target_sources(vgm_app_test PRIVATE Tests/AllocProbe.cpp)
+endif()
 
 # --- measures what a channel renders and what its row would export (not built by default) ---
 # Written for the RF5C164 and grown past it: it now answers for any song on the libvgm backend -
