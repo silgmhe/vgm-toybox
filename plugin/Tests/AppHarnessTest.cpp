@@ -1082,6 +1082,33 @@ private:
 			return;
 		}
 
+		// **`engine audible.<n>` is the flag that decides whether a row can be dragged out.**
+
+		// It is a property of the patch, not of the key: an OPX operator that only modulates is
+		// keyed, has a pitch and a synthesisable cycle, and never reaches the mix - so the drag
+		// must not start on it. A screenshot cannot show a gesture that did not begin, and a
+		// script could not report one either; this reads the decision instead.
+		if (tokens[1] == "engine" && tokens[2].startsWith ("audible."))
+		{
+			const int channel = tokens[2].fromFirstOccurrenceOf (".", false, false).getIntValue ();
+
+			processor.getEngine ().setStateCaptureWanted (true);
+
+			toybox::playback::ChipStateSnapshot snapshot;
+			processor.getEngine ().captureChipState (snapshot);
+
+			const bool present = channel >= 0 && (std::size_t) channel < snapshot.channels.size ();
+
+			const auto actual = ! present ? juce::String ("none")
+										   : juce::String (snapshot.channels[(std::size_t) channel].audible
+															   ? "true" : "false");
+
+			report (fieldMatches (actual, tokens[3], tokens[4]),
+					"engine.audible." + juce::String (channel) + " " + tokens[3] + " '"
+						+ tokens[4] + "'   (was: " + actual + ")");
+			return;
+		}
+
 		// The pitch-bend preferences live in the shared settings file, not in the engine: the page
 		// writes the file, the store broadcasts synchronously, and the processor's change listener
 		// hands the values to the audio side. Asserting on the store would stop before that last

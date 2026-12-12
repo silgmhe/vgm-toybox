@@ -530,6 +530,16 @@ std::string legalFileName (const std::string& name)
 
 bool hasSomethingToWrite (const ChannelState& channel)
 {
+	// **A row that cannot be heard has nothing to write.** On the YMF271 a row is a slot, and an
+	// operator whose output only modulates another one still has a pitch, a key and a synthesised
+	// cycle - `hasPeriodicShape` below would happily hand one over. Nothing plays it, so a drag
+	// would produce a file the song never contains. `audible` is true for every other chip's
+	// channels, which is why this costs them nothing.
+	if (! channel.audible)
+	{
+		return false;
+	}
+
 	// A sample is one thing and a period is another, and a channel has one or the other. Neither
 	// means no file: MMC5's PCM before anything was captured is the case that reaches here most.
 	return isSampledChannel (channel) || hasPeriodicShape (channel);

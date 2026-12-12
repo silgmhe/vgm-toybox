@@ -6661,6 +6661,30 @@ void testWaveExport (void)
 		check (std::filesystem::file_size (folder + "/2A03_Pulse-1.wav") == 100 + 2048 * 4,
 			   "and each is one period");
 
+		// **A row that cannot be heard has nothing to write.** An OPX modulator is keyed, has a
+		// pitch and a synthesised cycle, and never reaches the mix - so a drag would hand over a
+		// shape no patch plays. The window asks this same function before it lets a drag start.
+		{
+			toybox::playback::ChannelState modulator;
+			modulator.chipName = "YMF271";
+			modulator.name = "1-1";
+			modulator.waveKind = (int) waveform::Kind::fm;
+			modulator.audible = false;
+
+			check (! toybox::playback::hasSomethingToWrite (modulator),
+				   "an operator that only modulates is not draggable");
+
+			toybox::playback::ChipStateSnapshot one;
+			one.valid = true;
+			one.channels = { modulator };
+
+			const auto skipped = exportWavetables (one, folder);
+
+			check (skipped.channelsSeen == 1 && skipped.written == 0,
+				   "and the batch export writes nothing for it");
+			check (skipped.failed == 0, "without calling that a failure");
+		}
+
 		// --- a channel that carries a sample is written as audio ---------------------------------
 		//
 		// The marker says "this file is one period". A DPCM hit is not one: written with the

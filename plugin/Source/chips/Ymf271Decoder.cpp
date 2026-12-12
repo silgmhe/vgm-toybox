@@ -359,8 +359,12 @@ ChannelState Ymf271Decoder::channelState (int channel) const
 	if (isPcmSlot (sync, bank))
 	{
 		// A sample has no pitch its registers describe; the decoder's 80 ms window is the note.
+		//
+		// **The slot is a voice whether or not a hit is sounding** - `audible` says it reaches the
+		// mix, and `gate` says a hit is on it right now. Keeping the two apart matters outside the
+		// notes: the export asks `audible`, and a sample row must stay draggable between hits.
 		state.gate = slot.gateOpen;
-		state.audible = state.gate;
+		state.audible = true;
 		state.period = kOneShotPeriod;
 		state.volume = 15;
 		return state;
