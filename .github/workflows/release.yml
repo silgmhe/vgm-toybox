@@ -277,35 +277,39 @@ jobs:
         VST3, Audio Unit (macOS only) and standalone builds for Windows, macOS and Linux - x64 and
         arm64 on Windows and Linux, and one universal bundle for macOS.
 
-        **New: closing the standalone can leave it running in the system tray.** A new switch in
-        Settings > General, off by default, makes the window's close button hide the window
-        instead of quitting. The first hidden close puts a VGMToybox icon in the notification area
-        (the menu bar on macOS); left-click it to bring the window back, and use Quit in its menu
-        for the real exit, which saves state through the same path a close used to take. With the
-        switch off, close still quits exactly as before and no icon is created - a process that
-        outlives its window is never something the user did not ask for.
+        **New: every OPL-family row draws its whole note, not one cycle.** The panel draws a patch
+        by replaying its registers into libvgm's own core - the code that plays the song - so a
+        drawn waveform and an audible one cannot disagree. Six chips gained it: the OPM (YM2151),
+        the OPLL (YM2413) and its five drum rows, the OPL2 (YM3812) and its five, the OPL3
+        (YMF262), the OPL4's 24 wavetable voices (YMF278B), and the OPX (YMF271). A row shows the
+        attack, the sustain and the release as the chip plays them, at the rate the chip produces.
 
-        **New: the tray menu drives the transport.** Right-clicking the icon offers Show Window,
-        Play/Pause, Stop, Loop and Fade submenus, and Quit. The menu is rebuilt from the engine
-        every time it opens, so its label, enabled state and check marks follow what is actually
-        playing; Play and Pause are separate actions, so a click made against a stale menu cannot
-        do the opposite of what its label said. Windows uses its own Win32 menu, macOS uses NSMenu,
-        and Linux keeps the JUCE popup because its tray protocol has no native menu to attach. On
-        Linux, Settings warns when the desktop has no notification area: JUCE cannot tell that its
-        dock request was ignored, so a hidden window can be unreachable there - the one failure the
-        icon check cannot catch.
+        **New: the OPX is drawn as 48 slot rows.** Its twelve groups of four slots can be one
+        four-operator voice, two voices, three operators plus a sample, or four samples - decided
+        per group by a register a song may change while it plays. So a row is a slot (named
+        \`1-1\` … \`12-4\`), which is the one identity a mode change cannot invalidate: an operator
+        that only modulates is drawn and marked \`MOD\`, a sample row draws the bytes the song's ROM
+        holds and reports the pitch it measures there, and every row can be muted or soloed on its
+        own instead of taking its three neighbours with it.
 
-        **Also here:** the tray work got its review, and the close policy and menu model are
-        covered by console tests, including the path where the icon cannot be created. Loop and
-        Fade now read one preset table shared with the transport panel, so the tray and the panel
-        cannot drift apart. The icon itself appears only on the first close that the setting
-        swallows, and stays until the process exits.
+        **New: a row that cannot be heard cannot be dragged out.** Dragging a wavetable out of an
+        FM row used to work for any of them, including an OPX operator that never reaches the mix -
+        the file then held a waveform the song never plays. The drag now asks the same flag the
+        panel writes \`MOD\` from.
 
-        **Upgrading:** nothing changes for a saved project - 0.3.0, 0.2.x and 0.1.0 projects open
-        unchanged. The only new setting is \`standalone.closeToTray\`, default off, so the first run
-        after upgrading behaves exactly like 0.3.0. Projects from 0.0.5 or older still need the
-        song loaded again, as 0.1.0 said: since then the song travels *inside* the project as data,
-        so a project opens on a machine that never saw the file, and a restored project always
+        **Also here:** the OPL4's FM half is a device group of its own - 18 FM and 5 rhythm rows
+        beside the 24 wavetable ones - and the OPL2's and OPLL's five drum rows each capture a
+        one-shot patch, so a drum draws its hit rather than a period. The review before the merge
+        removed a debug print that had shipped inside the binaries, collected five facts that had
+        two writers, and added three assertions that were each verified by breaking the code they
+        guard.
+
+        **Upgrading:** the OPN family, the NSF chips and the sampled chips are unchanged, and a
+        saved project opens as before - except for **YMF271 (OPX)**: its tracks went from 12 rows
+        to 48, so gain, pan and mute stored for that chip's tracks no longer line up. Every other
+        chip's settings are untouched. Projects from 0.0.5 or older still need the song loaded
+        again, as 0.1.0 said: since then the song travels *inside* the project as data, so a
+        project opens on a machine that never saw the file, and a restored project always
         comes up **stopped at the top** of the song. A song over 16 MB is not embedded (it would
         not fit a project file sanely); everything else is restored and the song can be reloaded.
 
