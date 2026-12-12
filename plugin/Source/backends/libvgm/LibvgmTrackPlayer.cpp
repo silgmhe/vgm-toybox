@@ -8,6 +8,7 @@
 
 #include "LibvgmMuteIsolation.h"
 #include "Yrw801Rom.h"
+#include "chips/Ymf271Tables.h"
 #include "emu/SoundDevs.h"
 
 #include <algorithm>
@@ -68,7 +69,6 @@ namespace toybox::backends::libvgm
 		}
 	}
 
-
 namespace
 {
 	/** **One panel wave per this many milliseconds, and no more.** Captured frames arrive thirty to
@@ -83,6 +83,21 @@ namespace
 		OPLL one 26 ms, so eight milliseconds fills nine cheap rows in one frame and lets the expensive
 		page fill in two rows at a time instead of stalling. */
 	constexpr double kPanelFirstFillBudgetMs = 8.0;
+
+	/** **Which of the two render clocks a row uses.** Two clocks because one was spent by the
+		melodic rows on every frame that could have served either half, so the five rhythm rows never
+		rendered at all.
+
+		**Even and odd rows, not "melodic then rhythm".** The old split was `channel >= 9`, which is
+		the OPL family's melodic row count: on a 48-row chip it put nine rows on one clock and
+		thirty-nine on the other, where each row then waited its turn behind the rest. Alternating
+		halves leaves exactly half the page on each clock for any row count - which is all the two
+		clocks were ever for.
+	*/
+	constexpr int panelClockFor (int channel)
+	{
+		return channel & 1;
+	}
 
 	// libvgm renders 24-bit samples internally and shifts them left by 8 bit when packing to
 	// 32-bit output, so full scale is +/- 2^31.
@@ -1019,7 +1034,6 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 
 		const int count = instance.decoder->channelCount ();
 
-
 		for (int channel = 0; channel < count; ++channel)
 		{
 			auto chipState = instance.decoder->channelState (channel);
@@ -1028,7 +1042,6 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 			{
 				continue;
 			}
-
 
 			const auto kind = instance.decoder->channelKind (channel);
 
@@ -1069,7 +1082,7 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 
 				if (opxSlot)
 				{
-					channelName = std::to_string (channel / 4 + 1) + "-" + std::to_string (channel % 4 + 1);
+					channelName = chips::opx::rowName (channel);
 				}
 				else
 				{
@@ -1144,7 +1157,7 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 					// cost is bounded per frame instead - see `kPanelFirstFillBudgetMs` - so a cheap
 					// chip fills in one frame and an expensive one still fills in over several.
 					const double nowMs = juce::Time::getMillisecondCounterHiRes ();
-					const int half = (channel >= 9) ? 1 : 0;
+					const int half = panelClockFor (channel);
 
 					// **A row that has no shape, or one for a different patch, is drawn now.** The
 					// clock is for re-renders of the same voice; a page whose rows are still empty -
@@ -1182,8 +1195,6 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 				// five and a half times too long.
 				state.noteWaveformRate = (float) voiceDriver->rate ();
 			}
-
-
 
 			// **The YM2612's DAC row answers for the hit, not for the stream.** The decoder can only
 			// see bytes arrive; which hit they belong to is a fact about the driver's table, built

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 
 namespace toybox::chips::opx
 {
@@ -73,6 +74,16 @@ inline int groupOfRow (int row) { return row / kRowsPerGroup; }
 inline int bankOfRow (int row) { return row % kRowsPerGroup; }
 inline int slotIndexOfRow (int row) { return bankOfRow (row) * kGroups + groupOfRow (row); }
 
+/** **The row's name, `组-槽`, one-based**: row 0 is `1-1` and row 47 is `12-4`.
+
+	One function because the mixer and the panel each used to spell this out, and a name that two
+	places build is a name that will differ in one of them the day either is changed.
+*/
+inline std::string rowName (int row)
+{
+	return std::to_string (groupOfRow (row) + 1) + "-" + std::to_string (bankOfRow (row) + 1);
+}
+
 /** Which slots of a group reach the output under an algorithm.
 
 	Bit n is bank n (slot n + 1 in the core's diagrams). The tables are read off the switches in
@@ -102,9 +113,12 @@ constexpr bool isCarrier (int sync, int algorithm, int bank)
 
 	case 1:
 	{
-		// pair A is banks 0/2, pair B is banks 1/3, each pair answering to its own alg
-		const int local = bank >> 1;
-		return ((kCarriers2[algorithm & kAlgorithmMask2] >> local) & 1) != 0;
+		// pair A is banks 0/2, pair B is banks 1/3. **The shift gives the position inside the pair,
+		// not the pair number**: bank 0 and bank 1 are each a pair's first operator, so both map to
+		// 0, and the two carriers (banks 2 and 3) map to 1. The pair itself is `bank & 1` - see
+		// `keyBankOf` in the decoder, which needs that number rather than this one.
+		const int positionInPair = bank >> 1;
+		return ((kCarriers2[algorithm & kAlgorithmMask2] >> positionInPair) & 1) != 0;
 	}
 
 	case 2:
@@ -113,6 +127,53 @@ constexpr bool isCarrier (int sync, int algorithm, int bank)
 	default:
 		return false;
 	}
+}
+
+/** **Which bank's frequency the note is built on**: of the banks this patch carries and the
+	algorithm lets through, the one with the lowest total level (the loudest). -1 when none does.
+
+	Two callers need the same answer: the decoder marks a row `audible` from `isCarrier`, and the
+	driver solves the f-number with *this* bank's multiple - the OPX's pitch is
+	`fns * pow[block] * multiple`, so using another bank's multiplier would play the right
+	f-number at the wrong pitch. Written once here so the two cannot disagree about which operator
+	is the voice.
+*/
+inline int bestCarrierBank (int sync, int algorithm, const uint8_t tl[kBanks],
+							const bool present[kBanks])
+{
+	int best = -1;
+	int bestLevel = 0x80;
+
+	for (int bank = 0; bank < kBanks; ++bank)
+	{
+		// **Only the banks the patch carries.** A sync-1 pair is two banks, and the other pair's
+		// banks are absent from that patch - reading their defaults would pick a carrier that is
+		// not there.
+		if (! present[bank] || ! isCarrier (sync, algorithm, bank))
+		{
+			continue;
+		}
+
+		if (tl[bank] < bestLevel)
+		{
+			bestLevel = tl[bank];
+			best = bank;
+		}
+	}
+
+	return best;
+}
+
+/** **An operator that contributes nothing**, from the two registers that can silence it: total
+	level at its maximum (7-bit attenuation, `0x7F`) or both of the group's output levels at index
+	13 and up (the core's `channel_attenuation_table` is -96 dB from there).
+
+	Both the FM branch and the PCM branch of `channelState` ask this, and they must agree: a row
+	that draws as silent but plays as audible is the kind of split this project has fixed twice.
+*/
+inline bool isSilentOperator (int tl, int ch0Level, int ch1Level)
+{
+	return tl >= 0x7F || std::min (ch0Level, ch1Level) >= kSilentLevel;
 }
 
 /** What one slot's frequency word is worth, in hertz. */

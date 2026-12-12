@@ -273,11 +273,11 @@ private:
 		`kPanelRenderIntervalMs` is the budget: a song invalidates a dozen rows at once (every
 		register write bumps the patch version), and rendering them all in one frame put a quarter of
 		a second on the message thread - the stutter this exists to prevent. */
-	/** **One clock per half of the rows**: melodic and rhythm. A single one was spent by the melodic
-		rows every frame that could have served either half, so the five rhythm rows never rendered. */
+	/** **One clock per half of the rows**, even and odd. A single clock was spent by the rows that
+		came first every frame, so the ones after them never rendered - see `panelClockFor`. */
 	mutable double lastPanelRenderMs[2] = { 0.0, 0.0 };
 
-	/** Which half this capture may serve: false = melodic, true = rhythm. Toggled per capture. */
+	/** Which half this capture may serve: false = even rows, true = odd rows. Toggled per capture. */
 	mutable bool panelSecondHalf = false;
 
 	/** **How much rendering this capture has already spent**, in milliseconds. A row that has no shape

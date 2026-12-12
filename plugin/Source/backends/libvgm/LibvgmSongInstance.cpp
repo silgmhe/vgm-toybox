@@ -5,6 +5,8 @@
 #include "settings/SettingsDefaults.h"
 #include "settings/SettingsStore.h"
 
+#include "chips/Ymf271Tables.h"
+
 #include "X1010Samples.h"
 #include "C140Samples.h"
 #include "C352Samples.h"
@@ -743,7 +745,7 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 					// slot is - a carrier, a modulator, a sample - depends on the group's sync mode,
 					// which the song can change while it plays. `组-槽` is the one name that stays
 					// true through that; see `docs/desgn/2026-12-08-ymf271-fm-visualisation.md`.
-					name = juce::String (channel / 4 + 1) + "-" + juce::String (channel % 4 + 1);
+					name = juce::String (chips::opx::rowName (channel));
 				}
 				else if (channel < fmChannels)
 				{

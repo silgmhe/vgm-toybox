@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "IChipDecoder.h"
+#include "Ymf271Tables.h"
 
 namespace toybox::chips
 {
@@ -18,11 +19,12 @@ namespace toybox::chips
 	  only addresses the first bank. The algorithm picks the carriers.
 	- **sync 1** - two two-operator voices per group: slots 1/3 (banks 0/2) and slots 2/4
 	  (banks 1/3), each pair with its own key-on bank and its own algorithm.
-	- **sync 2** - a three-operator voice on banks 0-2 plus a PCM slot on bank 3. Only the FM half
-	  is decoded; the PCM slot would need a sample length that the registers do not describe.
-	- **sync 3** - the group is four independent PCM slots. A slot has no pitch and no end register
-	  we can read, so a key-on is a fixed 80 ms one-shot, the same marker the X1-010 and the OPN's
-	  ADPCM use.
+	- **sync 2** - a three-operator voice on banks 0-2 plus a PCM slot on bank 3. Both halves are
+	  decoded: the FM one as a three-bank patch, the PCM one from the same `0x85` sample file the
+	  four-slot mode uses.
+	- **sync 3** - the group is four independent PCM slots. Each reads bytes from the song's ROM at a
+	  rate its own `fns`/`block`/`fs` describe, and its note lasts as long as the driver holds the
+	  key - the registers say where the sample is, never when it ends.
 
 	Register addressing (`ymf271_w`): the VGM command's port selects the bank - 0-3 are the FM
 	banks, 4 is the PCM register file, 6 the timer/sync registers - and the address byte is
@@ -40,30 +42,13 @@ namespace toybox::chips
 class Ymf271Decoder final : public IChipDecoder
 {
 public:
-	enum Channel
-	{
-		channel0 = 0,
-		channel1,
-		channel2,
-		channel3,
-		channel4,
-		channel5,
-		channel6,
-		channel7,
-		channel8,
-		channel9,
-		channel10,
-		channel11,
-		numChannels
-	};
-
 	Ymf271Decoder();
 	~Ymf271Decoder() override;
 
 	/** What this chip needs besides its register writes: the clock to assume when the song names
 		none, and the sample ROM its PCM slots read. The assembler asks instead of carrying a table
 		of these - see `ChipRequirements`. */
-	static constexpr ChipRequirements kRequirements { 16934400u, true, 0x85, 8u << 20, false, false };
+	static constexpr ChipRequirements kRequirements { kOpxClock, true, 0x85, 8u << 20, false, false };
 
 	void attachMemory (const ChipMemory& memory) override
 	{
@@ -101,8 +86,11 @@ public:
 		channel only in the first of those; the two samples of a PCM group are heard separately, and
 		so are the two pairs of a sync-1 group. The row numbering is `组-槽` (`1-1 … 12-4`), which is
 		the one numbering a sync change cannot invalidate.
+
+		The count is `opx::kSlots` rather than a second 48: the tables header already derives it from
+		`kBanks * kGroups`, and that is the same number the core's `DeviceChannels` reports.
 	*/
-	static constexpr int kRows = 48;
+	static constexpr int kRows = opx::kSlots;
 
 	/** **One voice, replayed register by register.** A voice is the set of banks the group's mode
 		puts together: all four in sync 0, three in sync 2, and one pair (`0+2` or `1+3`) in sync 1 -

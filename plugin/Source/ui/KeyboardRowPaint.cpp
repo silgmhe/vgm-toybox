@@ -364,6 +364,10 @@ void paintWave (juce::Graphics& g, juce::Rectangle<int> area,
 	//
 	// **Only an operator cell says it.** A PCM slot is a voice too; between its hits it has no
 	// shape to draw, and calling that "MOD" would describe a sample as a modulator.
+	//
+	// **`MOD` is a role tag, not a word**, which is why it is a literal and not a language key: it
+	// sits beside `FM 1` and `1-1` in the same cell family, and those are chip vocabulary that
+	// nobody translates. The plate labels that *are* prose (`AUDIO`, `MASTER`) live in `en.lang`.
 	if (! channel.audible && channel.channelKind == chips::ChannelKind::fm
 		&& (channel.noteWaveform == nullptr || channel.noteWaveform->empty ()))
 	{

@@ -132,7 +132,10 @@ inline PLR_MUTE_OPTS singleSlotMuteOptions (int slotIndex, bool isolatable)
 
 	uint64_t mask = 0;
 
-	if (isolatable && slotIndex >= 0 && slotIndex < 64)
+	// **The chip's own slot count, not 64.** The mask has 64 bits, but a slot index past 48 is a
+	// row this chip does not have; silently treating it as "everything audible" would mute nothing
+	// and look like a working solo.
+	if (isolatable && slotIndex >= 0 && slotIndex < toybox::chips::opx::kSlots)
 	{
 		mask = ~((uint64_t) 1 << slotIndex);
 	}

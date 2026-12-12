@@ -40,6 +40,8 @@
 #include "chips/Es5503Decoder.h"
 #include "chips/MikeyDecoder.h"
 #include "chips/Pitch.h"
+#include "chips/Ymf271Decoder.h"
+#include "chips/Ymf271Tables.h"
 #include "chips/Ymf278bDecoder.h"
 #include "formats/vgm/VgmSongLoader.h"
 #include "chips/Msm5232Decoder.h"
@@ -3049,7 +3051,8 @@ namespace
 			check (runOpx (silent, 8000).empty(),
 				   "algorithm 5 with a silenced carrier makes no note");
 			check (runOpx (audible, 8000).size() == 1,
-				   "algorithm 8 adds S1 beside the silenced S4");		}
+				   "algorithm 8 adds S1 beside the silenced S4");
+		}
 
 		/** Register 0xD is the group's two output levels: 13 and up are -96 dB in the core, so a
 			muted group must not look like a sounding one. */
@@ -3126,7 +3129,12 @@ namespace
 		/** **A PCM slot with no ROM is still a visible hit.** There are no bytes to measure, so no
 			period, so the C4 trigger - and the note's length is the key the driver released, not a
 			window the decoder invented. */
-		void testOpxPcmIsAOneShot (void)
+		/** **A PCM slot lasts as long as the driver holds its key.** The name used to say "one-shot"
+			because the decoder invented an 80 ms window; since M5 the gate is the key's own edge, and
+			the sample is measured from the song's ROM. Without a ROM it is still a C4 marker, which
+			is the drum convention every sampled chip here shares.
+		*/
+		void testOpxPcmFollowsTheKey (void)
 		{
 			Stream stream;
 			stream.at (0, 6, 0x00, 0x03);						// group 0: four PCM slots
@@ -3468,6 +3476,101 @@ namespace
 
 			check (notes[0].logicalChannel == 1 && notes[1].logicalChannel == 14,
 				   "the port picks the bank, the low nibble the group, and 3/7/11/15 are holes");
+		}
+
+		/** **The row's name is built in one place**, and this is what "one place" has to mean: the
+			first row is `1-1`, the last is `12-4`, and the boundary between groups is a new group
+			number rather than a bank 5. Two call sites used to spell the arithmetic out (the mixer's
+			track names and the snapshot's fallback), which is a name that drifts in one of them.
+		*/
+		void testOpxRowNames (void)
+		{
+			check (toybox::chips::opx::rowName (0) == "1-1", "row 0 is group 1 slot 1");
+			check (toybox::chips::opx::rowName (3) == "1-4", "the fourth row is still group 1");
+			check (toybox::chips::opx::rowName (4) == "2-1", "the fifth row is group 2");
+			check (toybox::chips::opx::rowName (47) == "12-4", "the last row is group 12 slot 4");
+		}
+
+		/** **The plan and the decoder must agree about how many rows a chip has.** The plan decides
+			what the MIDI side promises and how rows are numbered past the plan; the decoder decides
+			how many rows exist. Nothing tied them together, so a change to one would misname rows
+			rather than fail - the YMF271's 48 was written in both places by hand.
+		*/
+		void testOpxPlanMatchesRows (void)
+		{
+			const auto plan = toybox::midi::channelPlanFor (toybox::midi::ChipKind::ymf271);
+			const int promised = plan.melodicCount + plan.oneShotCount + plan.tailMelodicCount;
+
+			toybox::chips::Ymf271Decoder decoder;
+
+			check (promised == decoder.channelCount (),
+				   "the OPX plan promises as many rows as the decoder reports");
+			check (decoder.channelCount () == toybox::chips::opx::kSlots,
+				   "and that is the chip's own slot count");
+		}
+
+		/** **The decoder's `audible` and the driver's carrier choice are one rule.** The row is drawn
+			from the first and the pitch is solved from the second; if they pick different operators,
+			the panel names a note the ear does not hear. Both now go through
+			`opx::bestCarrierBank` / `opx::isCarrier`, so this walks all sixteen algorithms and asks
+			whether the chosen bank is one of the rows the decoder calls audible.
+		*/
+		void testOpxCarrierAgreesWithAudible (void)
+		{
+			for (int algorithm = 0; algorithm < 16; ++algorithm)
+			{
+				// S4 is the only loud operator, so the driver must build the pitch on bank 3 - and
+				// bank 3 is a carrier in every four-operator algorithm (kCarriers4 has bit 3 set in
+				// all sixteen). The decoder's registers say the same thing, which is the point:
+				// one of them reads `tl`, the other reads `audible`, and they must name one bank.
+				const uint8_t tl[4] = { 0x7F, 0x7F, 0x7F, 0x00 };
+				const bool present[4] = { true, true, true, true };
+
+				Stream stream;
+				startOpxFm (stream, 0, (uint8_t) algorithm);
+
+				for (int bank = 0; bank < 4; ++bank)
+				{
+					writeOpx (stream, 0, (uint8_t) bank, 0x4, 0, tl[bank]);
+				}
+
+				toybox::chips::Ymf271Decoder decoder;
+				decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+
+				for (const auto& write : stream.writes)
+				{
+					decoder.write (write);
+				}
+
+				const int best = toybox::chips::opx::bestCarrierBank (0, algorithm, tl, present);
+
+				check (best == 3, "the only loud carrier is S4, so the pitch is built on it");
+				check (decoder.channelState (3).audible, "and the decoder calls that row audible");
+
+				if (best >= 0)
+				{
+					check (toybox::chips::opx::isCarrier (0, algorithm, best),
+						   "the chosen bank is a carrier of this algorithm");
+				}
+
+				// Every row the decoder calls audible must be a carrier, and every silenced carrier
+				// must not be - the two halves of the same rule.
+				for (int bank = 0; bank < 4; ++bank)
+				{
+					const bool audible = decoder.channelState (bank).audible;
+					const bool carrier = toybox::chips::opx::isCarrier (0, algorithm, bank);
+
+					if (audible)
+					{
+						check (carrier, "an audible row is a carrier");
+					}
+
+					if (carrier && tl[bank] >= 0x7F)
+					{
+						check (! audible, "a carrier at maximum attenuation is not audible");
+					}
+				}
+			}
 		}
 	}
 
@@ -8904,13 +9007,16 @@ int main (void){
 	testOpxGroupLevelMutes();
 	testOpxBlockIsAnOctave();
 	testOpxSyncOneCopiesToThePair();
-	testOpxPcmIsAOneShot();
+	testOpxPcmFollowsTheKey();
 	testOpxPcmSampleIsMeasured();
 	testOpxPcmTwelveBitDecodes();
 	testOpxCapturePatch();
 	testOpxSyncOnePairsAreSeparatePatches();
 	testOpxSyncChangeKeepsTheRows();
 	testOpxPcmBanksAreIndependent();
+	testOpxRowNames();
+	testOpxPlanMatchesRows();
+	testOpxCarrierAgreesWithAudible();
 
 	testC140Note();
 	testC140EndAddressSetsTheLength();

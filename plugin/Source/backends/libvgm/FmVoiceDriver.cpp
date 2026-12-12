@@ -22,16 +22,6 @@ constexpr uint32_t kClock = 7670453;
 /** How many samples to pull from the core at a time. */
 constexpr int kBlock = 512;
 
-/** **Full scale for a `DEV_SMPL` straight from a chip core.**
-
-	Sixteen bits, not thirty-two: `VGMPlayer` shifts its output left by eight before handing it on,
-	which is where the playback path's `2^31` comes from. Reading `devDef->Update` directly gives the
-	core's own numbers, and the oracle test's silence floor of `1.0` is that same scale.
-*/
-// The 16-bit scale that used to live here is now computed per model from `chips::fmOutputBits` -
-// see `render`. A single constant served the OPN2 and the OPNA alike, and the two do not accumulate
-// to the same width.
-
 /** **The core that renders a model.** Not a property of the patch - the patch only names the chip -
 	so it lives with the other translation from a model to an emulator concept, and `fmOutputBits`
 	beside it in `chips/VoicePatch.h` states how wide each of these actually accumulates.
@@ -93,7 +83,7 @@ constexpr uint32_t clockFor (chips::ChipModel model)
 	// **The OPX's own nominal clock**, the one its note table divides by 384. A song that names
 	// another clock still plays in tune because the core normalises to `STD_CLOCK`, but the rate it
 	// generates is then not 44 100.
-	case chips::ChipModel::ymf271:	return 16934400;
+	case chips::ChipModel::ymf271:	return chips::kOpxClock;
 
 	case chips::ChipModel::ym2612:
 	case chips::ChipModel::vrc7:
@@ -101,6 +91,22 @@ constexpr uint32_t clockFor (chips::ChipModel model)
 	}
 
 	return kClock;
+}
+
+/** **The OPX, whose group mode decides whether it is an FM voice at all.** Unlike every other
+	family here, its sync mode is part of the patch: the same four banks are four operators, two
+	pairs, three operators plus a PCM slot, or four samples. */
+constexpr bool isOpx (chips::ChipModel model)
+{
+	return model == chips::ChipModel::ymf271;
+}
+
+/** **The OPL3: the OPL2's nine-register voice, twice, plus four waveforms.** It shares the OPL2's
+	key-on and its register banks, so the dialect is shared too; only the patch and the channel count
+	differ. */
+constexpr bool isOpl3 (chips::ChipModel model)
+{
+	return model == chips::ChipModel::ymf262;
 }
 
 /** **Which parts have to be told they are six-channel, and how.**
@@ -117,47 +123,6 @@ constexpr uint32_t clockFor (chips::ChipModel model)
 	divisor in `OpnDecoder::addressShiftFor`. Adding a part means editing both, and this at least
 	makes the second edit a search away rather than a guess.
 */
-/** **The one FM family whose registers the OPN's sequence must not touch.**
-
-	`load` writes 0x22/0x27/0x2B/0x29 to bring a bare OPN to life. The OPM has none of them: `0x22`
-	sits inside its operator banks and `0x27` inside the last channel's, so the writes would corrupt
-	two patches rather than configure anything.
-*/
-constexpr bool isOpm (chips::ChipModel model)
-{
-	return model == chips::ChipModel::ym2151;
-}
-
-/** **The OPX, whose group mode decides whether it is an FM voice at all.** Unlike every other
-	family here, its sync mode is part of the patch: the same four banks are four operators, two
-	pairs, three operators plus a PCM slot, or four samples. */
-constexpr bool isOpx (chips::ChipModel model)
-{
-	return model == chips::ChipModel::ymf271;
-}
-
-/** **The OPLL, whose patch is a preset number.** */
-constexpr bool isOpll (chips::ChipModel model)
-{
-	return model == chips::ChipModel::ym2413;
-}
-
-/** **The OPL2 family, whose patch is nine real registers.** `ym3526` and `y8950` are captured under
-	this model too - their FM halves are the same part, and `OplDecoder` decodes all three with one
-	branch (`docs/desgin/2026-11-23-opl2-visualisation.md`, D1). */
-constexpr bool isOpl2 (chips::ChipModel model)
-{
-	return model == chips::ChipModel::ym3812;
-}
-
-/** **The OPL3: the OPL2's nine-register voice, twice, plus four waveforms.** It shares the OPL2's
-	key-on and its register banks, so the dialect is shared too; only the patch and the channel count
-	differ. */
-constexpr bool isOpl3 (chips::ChipModel model)
-{
-	return model == chips::ChipModel::ymf262;
-}
-
 constexpr bool hasSixChannelMode (chips::ChipModel model)
 {
 	switch (model)
@@ -615,15 +580,13 @@ void opl2AfterPatch ( Core&, int )
 /** **Which multiplier the patch's note is built on.**
 
 	The OPX has no single pitch register: every slot has its own frequency word and its own
-	multiple, and the note the listener hears is the one the *carriers* produce. Two rules decide
-	which carrier that is, and `Ymf271Decoder::channelState` already applies both:
+	multiple, and the note the listener hears is the one the *carriers* produce. The choice itself
+	is `opx::bestCarrierBank` - the same function the decoder's `audible` row is built on - so this
+	only reads the sync mode, the algorithm, the per-bank total levels and which banks are present
+	out of the patch and asks it.
 
-	1. the algorithm decides which banks reach the output (`opx::isCarrier`);
-	2. of those, the loudest wins - a modulator never sets the pitch.
-
-	So this reads the sync mode, the algorithm and the per-bank total levels back out of the patch
-	and returns the same slot's multiple. One is the honest answer when no carrier survives: a
-	patch whose carriers are all at maximum attenuation has no pitch to be wrong about.
+	One is the honest answer when no carrier survives: a patch whose carriers are all at maximum
+	attenuation has no pitch to be wrong about.
 */
 int opxCarrierMultiple (const chips::VoicePatch& patch)
 {
@@ -668,32 +631,10 @@ int opxCarrierMultiple (const chips::VoicePatch& patch)
 		}
 	}
 
-	const int banks = (sync == 2) ? 3 : opx::kBanks;
-
-	int bestBank = -1;
-	int bestLevel = 0x80;
-
-	for (int bank = 0; bank < banks; ++bank)
-	{
-		// **Only the banks the patch actually carries.** A sync-1 pair is two banks, and the other
-		// pair's banks are not in this patch at all - reading their defaults would pick a carrier
-		// that is not there.
-		if (! present[bank])
-		{
-			continue;
-		}
-
-		if (! opx::isCarrier (sync, algorithm, bank))
-		{
-			continue;
-		}
-
-		if (tl[bank] < bestLevel)
-		{
-			bestLevel = tl[bank];
-			bestBank = bank;
-		}
-	}
+	// **The selection is the decoder's own rule, called rather than copied** - see
+	// `opx::bestCarrierBank`. It picks among the banks this patch carries, which is what makes a
+	// sync-1 pair work without knowing which pair it is.
+	const int bestBank = opx::bestCarrierBank (sync, algorithm, tl, present);
 
 	if (bestBank < 0)
 	{
@@ -828,6 +769,67 @@ constexpr Dialect kOpl2Dialect { 0x1F, &opl2Init, &opl2NoteOn, &opl2NoteOff, &op
 // is also channel 0 - see `OplDecoder::capturePatch` for why an OPLL patch is always channel 0).
 constexpr Dialect kOpllDialect { 0x0F, &oplInit, &opllNoteOn, &opllNoteOff, &opllAfterPatch };
 
+/** **Which dialect answers for a model**, as a table rather than a chain.
+
+	Each family used to be one more `? :` in `load`, and the order was load-bearing: a one-shot had
+	to beat its model, so a drum patch could not fall through to the melodic dialect. A chain that
+	depends on order is a chain that breaks when someone inserts a line in the wrong place; a table
+	with `oneShot` as a column cannot be inserted wrong. `docs/desgn/2026-11-22-fm-driver-structure.md`
+	§4 chose the dialect struct over a subclass per family for the same reason.
+*/
+struct DialectEntry
+{
+	chips::ChipModel model;
+	bool oneShot;
+	const Dialect* dialect;
+};
+
+constexpr DialectEntry kDialects[] =
+{
+	{ chips::ChipModel::ym2413, true,  &kOpllRhythmDialect },
+	{ chips::ChipModel::ym3812, true,  &kOpl2RhythmDialect },
+
+	// **The OPM has none of the OPN's wake-up registers.** `load` writes 0x22/0x27/0x2B/0x29 to
+	// bring a bare OPN to life; on the OPM `0x22` sits inside its operator banks and `0x27` inside
+	// the last channel's, so those writes would corrupt two patches rather than configure anything.
+	{ chips::ChipModel::ym2151, false, &kOpmDialect },
+	{ chips::ChipModel::ymf271, false, &kOpxDialect },
+	{ chips::ChipModel::ym2413, false, &kOpllDialect },
+	// The OPL3 keys a channel exactly the way the OPL2 does - `0xA0` then `0xB0`, key in bit 5 - and
+	// a patch is always rendered on channel 0 of port 0, so the OPL2 dialect is the right one. What
+	// differs is inside the patch (the `0xE0` waveforms) and in which registers the decoder hands
+	// over, not in how a note starts.
+	//
+	// **The OPL2 family's patch is nine real registers**, and `ym3526`/`y8950` are captured under
+	// `ym3812` too - their FM halves are the same part, and `OplDecoder` decodes all three with one
+	// branch (`docs/desgin/2026-11-23-opl2-visualisation.md`, D1).
+	{ chips::ChipModel::ym3812, false, &kOpl2Dialect },
+	{ chips::ChipModel::ymf262, false, &kOpl2Dialect },
+};
+
+/** The dialect for a patch: an exact `(model, oneShot)` match first, then the model's melodic
+	dialect, then the OPN - which is what every OPN part and `unknown` fall back to. */
+const Dialect* dialectFor (chips::ChipModel model, bool oneShot)
+{
+	for (const auto& entry : kDialects)
+	{
+		if (entry.model == model && entry.oneShot == oneShot)
+		{
+			return entry.dialect;
+		}
+	}
+
+	for (const auto& entry : kDialects)
+	{
+		if (entry.model == model && ! entry.oneShot)
+		{
+			return entry.dialect;
+		}
+	}
+
+	return &kOpnDialect;
+}
+
 FmVoiceDriver::FmVoiceDriver (bool exportQualityToUse, double exportRateToUse)
 	: exportQuality (exportQualityToUse), exportRate (exportRateToUse)
 {
@@ -901,17 +903,7 @@ bool FmVoiceDriver::load (const chips::VoicePatch& patch)
 	loadedTrim = patch.oneShot ? patch.trim : 1.0f;
 	core->rhythmTrigger = patch.triggerMask;
 
-	dialect = (patch.oneShot && isOpll (patch.model))  ? &kOpllRhythmDialect
-			  : (patch.oneShot && isOpl2 (patch.model)) ? &kOpl2RhythmDialect
-			  : isOpm (patch.model)						? &kOpmDialect
-			  : isOpx (patch.model)						? &kOpxDialect
-			  : isOpll (patch.model)					? &kOpllDialect
-			  // **The OPL3 keys a channel exactly the way the OPL2 does** - `0xA0` then `0xB0`, key
-			  // in bit 5 - and a patch is always rendered on channel 0 of port 0, so the OPL2 dialect
-			  // is the right one. What differs is inside the patch (the `0xE0` waveforms) and in which
-			  // registers the decoder hands over, not in how a note starts.
-			  : (isOpl2 (patch.model) || isOpl3 (patch.model)) ? &kOpl2Dialect
-														: &kOpnDialect;
+	dialect = dialectFor (patch.model, patch.oneShot);
 
 	channelInPort = (int) (patch.regs.front ().first & dialect->channelMask);
 
@@ -1037,13 +1029,13 @@ double FmVoiceDriver::rate (void) const
 	}
 
 	return chips::noteRateFor (loadedModel);
-	}
+}
 
-	int FmVoiceDriver::noteWidth (void) const
-	{
+int FmVoiceDriver::noteWidth (void) const
+{
 	// From the model the core is running, which `load` keeps equal to the last patch's - the same
 	// value `render` scales by, so a caller that quantises with it cannot disagree about the width.
 	return chips::fmOutputBits (loadedModel);
-	}
+}
 
-	} // namespace toybox::backends::libvgm
+} // namespace toybox::backends::libvgm

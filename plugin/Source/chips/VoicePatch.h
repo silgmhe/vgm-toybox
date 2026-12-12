@@ -210,6 +210,19 @@ constexpr int fmOutputBits (ChipModel model)
 	return 16;
 }
 
+/** **The OPX's nominal clock, named once.**
+
+	Three things need it and all three are in this repository's own code: the model's rate below
+	(`/ 384`), the decoder's default clock and its `ChipRequirements`, and the driver's `clockFor`.
+	Four literals would agree only until someone corrected one of them - and the symptom would be a
+	note whose pitch and whose length disagree, which reads as two separate bugs.
+*/
+inline constexpr uint32_t kOpxClock = 16934400;
+
+/** **The OPX divides that clock by this** (`ymf271.c:1868`). Named beside the clock because the two
+	only mean something together: the core has no rate converter, so this ratio *is* the rate. */
+inline constexpr double kOpxRateDivisor = 384.0;
+
 /** **The rate a chip's FM channels actually produce samples at.**
 
 	`clock / 144` for the OPN family, straight out of `ym2612.c` (`Rate = Clock / 144`, with the 144
@@ -241,7 +254,7 @@ constexpr double noteRateFor (ChipModel model)
 
 	// **The OPX runs at `clock / 384`** (`ymf271.c:1868`), which on its usual 16.9344 MHz is exactly
 	// 44 100 Hz - the rate the panel draws at.
-	case ChipModel::ymf271:		return 16934400.0 / 384.0;
+	case ChipModel::ymf271:		return (double) kOpxClock / kOpxRateDivisor;
 
 	case ChipModel::vrc7:
 	case ChipModel::unknown:	break;

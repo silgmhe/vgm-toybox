@@ -25,9 +25,9 @@ struct Core;
 
 /** **What one FM family does differently**, and nothing else.
 
-	Everything that costs is shared: the libvgm device, `Core`, `render`, the rate decision. The OPN and
-	the OPM differ in five places, four of them code - which is why this is a struct of functions rather
-	than a table of numbers.
+	Everything that costs is shared: the libvgm device, `Core`, `render`, the rate decision. The
+	families in use differ in a few places each, four of them code - which is why this is a struct of
+	functions rather than a table of numbers.
 
 	**Not a second driver class.** `LibvgmTrackPlayer` holds one `voiceDriver` for the whole song and a
 	song can carry both chips, so a facade would have to dispatch on the model - which is exactly the
@@ -39,7 +39,8 @@ struct Core;
 struct Dialect
 {
 	/** The channel is these bits of the patch's addresses: two on the OPN (operator stride four),
-		three on the OPM (stride eight). Reading one as the other puts channel 4's patch on channel 0. */
+		three on the OPM (stride eight), four on the OPX (its address byte ends in the group number,
+		with 3/7/11/15 unused). Reading one as the other puts channel 4's patch on channel 0. */
 	uint16_t channelMask;
 
 	/** Bring a freshly reset core to the point where it will make a sound. */
