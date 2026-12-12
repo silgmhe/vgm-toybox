@@ -61,9 +61,28 @@ public:
 	~Ymf271Decoder() override;
 
 	/** What this chip needs besides its register writes: the clock to assume when the song names
-		none, and (for a sampled chip) the memory image its pitch is measured against. The assembler
-		asks instead of carrying a table of these. */
-	static constexpr ChipRequirements kRequirements { 16934400u };
+		none, and the sample ROM its PCM slots read. The assembler asks instead of carrying a table
+		of these - see `ChipRequirements`. */
+	static constexpr ChipRequirements kRequirements { 16934400u, true, 0x85, 8u << 20, false, false };
+
+	void attachMemory (const ChipMemory& memory) override
+	{
+		if (memory.bytes != nullptr && ! memory.bytes->empty ())
+		{
+			setRom (*memory.bytes);
+		}
+	}
+
+	/** **The song's `0x85` blocks, assembled at their own offsets.**
+
+		The PCM slots address up to eight megabytes, and a file places its payload where the chip
+		expects it - on the test set the four blocks sit at 0x200000 and up inside a declared 4 MB
+		image. Without it a PCM slot still has a shape (a pitch, a level, a key), but no bytes to
+		draw or to measure, so every sample stays a C4 marker.
+
+		The ROM survives `reset()`: it belongs to the song, not to the run.
+	*/
+	void setRom (std::vector<uint8_t> rom);
 
 	void reset (const ChipConfig& config) override;
 	void write (const RegisterWrite& write) override;

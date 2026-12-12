@@ -3123,12 +3123,15 @@ namespace
 		/** Sync mode 3 makes the four banks four PCM slots. A sample has no pitch and no readable
 			end, so it is a C4 marker closed by the decoder's own 80 ms gate - and the driver's key
 			off arriving later changes nothing. */
+		/** **A PCM slot with no ROM is still a visible hit.** There are no bytes to measure, so no
+			period, so the C4 trigger - and the note's length is the key the driver released, not a
+			window the decoder invented. */
 		void testOpxPcmIsAOneShot (void)
 		{
 			Stream stream;
 			stream.at (0, 6, 0x00, 0x03);						// group 0: four PCM slots
 			writeOpx (stream, 100, 0, 0x0, 0, 0x01);			// key on bank 0
-			writeOpx (stream, 5000, 0, 0x0, 0, 0x00);			// key off after the gate has closed
+			writeOpx (stream, 5000, 0, 0x0, 0, 0x00);			// key off 111 ms later
 
 			const auto notes = runOpx (stream, 12000);
 
@@ -3138,12 +3141,155 @@ namespace
 				return;
 			}
 
-			check (absoluteNote (notes[0]) == 60, "the sample is a C4 marker");
-			check (notes[0].isDrum, "a PCM group is a drum track");
+			check (absoluteNote (notes[0]) == 60, "with no ROM the sample is a C4 marker");
+			check (notes[0].isDrum, "and a drum, because nothing repeats");
 			check (notes[0].channelKind == toybox::chips::ChannelKind::adpcmDrum,
 				   "the note carries the ADPCM family");
 			check (distance (notes[0].startSample, 100) <= 64, "the note starts at the key-on");
-			check (distance (notes[0].endSample, 3628) <= 64, "the 80 ms gate ends the sample");
+			check (distance (notes[0].endSample, 5000) <= 64, "and ends at the key-off");
+		}
+
+		/** A ROM with `period` bytes a cycle at 0x1000: two kilobytes of it. */
+		std::vector<uint8_t> makeOpxSineRom (int period, int bytes)
+		{
+			std::vector<std::uint8_t> rom (0x1000 + (std::size_t) bytes, 0);
+
+			for (int i = 0; i < bytes; ++i)
+			{
+				const double phase = 2.0 * 3.14159265358979323846 * (double) i / (double) period;
+				rom[0x1000 + (std::size_t) i]
+					= (std::uint8_t) (std::int8_t) std::lround (std::sin (phase) * 100.0);
+			}
+
+			return rom;
+		}
+
+		std::vector<NoteEvent> runOpxWithRom (const Stream& stream, std::vector<std::uint8_t> rom,
+											  uint32_t totalSamples)
+		{
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+			decoder.setRom (std::move (rom));
+			return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		}
+
+		/** **The sample's own pitch, not a marker.** A 32-byte cycle read at 44 100 bytes a second
+			is 1 378 Hz, which is F6; the row draws the bytes and reports that note instead of C4. */
+		void testOpxPcmSampleIsMeasured (void)
+		{
+			Stream stream;
+			stream.at (0, 6, 0x00, 0x03);						// group 0: four PCM slots
+			stream.at (0, 4, 0x00, 0x00);						// start = 0x1000 (slot 0, low)
+			stream.at (0, 4, 0x10, 0x10);						// start middle
+			stream.at (0, 4, 0x20, 0x00);						// start high
+			stream.at (0, 4, 0x30, 0xFF);						// end = 0x07FF: 2048 bytes
+			stream.at (0, 4, 0x40, 0x07);
+			stream.at (0, 4, 0x50, 0x00);
+			stream.at (0, 4, 0x60, 0x00);						// loop = 0 (offsets from start)
+			stream.at (0, 4, 0x70, 0x00);
+			stream.at (0, 4, 0x80, 0x00);
+			stream.at (0, 4, 0x90, 0x00);						// 8-bit, no frequency shift
+			writeOpx (stream, 0, 0, 0x3, 0, 0x01);				// multiple 1
+			writeOpx (stream, 100, 0, 0x0, 0, 0x01);			// key on
+			writeOpx (stream, 5000, 0, 0x0, 0, 0x00);			// key off
+
+			const auto rom = makeOpxSineRom (32, 2048);
+
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+			decoder.setRom (rom);
+
+			for (const auto& write : stream.writes)
+			{
+				decoder.write (write);
+			}
+
+			const auto state = decoder.channelState (0);
+			check (state.wave != nullptr && state.wave->size () == 2048,
+				   "the row holds the sample's bytes");
+			check (state.sampleRate > 44099.0f && state.sampleRate < 44101.0f,
+				   "and declares the rate the chip reads them at");
+			check (! decoder.isDrum (0), "a 32-byte cycle is a pitch, not a drum");
+			check (decoder.channelKind (0) == toybox::chips::ChannelKind::ymf271Pcm,
+				   "so the row is a sampled voice, not a drum");
+
+			const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 12000);
+			check (notes.size() == 1, "one key-on is one note");
+			if (! notes.empty())
+			{
+				// **Two layers, as the C352 reports them**: `note` is the rate register against the
+				// chip's reference rate - here the same, so middle C - and the sample's own root is
+				// the correction beside it. Their sum is the pitch that is heard.
+				check (absoluteNote (notes[0]) == 89, "44 100 bytes a second over a 32-byte cycle is F6 (89)");
+				check (notes[0].note == 60, "and the register alone reads as middle C");
+			}
+		}
+
+		/** **Twelve-bit samples are three bytes into two samples**, exactly as the core reads them:
+			`b0<<8 | (b1&0xF0)` for the even one and `b2<<8 | ((b1<<4)&0xF0)` for the odd. The rate is
+			two samples per three bytes. */
+		void testOpxPcmTwelveBitDecodes (void)
+		{
+			constexpr int kPeriod = 48;			// samples
+			constexpr int kSamples = 960;		// twenty cycles
+			constexpr int kBytes = (kSamples / 2) * 3;
+
+			std::vector<std::uint8_t> rom (0x1000 + (std::size_t) kBytes, 0);
+
+			for (int i = 0; i < kSamples; ++i)
+			{
+				const double phase = 2.0 * 3.14159265358979323846 * (double) i / (double) kPeriod;
+				const int value = (int) std::lround (std::sin (phase) * 2047.0);
+				const std::size_t pair = 0x1000 + (std::size_t) (i / 2) * 3;
+				const std::uint8_t high = (std::uint8_t) ((value >> 4) & 0xFF);
+				const std::uint8_t nibble = (std::uint8_t) (value & 0x0F);
+
+				if ((i & 1) == 0)
+				{
+					rom[pair] = high;
+					rom[pair + 1] = (std::uint8_t) (nibble << 4);
+				}
+				else
+				{
+					rom[pair + 2] = high;
+					rom[pair + 1] = (std::uint8_t) (rom[pair + 1] | nibble);
+				}
+			}
+
+			Stream stream;
+			stream.at (0, 6, 0x00, 0x03);
+			stream.at (0, 4, 0x00, 0x00);						// start = 0x1000
+			stream.at (0, 4, 0x10, 0x10);
+			stream.at (0, 4, 0x20, 0x00);
+			stream.at (0, 4, 0x30, (std::uint8_t) (kBytes - 1));	// end: the last offset
+			stream.at (0, 4, 0x40, (std::uint8_t) ((kBytes - 1) >> 8));
+			stream.at (0, 4, 0x50, 0x00);
+			stream.at (0, 4, 0x90, 0x04);						// 12-bit packing
+			writeOpx (stream, 0, 0, 0x3, 0, 0x01);				// multiple 1
+			writeOpx (stream, 100, 0, 0x0, 0, 0x01);
+
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+			decoder.setRom (std::move (rom));
+
+			for (const auto& write : stream.writes)
+			{
+				decoder.write (write);
+			}
+
+			const auto state = decoder.channelState (0);
+			check (state.wave != nullptr && state.wave->size () == (std::size_t) kSamples,
+				   "three bytes decode into two samples");
+			check (state.sampleRate > 29399.0f && state.sampleRate < 29401.0f,
+				   "and the rate is two thirds of the byte rate");
+
+			const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 4000);
+			check (! notes.empty (), "the sample makes a note");
+			if (! notes.empty ())
+			{
+				// 29 400 samples a second over a 48-sample cycle is 612.5 Hz, between D#5 and E5.
+				check (absoluteNote (notes[0]) == 75, "and it is the sample's own pitch");
+			}
 		}
 
 		/** **The patch is the whole group**: four operator banks of fifteen registers behind one
@@ -8759,6 +8905,8 @@ int main (void){
 	testOpxBlockIsAnOctave();
 	testOpxSyncOneCopiesToThePair();
 	testOpxPcmIsAOneShot();
+	testOpxPcmSampleIsMeasured();
+	testOpxPcmTwelveBitDecodes();
 	testOpxCapturePatch();
 	testOpxSyncOnePairsAreSeparatePatches();
 	testOpxSyncChangeKeepsTheRows();

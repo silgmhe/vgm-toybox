@@ -57,6 +57,7 @@ enum class ChannelKind
 	segaPcm,		// Sega PCM: 16 voices, a step in 1/256 bytes and an end address in 256-byte units
 	opnAdpcmB,		// YM2610/YM2608 ADPCM-B: a sampled voice with a real pitch register
 	ymf278bPcm,		// OPL4 wavetable: 24 sampled voices, a step and a ROM header, no rate register
+	ymf271Pcm,		// OPX sync 3: a slot playing bytes from the song's 0x85 ROM, rate from FNS/block/fs
 	saaSquare,
 	pokeySquare,	// distortion and clock mode change the timbre, not the note
 	wsWave,			// WonderSwan: a 32-step waveform stepped at clock / (32 * (2048 - frequency))
@@ -478,6 +479,7 @@ constexpr ChannelFamily familyOf (ChannelKind kind)
 	case ChannelKind::segaPcm:
 	case ChannelKind::opnAdpcmB:
 	case ChannelKind::ymf278bPcm:
+	case ChannelKind::ymf271Pcm:
 	case ChannelKind::adpcmDrum:
 		return ChannelFamily::pcm;
 

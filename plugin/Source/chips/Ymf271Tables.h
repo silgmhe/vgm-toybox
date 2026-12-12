@@ -48,6 +48,18 @@ constexpr double kMultipleTable[16] = { 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 
 /** `ymf271.c` `fm_tab`: the low nibble of an FM address is the group, and 3/7/11/15 are holes. */
 constexpr int kFmGroup[16] = { 0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1 };
 
+/** **`ymf271.c:307` `pcm_tab`: the PCM file's low nibble names a slot**, compactly.
+
+	Only every fourth group has sample addresses - 0, 4 and 8 - and the nibble is
+	`bank * 4 + group / 4`, so 16, 20, 24 are out of the numbered range and 3/7/11/15 are holes.
+	Getting this wrong sends start/end/loop to another slot, which reads as a wrong pitch or as
+	silence depending on what that slot was playing.
+*/
+constexpr int kPcmSlot[16] = { 0, 4, 8, -1, 12, 16, 20, -1, 24, 28, 32, -1, 36, 40, 44, -1 };
+
+/** `ymf271.c:293`: the PCM frequency shift halves the read rate per step. */
+constexpr double kFsFrequency[4] = { 1.0, 0.5, 0.25, 0.125 };
+
 /** **Rows are numbered `组-槽`, the core's slots are numbered `槽*12+组`.**
 
 	A row (`1-1 … 12-4`) is what the mixer, the mute mask and the MIDI channel name; the core keeps
@@ -108,6 +120,22 @@ inline double slotHz (double nativeRate, uint32_t fns, int block, int multiple)
 {
 	return nativeRate * (double) fns * kPowTable[block & kBlockMask]
 			   * kMultipleTable[multiple & 0x0F] / kStepDivisor;
+}
+
+/** **How fast a PCM slot reads its bytes**, from `ymf271.c:438-446`.
+
+	The PCM branch of `calculate_step` is `2 * (fns | 2048) * pow[block] * fs_frequency[fs] *
+	multiple / 8`, in units of 1/65536 byte per output sample. So bytes a second is that over
+	65536 times the chip's own rate - the `| 2048` is not decoration: a PCM slot's f-number is
+	always at least 2048, which is why the driver can use the same FNS field for two very
+	different scales.
+*/
+inline double pcmBytesPerSecond (double nativeRate, uint32_t fns, int block, int multiple, int fs)
+{
+	const double step = 2.0 * (double) (fns | 2048u) * kPowTable[block & kBlockMask]
+						* kFsFrequency[fs & 0x03] * kMultipleTable[multiple & 0x0F] / 8.0;
+
+	return nativeRate * step / 65536.0;
 }
 
 /** **The other end of `slotHz`: the frequency word that plays `hz` with this multiple.**

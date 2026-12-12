@@ -1,6 +1,9 @@
 #include "Ymf271Decoder.h"
 
 #include <algorithm>
+#include <array>
+#include <map>
+#include <vector>
 
 #include "Pitch.h"
 #include "Ymf271Tables.h"
@@ -27,11 +30,11 @@ namespace
 	constexpr int kSlotsPerBank = opx::kGroups;
 
 	constexpr int kOneShotNote = 60;
-	constexpr uint32_t kOneShotPeriod = 0x80000000u;
 
-	// A PCM slot has no length register that means anything in time (start/end/loop are sample
-	// addresses), so the gate is a fixed window from the key-on edge - the X1-010's convention.
-	constexpr uint32_t kPcmGateSamples = 3528;		// 80 ms at 44.1 kHz
+	/** **A ceiling on what one row will draw.** Measured sample regions on the test set top out at
+		49 KB; a hand-made file can put `end` at 0x7FFFFF, and 256K samples is already six seconds
+		of audio per slot - enough to draw, and small enough that twelve slots stay in the megabytes. */
+	constexpr std::size_t kMaxSampleSamples = 1u << 18;
 
 	// **A row is a slot** and its name is `组-槽` (`1-1 … 12-4`); `Ymf271Tables.h` owns the one
 	// conversion between the row numbering and the core's slot numbering.
@@ -62,16 +65,6 @@ namespace
 
 		int noteFor (uint32_t period, int block, int* finePitch) const override
 		{
-			if ((period & kOneShotPeriod) != 0)
-			{
-				if (finePitch != nullptr)
-				{
-					*finePitch = 0;
-				}
-
-				return kOneShotNote;
-			}
-
 			const uint32_t fns = period & kFnsMask;
 			if (fns == 0)
 			{
@@ -93,8 +86,6 @@ struct Ymf271Decoder::Impl
 	struct Slot
 	{
 		bool keyed = false;			// 0x0 bit 0; the core's "active" also waits for the envelope
-		bool gateOpen = false;		// PCM one-shot window
-		uint32_t gateEnd = 0;
 		uint8_t fnsHi = 0;		// 0xA: block in the high nibble, fns bits 8-11 below it
 		uint16_t fns = 0;		// latched by 0x9, like the core
 		uint8_t block = 0;
@@ -104,6 +95,16 @@ struct Ymf271Decoder::Impl
 		uint8_t algorithm = 0;	// 0xC
 		uint8_t ch0Level = 0;	// 0xD
 		uint8_t ch1Level = 0;
+
+		// **The PCM file (port 4).** `startAddr` is absolute in the ROM; `endOff` and `loopOff`
+		// are offsets from it - the core keeps `stepptr` in sample-relative units and reads
+		// `startaddr + (stepptr >> 16)` (`ymf271.c:751`), which is also why a driver writes an end
+		// of 0x18FE for a 2 MB sample.
+		uint32_t startAddr = 0;
+		uint32_t endOff = 0;
+		uint32_t loopOff = 0;
+		uint8_t fs = 0;			// 0x9 bits 0-1
+		uint8_t pcmBits = 8;	// 0x9 bit 2: 0 = 8-bit, 1 = 12-bit (three bytes per two samples)
 
 		/** **The fifteen register bytes this slot was last written with**, indexed by register
 			number. The named fields above are what the note needs; these are what a patch needs,
@@ -127,13 +128,197 @@ struct Ymf271Decoder::Impl
 		std::shared_ptr<const VoicePatch> patch[2];
 	};
 
+	/** One sample region, decoded and measured. */
+	struct Sample
+	{
+		std::shared_ptr<const std::vector<float>> wave;
+		double cycle = 0.0;		// samples per period; 0 when nothing repeats
+	};
+
+	/** The key a measurement is cached under: the window and the format, never the pitch. */
+	using SampleKey = std::array<uint32_t, 4>;
+
+	/** **The bytes a PCM slot plays, decoded and measured once per window.**
+
+		`endOff`/`loopOff` are offsets from `startAddr`, so the window is `[start, start + end]`; the
+		loop region is what gets measured when it is long enough to be a loop. The decoding follows
+		the core: 8-bit is a signed byte (`read << 8`), 12-bit is three bytes into two samples
+		(`ymf271.c:756-759`).
+
+		Measured lazily, from `channelState`/`noteFor` - the message thread - never from the audio
+		thread, and cached per window: the test set has twelve to twenty-two windows a song.
+	*/
+	Sample sampleFor (const Slot& slot) const
+	{
+		const SampleKey key { slot.startAddr, slot.endOff, slot.loopOff, (uint32_t) slot.pcmBits };
+		const auto found = samples.find (key);
+
+		if (found != samples.end ())
+		{
+			return found->second;
+		}
+
+		Sample sample;
+
+		const std::size_t bytes = (std::size_t) slot.endOff + 1u;
+		const std::size_t available = (slot.startAddr < rom.size ()) ? rom.size () - slot.startAddr : 0;
+		const std::size_t samplesAvailable = (slot.pcmBits == 8) ? available : (available / 3u) * 2u;
+
+		std::size_t count = (slot.pcmBits == 8) ? bytes : (bytes / 3u) * 2u;
+		count = std::min (count, samplesAvailable);
+		count = std::min (count, kMaxSampleSamples);
+
+		if (rom.empty () || count < 16u)
+		{
+			samples.emplace (key, sample);
+			return sample;
+		}
+
+		std::vector<double> measured;
+		measured.reserve (count);
+
+		// Safe by the clamps above, and by the 12-bit case needing at most `count / 2 * 3` bytes.
+		const uint8_t* base = rom.data () + slot.startAddr;
+
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			if (slot.pcmBits == 8)
+			{
+				measured.push_back ((double) (int8_t) base[i] / 128.0);
+			}
+			else
+			{
+				const std::size_t pair = (i / 2u) * 3u;
+				const uint16_t raw = ((i & 1u) != 0u)
+					? (uint16_t) (((uint16_t) base[pair + 2u] << 8) | (base[pair + 1u] & 0xF0u))
+					: (uint16_t) (((uint16_t) base[pair] << 8) | (base[pair + 1u] & 0xF0u));
+				measured.push_back ((double) (int16_t) raw / 32768.0);
+			}
+		}
+
+		const std::size_t loopOffset = std::min<std::size_t> (slot.loopOff, count);
+		const std::size_t loopLength = (slot.loopOff <= slot.endOff)
+										 ? std::min<std::size_t> (slot.endOff - slot.loopOff + 1u,
+																  count - loopOffset)
+										 : 0;
+
+		sample.cycle = estimateCycleLength (measured, loopOffset, loopLength);
+
+		// The same fallback the C352 and the OPL4 make: a driver may loop a region shorter than the
+		// estimator's window, and then the loop itself is the only period there is. A three-byte
+		// hold tail comes out as 3 and is rejected below, which is what makes it a one-shot.
+		if (sample.cycle <= 0.0 && loopLength > 0 && loopLength <= 256)
+		{
+			sample.cycle = (double) loopLength;
+		}
+
+		if (sample.cycle > 0.0 && sample.cycle < 8.0)
+		{
+			sample.cycle = 0.0;		// a click or a noise tail, not a note
+		}
+
+		auto waveform = std::make_shared<std::vector<float>> ();
+		waveform->reserve (measured.size ());
+
+		for (const double value : measured)
+		{
+			waveform->push_back ((float) value);
+		}
+
+		sample.wave = std::move (waveform);
+
+		return samples.emplace (key, std::move (sample)).first->second;
+	}
+
+	/** **A PCM slot's pitch is not in its period word alone.** The rate comes from `fns`, `block`,
+		`multiple` and `fs` together, and all four can change while the note plays, so this reads the
+		slot rather than a captured word. Bytes a second for 8-bit; two samples per three bytes for
+		12-bit. */
+	double pcmRate (const Slot& slot) const
+	{
+		const double bytes = opx::pcmBytesPerSecond (nativeRate, slot.fns, slot.block, slot.multiple,
+													 slot.fs);
+
+		return (slot.pcmBits == 12) ? (bytes * 2.0 / 3.0) : bytes;
+	}
+
+	/** **A sample's note is its read rate over its own cycle**, so the table has to know which
+		sample the slot is playing - the same shape the OPL4's voice table takes. One per slot:
+		`noteTable()` returns a reference and `noteFor` is not told which channel it is for. */
+	struct PcmNoteTable final : NoteTable
+	{
+		const Impl* owner = nullptr;
+		int slotIndex = 0;
+
+		int noteFor (uint32_t, int, int* finePitch) const override
+		{
+			if (finePitch != nullptr)
+			{
+				*finePitch = 0;
+			}
+
+			if (owner == nullptr)
+			{
+				return -1;
+			}
+
+			const Slot& slot = owner->slots[slotIndex];
+
+			if (! slot.keyed)
+			{
+				return -1;
+			}
+
+			const Sample sample = owner->sampleFor (slot);
+
+			if (sample.cycle <= 0.0)
+			{
+				return kOneShotNote;	// nothing repeats: the C4 trigger the other sample chips use
+			}
+
+			const SampledPitch pitch = describeSamplePitch (owner->pcmRate (slot), owner->nativeRate,
+															sample.cycle, true);
+
+			// **L1 only, as the C352 does it.** `note` is the rate register read against the chip's
+			// reference rate; the sample's own root travels in `state.rootCents` and the user's
+			// "sample root" setting decides whether to add it (design doc section 14). Folding the
+			// root in here as well would count it twice for anyone with the setting on.
+			const int note = quantiseTransposition (pitch.transposeCents, finePitch);
+
+			// Outside MIDI's range is still a hit on a row: keep it visible rather than leave a
+			// waveform with no note beside it. Two per cent of the test set lands out there.
+			return (note < 0) ? kOneShotNote : note;
+		}
+	};
+
 	Slot slots[kSlots];
 	Group groups[kSlotsPerBank];
 	uint32_t now = 0;
 	double clock = (double) kDefaultClock;
+	double nativeRate = (double) kDefaultClock / 384.0;
 	std::unique_ptr<Ymf271NoteTable> table;
 
+	/** The song's `0x85` image, and what has been measured out of it. The ROM outlives a `reset`
+		(see `setRom`); the measurements do not, because they are derived from it. */
+	std::vector<uint8_t> rom;
+	mutable std::map<SampleKey, Sample> samples;
+	std::array<PcmNoteTable, kSlots> pcmTables {};
+
+	Impl (void)
+	{
+		for (int i = 0; i < kSlots; ++i)
+		{
+			pcmTables[(std::size_t) i].owner = this;
+			pcmTables[(std::size_t) i].slotIndex = i;
+		}
+	}
+
 	void applySlot (int slotIndex, int reg, uint8_t value, uint32_t time);
+
+	/** The PCM file's own write path: address nibble -> slot, high nibble -> field. */
+	void applyPcm (int nibble, int field, uint8_t value);
+
+
 };
 
 void Ymf271Decoder::Impl::applySlot (int slotIndex, int reg, uint8_t value,
@@ -141,7 +326,7 @@ void Ymf271Decoder::Impl::applySlot (int slotIndex, int reg, uint8_t value,
 {
 	Slot& slot = slots[slotIndex];
 	const int group = slotIndex % kSlotsPerBank;
-	const int bank = slotIndex / kSlotsPerBank;
+	(void) time;	// the gate is the key's own edge now; nothing here is timed
 
 	if (reg >= 0 && reg < 15)
 	{
@@ -153,22 +338,8 @@ void Ymf271Decoder::Impl::applySlot (int slotIndex, int reg, uint8_t value,
 	switch (reg)
 	{
 	case 0x0:
-	{
-		const bool wasKeyed = slot.keyed;
 		slot.keyed = (value & 0x01) != 0;
-
-		if (! slot.keyed)
-		{
-			slot.gateOpen = false;
-		}
-		else if (! wasKeyed && isPcmSlot (groups[group].sync, bank))
-		{
-			slot.gateEnd = time + kPcmGateSamples;
-			slot.gateOpen = true;
-		}
-
 		break;
-	}
 
 	// One slot's parameter block, by offset inside it:
 	//
@@ -216,6 +387,53 @@ void Ymf271Decoder::Impl::applySlot (int slotIndex, int reg, uint8_t value,
 	}
 }
 
+/** **Port 4 is the PCM file, and its address nibble is a slot number**, not a group: `pcm_tab`
+	maps 0,1,2 to bank 0's groups 0/4/8, 4,5,6 to bank 1's, and so on - which is why only every
+	fourth group can hold samples and 3/7/11/15 are holes.
+
+	`end` and `loop` are offsets from `startAddr`: the core keeps its position in sample-relative
+	units and reads `startaddr + (stepptr >> 16)`, so a driver's `0x18FE` is a 6 KB sample at a 2 MB
+	base, not an address before it.
+*/
+void Ymf271Decoder::Impl::applyPcm (int nibble, int field, uint8_t value)
+{
+	const int index = (nibble >= 0 && nibble < 16) ? opx::kPcmSlot[nibble] : -1;
+
+	if (index < 0)
+	{
+		return;
+	}
+
+	Slot& slot = slots[index];
+	const uint32_t byte = value;
+
+
+	switch (field)
+	{
+	case 0x0: slot.startAddr = (slot.startAddr & ~0xFFu) | byte; break;
+	case 0x1: slot.startAddr = (slot.startAddr & ~0xFF00u) | (byte << 8); break;
+	case 0x2: slot.startAddr = (slot.startAddr & ~0xFF0000u) | ((byte & 0x7Fu) << 16); break;
+
+	case 0x3: slot.endOff = (slot.endOff & ~0xFFu) | byte; break;
+	case 0x4: slot.endOff = (slot.endOff & ~0xFF00u) | (byte << 8); break;
+	case 0x5: slot.endOff = (slot.endOff & ~0xFF0000u) | ((byte & 0x7Fu) << 16); break;
+
+	case 0x6: slot.loopOff = (slot.loopOff & ~0xFFu) | byte; break;
+	case 0x7: slot.loopOff = (slot.loopOff & ~0xFF00u) | (byte << 8); break;
+	case 0x8: slot.loopOff = (slot.loopOff & ~0xFF0000u) | ((byte & 0x7Fu) << 16); break;
+
+	case 0x9:
+		// `srcnote` and `srcb` live in this byte too and the core ignores both (its header lists
+		// them as TODO), so neither is modelled here - a number nothing reads is a second answer.
+		slot.fs = (uint8_t) (value & 0x03);
+		slot.pcmBits = (value & 0x04) ? 12 : 8;
+		break;
+
+	default:
+		break;
+	}
+}
+
 Ymf271Decoder::Ymf271Decoder() : impl (std::make_unique<Impl>())
 {
 	reset (ChipConfig { kDefaultClock, 44100.0 });
@@ -226,12 +444,23 @@ Ymf271Decoder::~Ymf271Decoder() = default;
 void Ymf271Decoder::reset (const ChipConfig& config)
 {
 	[[maybe_unused]] const uint32_t clock = config.clockHz;
-	[[maybe_unused]] const double sampleRate = config.timeBaseHz;
-	(void) sampleRate;		// the one-shot window is counted in 44.1 kHz samples, the chip has no other time base
 
-	impl = std::make_unique<Impl>();
+	// **The ROM is the song's, not the run's.** A seek resets every decoder, and a sample that had
+	// to be re-attached on each one would be gone after the first loop - so the image is carried
+	// across, and only the measurements derived from it are thrown away.
+	std::vector<uint8_t> keptRom = std::move (impl->rom);
+
+	impl = std::make_unique<Impl> ();
 	impl->clock = (clock > 100000) ? (double) clock : (double) kDefaultClock;
-	impl->table = std::make_unique<Ymf271NoteTable> (impl->clock / 384.0);
+	impl->nativeRate = impl->clock / 384.0;
+	impl->table = std::make_unique<Ymf271NoteTable> (impl->nativeRate);
+	impl->rom = std::move (keptRom);
+}
+
+void Ymf271Decoder::setRom (std::vector<uint8_t> rom)
+{
+	impl->rom = std::move (rom);
+	impl->samples.clear ();		// measured from bytes that are no longer there
 }
 
 void Ymf271Decoder::write (const RegisterWrite& w)
@@ -323,21 +552,30 @@ void Ymf271Decoder::write (const RegisterWrite& w)
 		return;
 	}
 
-	// port 4 is the PCM register file (start/end/loop/format); none of it says when a sample ends,
-	// and port 5/7 are not decoded by the core either.
+	if (port == 4)
+	{
+		{
+			static int dbg = 0;
+
+			if (dbg < 24)
+			{
+				++dbg;
+				std::printf ("DBGPW t=%u reg=%02X val=%02X\n", w.sampleTime, w.reg, w.value);
+			}
+		}
+
+		// The PCM file: start/end/loop addresses and the read format. It says nothing about *when*
+		// a sample ends - the core loops between loop and end forever - so the key is the length.
+		impl->applyPcm (w.reg & 0x0F, (w.reg >> 4) & 0x0F, w.value);
+		return;
+	}
+
+	// port 5 and port 7 are not decoded by the core either.
 }
 
 void Ymf271Decoder::advance (uint32_t sampleTime)
 {
 	impl->now = sampleTime;
-
-	for (auto& slot : impl->slots)
-	{
-		if (slot.gateOpen && sampleTime >= slot.gateEnd)
-		{
-			slot.gateOpen = false;
-		}
-	}
 }
 
 ChannelState Ymf271Decoder::channelState (int channel) const
@@ -358,15 +596,39 @@ ChannelState Ymf271Decoder::channelState (int channel) const
 
 	if (isPcmSlot (sync, bank))
 	{
-		// A sample has no pitch its registers describe; the decoder's 80 ms window is the note.
-		//
-		// **The slot is a voice whether or not a hit is sounding** - `audible` says it reaches the
-		// mix, and `gate` says a hit is on it right now. Keeping the two apart matters outside the
-		// notes: the export asks `audible`, and a sample row must stay draggable between hits.
-		state.gate = slot.gateOpen;
+		// **A sample's pitch is its read rate over its own cycle**, and its shape is the bytes the
+		// slot plays. Neither is a register value, so both come from the song's ROM through
+		// `sampleFor` - measured once per window, on this thread.
+		const Impl::Sample sample = impl->sampleFor (slot);
+		const double rate = impl->pcmRate (slot);
+		const bool silent = slot.tl >= 0x7F
+							|| std::min (slot.ch0Level, slot.ch1Level) >= kSilentLevel;
+
+		state.gate = slot.keyed;
 		state.audible = true;
-		state.period = kOneShotPeriod;
-		state.volume = 15;
+		state.wave = sample.wave;
+
+		// **Only a slot with bytes declares a rate.** A rate with no wave is what the export reads
+		// as "this channel carries a sample" and would write an empty file for.
+		if (sample.wave != nullptr)
+		{
+			state.sampleRate = (float) rate;
+		}
+
+		state.period = (uint32_t) slot.fns | ((uint32_t) (slot.multiple & 0x0F) << kMultipleShift);
+		state.block = slot.block & kBlockMask;
+		state.volume = silent ? 0 : 15 - (slot.tl * 15) / 127;
+
+		if (sample.wave != nullptr && sample.cycle > 0.0)
+		{
+			const SampledPitch pitch = describeSamplePitch (rate, impl->nativeRate, sample.cycle, true);
+
+			state.hz = pitch.hz;
+			state.transposeCents = pitch.transposeCents;
+			state.rootCents = pitch.rootCents;
+			state.pitchSource = pitch.source;
+		}
+
 		return state;
 	}
 
@@ -425,21 +687,45 @@ ChannelState Ymf271Decoder::channelState (int channel) const
 
 const NoteTable& Ymf271Decoder::noteTable (int channel) const
 {
-	(void) channel;		// one table: the PCM marker and the FM pitch share the period word
+	// **A sample's note needs the sample, not a period word.** FM rows share one table - the
+	// pitch is entirely in `fns`/`block`/`multiple` - while a PCM row's note is its read rate over
+	// its own cycle, so it gets the table that can look the cycle up.
+	if (channel >= 0 && channel < channelCount_
+		&& isPcmSlot (impl->groups[rowGroup (channel)].sync, rowBank (channel)))
+	{
+		return impl->pcmTables[(std::size_t) slotIndexOf (channel)];
+	}
+
 	return *impl->table;
 }
 
 ChannelKind Ymf271Decoder::channelKind (int channel) const
 {
-	const bool pcm = channel >= 0 && channel < channelCount_
-					 && isPcmSlot (impl->groups[rowGroup (channel)].sync, rowBank (channel));
-	return pcm ? ChannelKind::adpcmDrum : ChannelKind::fm;
+	if (channel < 0 || channel >= channelCount_)
+	{
+		return ChannelKind::fm;
+	}
+
+	if (! isPcmSlot (impl->groups[rowGroup (channel)].sync, rowBank (channel)))
+	{
+		return ChannelKind::fm;
+	}
+
+	// The same split the K054539 makes: a sample with no measurable period is a drum, one with a
+	// period is a sampled voice. Reporting `adpcmDrum` for both would label every pitched PCM row
+	// a drum for as long as the channel exists.
+	return isDrum (channel) ? ChannelKind::adpcmDrum : ChannelKind::ymf271Pcm;
 }
 
 bool Ymf271Decoder::isDrum (int channel) const
 {
-	return channel >= 0 && channel < channelCount_
-		   && isPcmSlot (impl->groups[rowGroup (channel)].sync, rowBank (channel));
+	if (channel < 0 || channel >= channelCount_
+		|| ! isPcmSlot (impl->groups[rowGroup (channel)].sync, rowBank (channel)))
+	{
+		return false;
+	}
+
+	return impl->sampleFor (impl->slots[slotIndexOf (channel)]).cycle <= 0.0;
 }
 
 bool Ymf271Decoder::capturePatch (int channel, VoicePatch& out) const
