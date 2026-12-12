@@ -377,6 +377,7 @@ private:
 	else if (command == "samples") { commandSamples (tokens); }
 	else if (command == "sample-names") { commandSampleNames (tokens); }
 		else if (command == "tick") { commandTick (); }
+		else if (command == "settings") { commandSettings (tokens); }
 		else if (command == "shot") { commandShot (tokens); }
 		else if (command == "size") { commandSize (tokens); }
 		else if (command == "sleep") { commandSleep (tokens); }
@@ -911,6 +912,20 @@ private:
 		report (true, "engine " + action);
 	}
 
+	/** **Brings a settings page up by name**, so a script can photograph it. The sidebar's rows are
+		`TreeViewItem`s rather than Components, so there is no component id to click - `settings vgm`
+		is the seam that replaces the click. A false report means no page carries that id. */
+	void commandSettings (const juce::StringArray& tokens)
+	{
+		if (tokens.size() < 2)
+		{
+			report (false, "settings needs a page id");
+			return;
+		}
+
+		report (editor.showSettingsPage (tokens[1]), "settings page " + tokens[1]);
+	}
+
 	void commandShot (const juce::StringArray& tokens)
 	{
 		if (tokens.size() < 2)
@@ -937,6 +952,23 @@ private:
 
 		juce::PNGImageFormat png;
 		const bool written = png.writeImageToStream (image, *stream);
+
+		// **A keyboard page with a song and no rows is a broken instrument, not a quiet song.**
+
+		// Every format in `ChipPlans` has at least one channel except `unknown`, so zero with a
+		// song loaded cannot be the music. It happened once: the capture lived in a `Timer` the
+		// headless build never ran, and a whole survey read the blank picture as "the chip reports
+		// no state". Failing here turns that into a red line instead of a plausible screenshot.
+		const int rows = editor.visibleChannelRowCount ();
+
+		if (rows == 0 && editor.isSongLoaded ())
+		{
+			report (false, "shot " + file.getFullPathName ()
+							   + "  (no channel rows with a song loaded - the capture is not reaching"
+								 " the page; see docs/issue/2026-11-22-the-instrument-that-said-no-state.md)");
+			return;
+		}
+
 		report (written, "shot " + file.getFullPathName() + "  (" + juce::String (image.getWidth())
 						   + "x" + juce::String (image.getHeight()) + ")");
 	}
@@ -1050,6 +1082,33 @@ private:
 			return;
 		}
 
+		// **`engine audible.<n>` is the flag that decides whether a row can be dragged out.**
+
+		// It is a property of the patch, not of the key: an OPX operator that only modulates is
+		// keyed, has a pitch and a synthesisable cycle, and never reaches the mix - so the drag
+		// must not start on it. A screenshot cannot show a gesture that did not begin, and a
+		// script could not report one either; this reads the decision instead.
+		if (tokens[1] == "engine" && tokens[2].startsWith ("audible."))
+		{
+			const int channel = tokens[2].fromFirstOccurrenceOf (".", false, false).getIntValue ();
+
+			processor.getEngine ().setStateCaptureWanted (true);
+
+			toybox::playback::ChipStateSnapshot snapshot;
+			processor.getEngine ().captureChipState (snapshot);
+
+			const bool present = channel >= 0 && (std::size_t) channel < snapshot.channels.size ();
+
+			const auto actual = ! present ? juce::String ("none")
+										   : juce::String (snapshot.channels[(std::size_t) channel].audible
+															   ? "true" : "false");
+
+			report (fieldMatches (actual, tokens[3], tokens[4]),
+					"engine.audible." + juce::String (channel) + " " + tokens[3] + " '"
+						+ tokens[4] + "'   (was: " + actual + ")");
+			return;
+		}
+
 		// The pitch-bend preferences live in the shared settings file, not in the engine: the page
 		// writes the file, the store broadcasts synchronously, and the processor's change listener
 		// hands the values to the audio side. Asserting on the store would stop before that last
@@ -1146,6 +1205,7 @@ private:
 	static void printHelp (void)
 	{
 		std::printf ("    load <path> | press <key> [unhandled] | click <id> | toggle <id> | set <id> <value>\n");
+		std::printf ("    settings <pageId>                 open Settings on that page, for a shot\n");
 		std::printf ("    unhandled: the key must leave the editor (it is the host's)\n");
 		std::printf ("    menu | menu invoke <entryId> | tick | shot <path.png> | size <w> <h>\n");
 		std::printf ("    host <seconds> [playing|stopped]   one process block with that host clock\n");

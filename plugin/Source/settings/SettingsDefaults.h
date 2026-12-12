@@ -105,7 +105,53 @@ constexpr int maxOutputGainDb = 24;
 constexpr int outputGainStepDb = 1;
 constexpr int defaultOutputGainDb = 8;
 
+/** Whether the chips mix their channels the way the hardware did.
+
+	The NES adds its five channels through a measured non-linear curve rather than summing them:
+	the trio of triangle, noise and DPCM passes through one table, and each channel's share of the
+	result depends on what the other two are doing. That is what makes a real NES sound the way it
+	does, and it is why a DPCM row in the split view carries a little of the triangle.
+
+	Off, the channels add linearly. Each row then stands alone - clearer for reading a mix - at the
+	cost of the compression the hardware applied, and with no headroom left for the sum of three
+	full-scale channels.
+
+	**Off by default, which is the opposite of what the hardware does.** Split tracks are what this
+	player offers, and a scheme that makes one row depend on its neighbours reads as crosstalk
+	until the explanation is found - the first person to hear it reported it as a bug, twice. The
+	faithful mix is one switch away, and the page says what the switch costs.
+*/
+constexpr bool nonlinearMixer = false;
+
 } // namespace nsf
+
+namespace libvgm
+{
+
+/** **Whether a track the song never writes to gets no emulation.**
+
+	A VGM declares its channels in its command stream, so the whole song can be read before any
+	player exists. Most files use a fraction of what they declare: `07 Challenging Stage Clear`
+	names 88 channels across three sample chips and plays three of them, and without this the
+	player built all 88 - each with its own copy of the chip's ROM, 1.2 GB of address space spent
+	on the other 85 producing silence.
+
+	On, such a track gets a `SilentTrackPlayer` instead of an emulation. The mixer still lists the
+	row, its mute, gain and pan still work, and its meter reads zero - the row is there, the
+	emulation behind it is not.
+
+	**How it decides, because this is the switch to turn off when it guesses wrong.** The event
+	list is built at load time by replaying the command stream through each chip's decoder, and a
+	track that never appears in it is taken to have nothing to play. That list is a *note* list,
+	not a write log: a channel that holds one pitch, or only changes volume, can sound for the whole
+	song and produce no event at all. It happened once - a decoder left a pulse marked muted after
+	a sweep overflow - and a playing track was replaced with silence while the mixer and the keyboard
+	page both kept showing it. That decoder is fixed, but the shape of the mistake is worth a switch:
+	off, every declared channel gets an emulation, and the cost is memory a song may not need.
+*/
+constexpr bool skipSilentTracks = true;
+
+} // namespace libvgm
 
 namespace exporting
 {
@@ -164,6 +210,74 @@ constexpr int defaultRetentionHours = 3;
 constexpr bool defaultCleanupEnabled = false;
 
 } // namespace exporting
+
+namespace fm
+{
+
+/** **How long an FM note is rendered for**, in seconds.
+
+	Not derived from the envelope. The chip's rate codes reach a four-minute sweep at RR = 1, and a
+	driver never uses those codes for a note it means to end - so the registers describe a sound
+	nobody plays, and reading a length out of them gives an honest four minutes instead of a sample.
+
+	Two seconds holds a note and its tail. The range is deliberately small: past five seconds the
+	strip is showing silence, and below half a second there is no room for a release.
+*/
+constexpr int minSustainMs = 500;
+constexpr int maxSustainMs = 10000;
+constexpr int sustainStepMs = 100;
+constexpr int defaultSustainMs = 1500;
+
+/** **How much tail to keep after the key comes up**, in milliseconds.
+
+	The patch does define a release rate, and its range is the problem: RR = 1 is a four-minute sweep
+	on this chip. A driver never writes that for a note it means to end, so the register describes a
+	sound nobody plays - the length is a preference instead, and this is its default.
+*/
+constexpr int minReleaseMs = 1;
+constexpr int maxReleaseMs = 5000;
+constexpr int releaseStepMs = 1;
+constexpr int defaultReleaseMs = 100;
+
+/** **The note an export renders at, when the user asks for a fixed one.**
+
+	Off by default: an export of the row that is playing should sound like that row, and switching
+	the pitch on is the deliberate act of asking for a different one. The range is a piano's - A0 to
+	C8 - because the point of the control is to pick a playable note, not to sweep the register.
+*/
+/** **Whether a drawn note is scaled to fill the row.**
+
+	On by default. A carrier at total level 48 is -36 dB by design, and drawn at that level the row is
+	a flat line - the shape is what the window is showing, so the shape fills the range. The operator
+	ratios inside the patch are untouched; this is one gain for the whole note.
+
+	**The panel only.** An export carries the level the chip produced, because the gain is chosen from
+	the note's own peak: a quiet patch comes up seventeen-fold, and residual aliasing and quantisation
+	noise come up with it. A level that changes per note is also not a level - it is this drawing
+	convention leaking into a file. See the export path in `ContentSlot`.
+
+	**The old wording said "off by default" beside a `true`**, and it claimed to govern both paths
+	long after it stopped.
+*/
+constexpr bool normalise = true;
+
+constexpr int minFixedNote = 21;
+constexpr int maxFixedNote = 108;
+constexpr int defaultFixedNote = 60;
+
+/** **Whether an export renders at the pitch the row is playing, or at the fixed note above.**
+
+	On by default, because a chip's timbre depends on the pitch: key scaling sets the envelope's rate
+	from the note, so a C4 render of an A2 note is not that note's sound. That is the answer a
+	listener expects from "export this row".
+
+	Off gives every export the fixed note, which is what comparing patches across a song wants - and it
+	is what the panel always does, because a shape that re-renders on every note change costs the audio
+	thread. Only the panel's fixed note is affected by `fm.note`; this decides whether export follows it.
+*/
+constexpr bool exportAtPlayedPitch = true;
+
+} // namespace fm
 
 namespace window
 {

@@ -152,6 +152,11 @@ namespace
 		juce::String getUniqueName (void) const override { return "settings.category." + id; }
 		int getPageIndex (void) const { return page; }
 
+		/** The id this row was registered under, which is the one `settings/<id>` in a test script
+			reaches for. A `TreeViewItem` is not a Component, so there is no component id to click -
+			this is what takes its place. */
+		const juce::String& getItemId (void) const { return id; }
+
 		void setLabel (const juce::String& newName)
 		{
 			name = newName;
@@ -738,6 +743,20 @@ NesSettingsPage::NesSettingsPage (void)
 	};
 	addAndMakeVisible (gainSlider);
 
+	mixerSwitch.setComponentID ("settings.nes.nonlinearMixer");
+	mixerSwitch.onClick = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setNsfNonlinearMixer (mixerSwitch.getToggleState ());
+		refresh ();
+	};
+	addAndMakeVisible (mixerSwitch);
+
+	mixerHint.setFont (juce::Font (juce::FontOptions (12.5f)));
+	mixerHint.setJustificationType (juce::Justification::topLeft);
+	mixerHint.setMinimumHorizontalScale (1.0f);
+	addAndMakeVisible (mixerHint);
+
 	hint.setFont (juce::Font (juce::FontOptions (12.5f)));
 	hint.setJustificationType (juce::Justification::topLeft);
 	hint.setMinimumHorizontalScale (1.0f);
@@ -753,6 +772,8 @@ void NesSettingsPage::refreshLanguage (void)
 	gainCaption.setText (i18n::tr ("settings.nes.outputGain"), juce::dontSendNotification);
 	gainSlider.setTextValueSuffix (" dB");
 	secondsSlider.setTextValueSuffix (" " + i18n::tr ("settings.nes.seconds"));
+	mixerSwitch.setButtonText (i18n::tr ("settings.nes.nonlinearMixer"));
+	mixerHint.setText (i18n::tr ("settings.nes.nonlinearMixerHint"), juce::dontSendNotification);
 	hint.setText (i18n::tr ("settings.nes.durationHint"), juce::dontSendNotification);
 	refresh ();
 	repaint ();
@@ -763,7 +784,9 @@ void NesSettingsPage::refresh (void)
 	secondsSlider.setValue ((double) toybox::settings::SettingsStore::getInstance ()
 								.getNsfDurationSeconds (), juce::dontSendNotification);
 	gainSlider.setValue ((double) toybox::settings::SettingsStore::getInstance ()
-							 .getNsfOutputGainDb (), juce::dontSendNotification);
+						 .getNsfOutputGainDb (), juce::dontSendNotification);
+	mixerSwitch.setToggleState (toybox::settings::SettingsStore::getInstance ()
+									.getNsfNonlinearMixer (), juce::dontSendNotification);
 }
 
 void NesSettingsPage::paint (juce::Graphics& g)
@@ -789,11 +812,91 @@ void NesSettingsPage::resized (void)
 	auto gainRow = area.removeFromTop (kFooterHeight);
 	gainSlider.setBounds (gainRow.removeFromLeft (juce::jmin (300, gainRow.getWidth ())));
 
-	area.removeFromTop (6);
+	area.removeFromTop (14);
+	mixerSwitch.setBounds (area.removeFromTop (24));
+	area.removeFromTop (4);
+
+	// **Measured rather than budgeted** - the same lesson the MIDI page's hint records. A fixed
+	// height that fits the English text squeezes the Chinese one, and a squeezed Label draws its
+	// text smaller rather than admitting it did not fit.
+	mixerHint.setBounds (area.removeFromTop (
+		juce::jmax (18, wrappedHeight (mixerHint.getText (), mixerHint.getFont (), area.getWidth ()))));
+
+	area.removeFromTop (8);
 	hint.setBounds (area.removeFromTop (72));
 }
 
 void NesSettingsPage::lookAndFeelChanged (void)
+{
+	repaint ();
+}
+
+//==============================================================================
+// VGM
+
+VgmSettingsPage::VgmSettingsPage (void)
+{
+	skipSwitch.setComponentID ("settings.vgm.skipSilentTracks");
+	skipSwitch.onClick = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setVgmSkipSilentTracks (skipSwitch.getToggleState ());
+		refresh ();
+
+		// The backend reads this while it creates players, so the answer only reaches the song
+		// that is already open by loading it again.
+		if (onSkipSilentTracksChanged != nullptr)
+		{
+			onSkipSilentTracksChanged ();
+		}
+	};
+	addAndMakeVisible (skipSwitch);
+
+	skipHint.setFont (juce::Font (juce::FontOptions (12.5f)));
+	skipHint.setJustificationType (juce::Justification::topLeft);
+	skipHint.setMinimumHorizontalScale (1.0f);
+	addAndMakeVisible (skipHint);
+
+	refreshLanguage ();
+	lookAndFeelChanged ();
+}
+
+void VgmSettingsPage::refreshLanguage (void)
+{
+	skipSwitch.setButtonText (i18n::tr ("settings.vgm.skipSilentTracks"));
+	skipHint.setText (i18n::tr ("settings.vgm.skipSilentTracksHint"), juce::dontSendNotification);
+	refresh ();
+	repaint ();
+}
+
+void VgmSettingsPage::refresh (void)
+{
+	skipSwitch.setToggleState (toybox::settings::SettingsStore::getInstance ()
+									.getVgmSkipSilentTracks (), juce::dontSendNotification);
+}
+
+void VgmSettingsPage::paint (juce::Graphics& g)
+{
+	paintHeading (g, i18n::tr ("settings.vgm"), i18n::tr ("settings.vgm.explanation"),
+				  getLocalBounds(), kTwoLineHeadingHeight, 2);
+}
+
+void VgmSettingsPage::resized (void)
+{
+	auto area = pageContent (getLocalBounds(), kTwoLineHeadingHeight);
+
+	skipSwitch.setBounds (area.removeFromTop (24));
+	area.removeFromTop (6);
+
+	// **Measured rather than budgeted.** 160 was this hint's budget, and the screenshot showed what
+	// a budget does: the English text fitted in eight lines, and the Chinese - the same paragraph in
+	// a script with fewer glyphs per line - was drawn smaller so that its longer run of lines would
+	// still fit. A Label that cannot fit shrinks its text instead of saying so.
+	skipHint.setBounds (area.removeFromTop (
+		juce::jmax (18, wrappedHeight (skipHint.getText (), skipHint.getFont (), area.getWidth ()))));
+}
+
+void VgmSettingsPage::lookAndFeelChanged (void)
 {
 	repaint ();
 }
@@ -1202,6 +1305,162 @@ void KeyboardSettingsPage::refreshLanguage (void)
 	refreshCaption.setText (i18n::tr ("settings.keyboard.refreshHz"), juce::dontSendNotification);
 	refreshSlider.setTooltip (i18n::tr ("settings.keyboard.refreshHzTooltip"));
 	repaint ();
+}
+
+FmSettingsPage::FmSettingsPage (void)
+{
+	for (auto* caption : { &sustainCaption, &releaseCaption, &noteCaption })
+	{
+		caption->setFont (juce::Font (juce::FontOptions (12.5f)));
+		caption->setJustificationType (juce::Justification::centredLeft);
+		addAndMakeVisible (*caption);
+	}
+
+	auto setUpSlider = [this] (juce::Slider& slider, const char* componentId,
+							   const char* settingKey, void (toybox::settings::SettingsStore::*setter) (int))
+	{
+		slider.setComponentID (componentId);
+		slider.setSliderStyle (juce::Slider::LinearHorizontal);
+		slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 76, 22);
+		colourSliderTextBox (slider);
+
+		if (const auto* setting = toybox::settings::numericSetting (settingKey))
+		{
+			slider.setRange ((double) setting->minimum, (double) setting->maximum,
+							 (double) setting->step);
+			slider.setTextValueSuffix (setting->suffix);
+		}
+
+		slider.onValueChange = [this, &slider, setter]
+		{
+			(toybox::settings::SettingsStore::getInstance ().*setter) ((int) std::lround (slider.getValue ()));
+		};
+
+		addAndMakeVisible (slider);
+	};
+
+	setUpSlider (sustainSlider, "settings.fm.sustain", "fm.sustainMs",
+				 &toybox::settings::SettingsStore::setFmSustainMs);
+	setUpSlider (releaseSlider, "settings.fm.release", "fm.releaseMs",
+				 &toybox::settings::SettingsStore::setFmReleaseMs);
+
+	// **The pitch every FM shape is rendered at.** Fixed rather than following the playing note - a
+	// timbre that slides would re-render every frame - so it has to be pickable somewhere, and this
+	// is the page that owns the other two numbers in the same calculation.
+	setUpSlider (noteSlider, "settings.fm.note", "fm.note",
+				 &toybox::settings::SettingsStore::setFmFixedNote);
+
+	// **A pitch reads as a note name, in both directions.** "60" is a number a MIDI driver prints;
+	// "C4" is what a person reads, and what they will type. The octave shift comes from the keyboard
+	// setting, because which octave is called 4 is a preference this project already has - a
+	// conversion that ignored it would show C4 and parse it as a different note.
+	noteSlider.textFromValueFunction = [] (double value)
+	{
+		const int shift = octaveShiftForMiddleC (
+			toybox::settings::SettingsStore::getInstance ().getKeyboardMiddleCOctave ());
+
+		return midiNoteName ((int) std::lround (value), shift);
+	};
+
+	noteSlider.valueFromTextFunction = [this] (const juce::String& text)
+	{
+		const int shift = octaveShiftForMiddleC (
+			toybox::settings::SettingsStore::getInstance ().getKeyboardMiddleCOctave ());
+
+		const int note = midiNoteFromName (text, shift);
+
+		// -1 means "not a note": keep what the slider had rather than snapping to the bottom, which
+		// is what returning the parsed value would do.
+		return note >= 0 ? (double) note : noteSlider.getValue ();
+	};
+
+	noteSlider.updateText ();
+
+	normaliseButton.setComponentID ("settings.fm.normalise");
+	normaliseButton.onClick = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setFmNormalise (normaliseButton.getToggleState ());
+	};
+	addAndMakeVisible (normaliseButton);
+
+	exportPitchButton.setComponentID ("settings.fm.exportAtPlayedPitch");
+	exportPitchButton.onClick = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setFmExportAtPlayedPitch (exportPitchButton.getToggleState ());
+	};
+	addAndMakeVisible (exportPitchButton);
+
+	refreshLanguage ();
+	refresh ();
+}
+
+void FmSettingsPage::refresh (void)
+{
+	const auto& store = toybox::settings::SettingsStore::getInstance ();
+
+	sustainSlider.setValue ((double) store.getFmSustainMs (), juce::dontSendNotification);
+	releaseSlider.setValue ((double) store.getFmReleaseMs (), juce::dontSendNotification);
+	noteSlider.setValue ((double) store.getFmFixedNote (), juce::dontSendNotification);
+	normaliseButton.setToggleState (store.getFmNormalise (), juce::dontSendNotification);
+	exportPitchButton.setToggleState (store.getFmExportAtPlayedPitch (),
+									  juce::dontSendNotification);
+}
+
+void FmSettingsPage::paint (juce::Graphics& g)
+{
+	paintHeading (g, i18n::tr ("settings.fm"), i18n::tr ("settings.fm.explanation"),
+				  getLocalBounds (), kTwoLineHeadingHeight, 2);
+}
+
+void FmSettingsPage::resized (void)
+{
+	auto area = pageContent (getLocalBounds (), kTwoLineHeadingHeight);
+
+	sustainCaption.setBounds (area.removeFromTop (18));
+	area.removeFromTop (4);
+	sustainSlider.setBounds (area.removeFromTop (kFooterHeight));
+	area.removeFromTop (14);
+
+	releaseCaption.setBounds (area.removeFromTop (18));
+	area.removeFromTop (4);
+	releaseSlider.setBounds (area.removeFromTop (kFooterHeight));
+	area.removeFromTop (14);
+
+	noteCaption.setBounds (area.removeFromTop (18));
+	area.removeFromTop (4);
+	noteSlider.setBounds (area.removeFromTop (kFooterHeight));
+	area.removeFromTop (14);
+
+	normaliseButton.setBounds (area.removeFromTop (22));
+	exportPitchButton.setBounds (area.removeFromTop (22));
+}
+
+void FmSettingsPage::lookAndFeelChanged (void)
+{
+	repaint ();
+}
+
+void FmSettingsPage::refreshLanguage (void)
+{
+	if (const auto* setting = toybox::settings::numericSetting ("fm.sustainMs"))
+	{
+		sustainCaption.setText (i18n::tr (setting->labelKey), juce::dontSendNotification);
+	}
+
+	if (const auto* setting = toybox::settings::numericSetting ("fm.releaseMs"))
+	{
+		releaseCaption.setText (i18n::tr (setting->labelKey), juce::dontSendNotification);
+	}
+
+	if (const auto* setting = toybox::settings::numericSetting ("fm.note"))
+	{
+		noteCaption.setText (i18n::tr (setting->labelKey), juce::dontSendNotification);
+	}
+
+	normaliseButton.setButtonText (i18n::tr ("settings.fm.normalise"));
+	exportPitchButton.setButtonText (i18n::tr ("settings.fm.exportAtPlayedPitch"));
 }
 
 AudioSettingsPage::AudioSettingsPage (void)
@@ -1713,7 +1972,9 @@ namespace
 		{ "language",   "settings.language",   &makePage<LanguageSettingsPage>,   false },
 		{ "midi",       "settings.midi",       &makePage<MidiSettingsPage>,       false },
 		{ "nes",        "settings.nes",        &makePage<NesSettingsPage>,        false },
+		{ "vgm",        "settings.vgm",        &makePage<VgmSettingsPage>,        false },
 		{ "keyboard",   "settings.keyboard",   &makePage<KeyboardSettingsPage>,   false },
+		{ "fm", "settings.fm", &makePage<FmSettingsPage>, false },
 		{ "export",     "settings.export",     &makePage<ExportSettingsPage>,     false },
 		{ "audio",      "settings.audio",      &makePage<AudioSettingsPage>,      true  },
 	};
@@ -1776,6 +2037,17 @@ SettingsOverlay::SettingsOverlay (void)
 			};
 		}
 
+		if (auto* vgm = dynamic_cast<VgmSettingsPage*> (view.get ()))
+		{
+			vgm->onSkipSilentTracksChanged = [this]
+			{
+				if (onSkipSilentTracksChanged != nullptr)
+				{
+					onSkipSilentTracksChanged();
+				}
+			};
+		}
+
 		// The handover, at one visible point: before this line the local owns it, after it the
 		// stack does. There is no moment in between when it belongs to nobody.
 		pages.addView (view.release ());
@@ -1822,6 +2094,31 @@ void SettingsOverlay::refreshLanguage (void)
 
 	pages.refreshLanguage();
 	repaint();
+}
+
+bool SettingsOverlay::showPage (const juce::String& pageId)
+{
+	auto* root = dynamic_cast<CategoryItem*> (rootItem.get ());
+
+	if (root == nullptr)
+	{
+		return false;
+	}
+
+	for (int i = 0; i < root->getNumSubItems (); ++i)
+	{
+		auto* row = dynamic_cast<CategoryItem*> (root->getSubItem (i));
+
+		if (row != nullptr && row->getItemId () == pageId)
+		{
+			// Through the stack rather than the tree: `page` is the index the row was given when
+			// its page was added, and the stack is what owns them.
+			pages.setCurrentView (row->getPageIndex ());
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void SettingsOverlay::refreshFromStore (void)

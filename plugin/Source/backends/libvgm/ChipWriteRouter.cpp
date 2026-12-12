@@ -30,6 +30,7 @@
 #include "chips/WswanDecoder.h"
 #include "chips/X1_010Decoder.h"
 #include "chips/Ymf271Decoder.h"
+#include "chips/Ymf278bDecoder.h"
 #include "chips/Ymz280bDecoder.h"
 #include "chips/GbcApuDecoder.h"
 #include "chips/NesApuDecoder.h"
@@ -178,8 +179,49 @@ void ChipWriteRouter::route (const midi::SongIr& ir, const chips::RegisterWrite&
 		decoders.decoder<chips::OplDecoder> ().queue (deviceFor (DEVID_YMF262, instance), reg, value, time, port);
 		break;
 	case midi::ChipKind::ymf278b:
-		decoders.decoder<chips::OplDecoder> ().queue (deviceFor (DEVID_YMF278B, instance), reg, value, time, port);
+	{
+		// **Two devices, two decoders.** The YMF278B parent is the 24 PCM/WT voices; ports 0 and 1
+		// are the FM half and belong to the YMF262 linked behind it. Sending both to one decoder
+		// is what made the wavetable file look like OPL3 bank 1 (and, later, what made WT1 solo
+		// audible together with FM1).
+		const PLR_DEV_INFO* parent = deviceFor (DEVID_YMF278B, instance);
+
+		if (port <= 1)
+		{
+			const PLR_DEV_INFO* child = nullptr;
+			std::size_t parentIndex = devices.size ();
+
+			for (std::size_t i = 0; i < devices.size (); ++i)
+			{
+				if (&devices[i] == parent)
+				{
+					parentIndex = i;
+					break;
+				}
+			}
+
+			for (const auto& candidate : devices)
+			{
+				if (candidate.parentIdx == parentIndex && candidate.type == DEVID_YMF262)
+				{
+					child = &candidate;
+					break;
+				}
+			}
+
+			if (child == nullptr)
+			{
+				child = deviceFor (DEVID_YMF262, instance);
+			}
+
+			decoders.decoder<chips::OplDecoder> ().queue (child, reg, value, time, port);
+		}
+		else
+		{
+			decoders.decoder<chips::Ymf278bDecoder> ().queue (parent, reg, value, time, port);
+		}
 		break;
+	}
 	case midi::ChipKind::ym2612:
 		decoders.decoder<chips::OpnDecoder> ().queue (deviceFor (DEVID_YM2612, instance), reg, value, time, port);
 		break;

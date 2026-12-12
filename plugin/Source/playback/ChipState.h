@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "chips/ChipTypes.h"
+#include "chips/VoicePatch.h"
 
 namespace toybox::playback
 {
@@ -27,6 +28,10 @@ struct ChannelState
 	std::string chipName;				// "2A03", "N163", ...
 
 	bool active = false;				// key on / currently producing a tone
+
+	/** **Keyed and reaching the mix are two questions.** False for an operator that only modulates
+		another one - see `chips::ChannelState::audible`. The row is still drawn; it is not a voice. */
+	bool audible = true;
 	int note = -1;						// semitones above C-1, -1 when silent
 
 	/** The song is still being scanned, so this row's note is not known yet.
@@ -79,6 +84,28 @@ struct ChannelState
 		to change what a decoder believes about its own sample.
 	*/
 	std::shared_ptr<const std::vector<float>> wave;
+
+	/** **One note from key-on to silence**, for a voice that has to be computed rather than read.
+
+		Separate from `wave` on purpose. `wave` is one cycle of a table, or - with `sampleRate` - a
+		recording; this is neither. It is what a panel draws to show the envelope of a single note,
+		and what the exporter writes when someone drags an FM channel out.
+
+		`nullptr` for every chip with nothing to compute, which is most of them.
+	*/
+	std::shared_ptr<const std::vector<float>> noteWaveform;
+
+	/** **The rate `noteWaveform` was computed at.** It has to travel with the samples: a file that
+		declares 44 100 about samples rendered at 53 267 plays them slower and lower than the chip
+		did, and no part of the file says so.
+	*/
+	float noteWaveformRate = 0.0f;
+
+	/** **The registers behind this channel's voice**, shared rather than copied: 29 bytes on
+		every channel on every frame is not what a panel needs - it needs an identity that changes
+		when the patch does.
+	*/
+	std::shared_ptr<const chips::VoicePatch> voicePatch;
 
 	/** The wave as a reference, empty when the channel has none.
 

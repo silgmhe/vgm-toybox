@@ -7,12 +7,20 @@
 #include "utils/MemoryLoader.h"
 
 #include "LibvgmMuteIsolation.h"
+#include "Yrw801Rom.h"
+#include "chips/Ymf271Tables.h"
 #include "emu/SoundDevs.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "playback/ChannelFromChip.h"
+#include "settings/SettingsStore.h"
+
+#include "playback/NoteWaveform.h"
+
+#include "FmVoiceDriver.h"
 
 namespace toybox::backends::libvgm
 {
@@ -26,11 +34,71 @@ namespace toybox::backends::libvgm
 			that a row does not stay lit on its own.
 		*/
 		constexpr int kHitBlocks = 16;
-	}
 
+		/** **The one file the player may ask for, served from the binary.** libvgm's VGMPlayer
+			requests `yrw801.rom` for an OPL4 song that leaves the MoonSound ROM out; there is no
+			file next to a plugin bundle, and the bytes are already compiled in. */
+		DATA_LOADER* requestBuiltInRom (void*, PlayerBase*, const char* fileName)
+		{
+			if (fileName == nullptr || std::strcmp (fileName, "yrw801.rom") != 0)
+			{
+				return nullptr;
+			}
+
+			const auto& rom = yrw801Rom ();
+
+			if (rom.empty ())
+			{
+				return nullptr;
+			}
+
+			DATA_LOADER* loader = MemoryLoader_Init (rom.data (), (uint32_t) rom.size ());
+
+			if (loader == nullptr)
+			{
+				return nullptr;
+			}
+
+			if (DataLoader_Load (loader) == 0)
+			{
+				return loader;
+			}
+
+			DataLoader_Deinit (loader);
+			return nullptr;
+		}
+	}
 
 namespace
 {
+	/** **One panel wave per this many milliseconds, and no more.** Captured frames arrive thirty to
+		sixty times a second and a song can invalidate a dozen rows at once (every register write bumps
+		the patch version), so without a budget the message thread spent a quarter of a second inside
+		one `captureState` - heard as the playback stuttering, on a chip whose rows had only just
+		started to have a patch at all. A row that misses its turn keeps the shape it had and tries
+		again on the next frame, so a full set fills in over about half a second and nothing blocks. */
+	constexpr double kPanelRenderIntervalMs = 33.0;
+
+	/** **How much of one frame may go into first shapes.** Measured: an OPL2 row costs 0.4 ms and an
+		OPLL one 26 ms, so eight milliseconds fills nine cheap rows in one frame and lets the expensive
+		page fill in two rows at a time instead of stalling. */
+	constexpr double kPanelFirstFillBudgetMs = 8.0;
+
+	/** **Which of the two render clocks a row uses.** Two clocks because one was spent by the
+		melodic rows on every frame that could have served either half, so the five rhythm rows never
+		rendered at all.
+
+		**Even and odd rows, not "melodic then rhythm".** The old split was `channel >= 9`, which is
+		the OPL family's melodic row count: on a 48-row chip it put nine rows on one clock and
+		thirty-nine on the other, where each row then waited its turn behind the rest. Alternating
+		halves leaves exactly half the page on each clock for any row count - which is all the two
+		clocks were ever for.
+	*/
+	constexpr int panelClockFor (int channel)
+	{
+		return channel & 1;
+	}
+
 	// libvgm renders 24-bit samples internally and shifts them left by 8 bit when packing to
 	// 32-bit output, so full scale is +/- 2^31.
 	constexpr float kInt32ToFloat = 1.0f / 2147483648.0f;
@@ -60,12 +128,19 @@ namespace
 LibvgmTrackPlayer::LibvgmTrackPlayer (void)
 {
 	messageThreadId = juce::Thread::getCurrentThreadId();
+
+	// The libvgm side of the note renderer. Created up front rather than on first use: it holds
+	// no resources until it is loaded, and a lazily created unique_ptr on the audio thread would
+	// need a guard for no gain.
+	voiceDriver = makeFmVoiceDriver ();
+
 	playerEngine.RegisterPlayerEngine (new VGMPlayer);
 	playerEngine.RegisterPlayerEngine (new S98Player);
 	playerEngine.RegisterPlayerEngine (new DROPlayer);
 	playerEngine.RegisterPlayerEngine (new GYMPlayer);
 	playerEngine.SetEventCallback (eventCallback, this);
 	playerEngine.SetLogCallback (logCallback, nullptr);
+	playerEngine.SetFileReqCallback (requestBuiltInRom, nullptr);
 }
 
 LibvgmTrackPlayer::~LibvgmTrackPlayer (void)
@@ -380,39 +455,45 @@ void LibvgmTrackPlayer::applyIsolation (void)
 
 		if (parentChannels > 0 && myTrackInfo->channelIndex >= parentChannels)
 		{
-			// The parent device contributes nothing to this track, so it is suspended rather than
-			// muted channel by channel - and the mask below is read against the linked device's own
-			// numbering, starting at zero.
-			PLR_MUTE_OPTS linked = {};
-			linked.disable = kSuspendMainDevice;
-
+			// **A linked voice set has its own zero-based numbering.** The parent contributes
+			// nothing to this row, so mute all of the parent's channels and leave only the child's
+			// local channel audible. Masks, not `disable`: libvgm reads `disable` per chain and
+			// applying the same options to parent and child would suspend the very child the row
+			// is for (measured: every FM row at rms 0.0000).
 			const int localChannel = myTrackInfo->channelIndex - parentChannels;
+			PLR_MUTE_OPTS linked = {};
+			linked.chnMute[0] = 0xFFFFFFFF;
 			linked.chnMute[1] = myTrackInfo->isolatable
 									? (0xFFFFFFFF & ~channelMuteBit (localChannel))
 									: 0x00000000;
 
-			applyMuteGroup (deviceIndex, linked);
+			// **One chain, one mask.** The linked child shares the parent's device id on an OPL4;
+			// sending the same options a second time under the child id overwrote the parent's
+			// `chnMute[1]` and left every FM row silent. The parent's mute options already apply
+			// to both halves of its chain (`VGMPlayer::RefreshMuting`), so only the head is set.
+			applyMuting (devices[deviceIndex].id, linked);
 			continue;
 		}
 
-		// the track's own device: every channel muted except the track's own one - unless the
-		// core cannot mute single channels, in which case the whole device is the track
-		PLR_MUTE_OPTS isolate = singleChannelMuteOptions (myTrackInfo->channelIndex,
-														 myTrackInfo->isolatable);
-
-		// A linked device with channel numbers of its own does not belong in this track's render:
-		// the mask's second half is read against *its* numbering, so a track for FM channel 2 left
-		// SSG channel 2 audible - measured at 32% of that strip's energy on a song where the SSG
-		// is loud, and heard as crosstalk and a noise floor under the FM. The same mistake is in
-		// every OPN chip: YM2203 leaks all three of its SSG channels into its three FM tracks, and
-		// YM2608 leaks them into tracks 0-2.
+		// The track's own device: every parent channel muted except the track's own one - unless
+		// the core cannot mute single channels, in which case the whole device is the track.
 		//
-		// The SSG has no track of its own yet, so suspending it costs nothing that is mixed. A
-		// mirror - an OPL4's OPL3 - must keep the mask in both halves: there the linked device is
-		// where the chip's audio is, and suspending it silences the whole chip.
+		// **The OPX is masked by slot, not by channel**: its rows are the 48 slots, and the two
+		// 32-bit words are slots 0-31 and 32-47 rather than a device and its linked child.
+		PLR_MUTE_OPTS isolate = (info.type == DEVID_YMF271)
+									? ymf271RowMuteOptions (myTrackInfo->channelIndex,
+															myTrackInfo->isolatable)
+									: singleChannelMuteOptions (myTrackInfo->channelIndex,
+																myTrackInfo->isolatable);
+
+		// **A linked voice set with its own numbering must be muted in the second word.** The
+		// parent's bit n is not the child's bit n: an OPL4's WT1 and FM1 are different voices.
+		// Muting the whole child here is what makes a WT row play only its PCM sample. A mirror
+		// child (the second half of a T6W28) keeps the same mask, because its channel n really is
+		// the parent's channel n.
 		if (linkedKindOf (deviceIndex) == LinkedDeviceKind::extraVoices)
 		{
-			isolate.disable |= kSuspendLinkedDevices;
+			isolate.chnMute[1] = 0xFFFFFFFF;
 		}
 
 		applyMuteGroup (deviceIndex, isolate);
@@ -485,9 +566,21 @@ namespace
 
 	/** **A device the song reports under its parent's identity.**
 
-		libvgm gives a linked voice set - the YM2610's SSG is the one in this project - the parent's
-		device id *and* its type, so neither field separates them. The channel count is the one thing
-		the two do not share: three channels under a YM2610 is its SSG, and nothing else is.
+		libvgm gives a linked voice set - the SSG behind a YM2203, a YM2608 or a YM2610 - the
+		parent's device id *and* its type, so neither field separates them. Measured on
+		`82 Ruins.vgz`, the two instances of one YM2608 both carry `type=0x07` and `id=0`; only
+		their channel counts differ, thirteen against three.
+
+		**Which is why this must not be a test on one `DEVID_`.** It used to be, naming the YM2610,
+		and that is the chip it was written for - so a YM2608's SSG answered as FM channels 1-3 on
+		the keyboard (its state looked up an FM track) while the FM rows were drawn as squares (the
+		kind table's SSG slot overwrote theirs). One device type, three failures below it.
+
+		**The decoder answers it now** (`IChipDecoder::isLinkedVoiceSet`), which is where the
+		knowledge belongs: the SSG is an `Ay8910Decoder`, and a YM2203's FM - three channels as well -
+		is not. Not a `typeid` here, because that puts a class name in playback code and goes quietly
+		wrong the day a subclass appears; not a channel count either, because `DEV_CHN_COUNT_YM2203`
+		is three.
 
 		One definition, because two copies drift: the copy in the kind table answered `channelKind
 		(0..2)` from the FM instance, whose FM count is above those indices, so the SSG's three rows
@@ -496,10 +589,18 @@ namespace
 	template <typename Instance>
 	bool isLinkedVoiceSet (const Instance& instance)
 	{
-		return instance.device != nullptr
-			   && instance.device->type == DEVID_YM2610
-			   && instance.decoder != nullptr
-			   && instance.decoder->channelCount () == 3;
+		if (instance.device == nullptr || instance.decoder == nullptr)
+		{
+			return false;
+		}
+
+		// **The parent test keeps a standalone AY8910 out**: there the device type is the AY itself,
+		// and its decoder answers true for the same reason a linked one does.
+		const bool opnParent = instance.device->type == DEVID_YM2203
+							   || instance.device->type == DEVID_YM2608
+							   || instance.device->type == DEVID_YM2610;
+
+		return opnParent && instance.decoder->isLinkedVoiceSet ();
 	}
 }
 
@@ -572,10 +673,18 @@ void LibvgmTrackPlayer::applyDacHit (playback::ChannelState& state, uint32_t sam
 
 void LibvgmTrackPlayer::setReplaySource (std::shared_ptr<const midi::SongIr> ir,
 										 const std::vector<PLR_DEV_INFO>& devices,
-										 std::shared_ptr<const dac::Table> table)
+										 std::shared_ptr<const dac::Table> table,
+										 RomCache* romCache)
 {
 	replayIr = std::move (ir);
 	replayDevices = devices;
+	replayRomCache = romCache;
+
+	// **A replayer built before this call has no cache.** `probe` is started before it is handed
+	// its source, and starting is enough to build the replayer - so the first note waveform asked
+	// for would assemble sixteen megabytes per device for the rest of the session. Dropping it
+	// here costs one advance and makes the next build pick the cache up.
+	replayer.reset ();
 
 	// **The table is built once by the backend that owns the song**, not here: this call happens once
 	// per track player (a dozen of them), and building it meant a pass over every `0x8n` byte each
@@ -839,9 +948,13 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 		return false;		// nothing to describe; the panel drawing nothing is the honest answer
 	}
 
+	// One capture serves half the rows: see the two clocks in the render branch.
+	panelSecondHalf = ! panelSecondHalf;
+	panelFrameRenderMs = 0.0;
+
 	if (replayer == nullptr)
 	{
-		replayer = std::make_unique<VgmReplayer> (replayIr, replayDevices);
+		replayer = std::make_unique<VgmReplayer> (replayIr, replayDevices, replayRomCache);
 	}
 
 	if (pendingRewind.exchange (false, std::memory_order_relaxed))
@@ -862,6 +975,23 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 	snapshot.channels.clear ();
 	snapshot.positionSeconds = seconds;
 	snapshot.valid = true;
+
+	// **A device with no decoder instance still owns its rows.** An OPL4 file that writes only
+	// the FM half has 24 PCM tracks but no Ymf278bDecoder instance (the buffer is created on its
+	// first write), and `snapshot.chips` would then declare only YMF262 while the PCM rows named
+	// YMF278B. The track list is the authority on which groups are on screen.
+	if (tracks != nullptr)
+	{
+		for (const auto& track : *tracks)
+		{
+			if (! track.groupName.isEmpty ()
+				&& std::find (snapshot.chips.begin (), snapshot.chips.end (),
+							  track.groupName.toStdString ()) == snapshot.chips.end ())
+			{
+				snapshot.chips.push_back (track.groupName.toStdString ());
+			}
+		}
+	}
 
 	// **A voice is found by the pair `describeSong` wrote down, not by where it sits in a container.**
 	// `TrackInfo::sourceDeviceId` names the device a row really describes (a linked voice set keeps the
@@ -904,7 +1034,6 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 
 		const int count = instance.decoder->channelCount ();
 
-
 		for (int channel = 0; channel < count; ++channel)
 		{
 			auto chipState = instance.decoder->channelState (channel);
@@ -913,7 +1042,6 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 			{
 				continue;
 			}
-
 
 			const auto kind = instance.decoder->channelKind (channel);
 
@@ -936,11 +1064,137 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 			}
 			else
 			{
-				channelName = "Ch " + std::to_string (channel + 1);
+				// **A chip without a name table still gets a useful name.** `kind` is the
+				// decoder's own answer about what this channel is, so the fallback can use it
+				// rather than numbering everything `Ch n`. The Nuked OPM ships no `channelNames`,
+				// and its eight rows read `Ch 1`-`Ch 8` for exactly that reason.
+				//
+				// Keyed on the kind, not on a device id: the OPL family and the OPX will arrive
+				// the same way, and each of them should say `FM n` without another edit here.
+				//
+				// **The OPX is the exception, and it is a different question.** Its rows are slots,
+				// not voices: a group's sync decides whether its four slots are one four-operator
+				// voice, two pairs, three operators plus a sample, or four samples - and a song may
+				// change that while it plays. `组-槽` is the only name that stays true through it.
+				const bool fm = kind == chips::ChannelKind::fm || kind == chips::ChannelKind::fmDrum;
+				const bool wavetableSample = kind == chips::ChannelKind::ymf278bPcm;
+				const bool opxSlot = device != nullptr && device->type == DEVID_YMF271;
+
+				if (opxSlot)
+				{
+					channelName = chips::opx::rowName (channel);
+				}
+				else
+				{
+					channelName = (fm ? "FM " : (wavetableSample ? "WT " : "Ch "))
+								  + std::to_string (channel + 1);
+				}
 			}
 
 			auto state = playback::channelFromChip (
 				chipState, instance.decoder->noteTable (channel), hints, chipName, channelName);
+
+			// **Rendered here, not in channelState()**: this runs while the keyboard page is on
+			// screen, and `channelState()` runs while a song is being scanned. The cache is keyed
+			// on the patch and the pitch, which is everything `render()` reads.
+			//
+			// **No pitch test on the row.** `state.frequency` comes from `GetFreqHz()`, and a
+			// driver writes the pitch register only when it starts a note - so a channel resting at
+			// this instant reports zero, and requiring one left its row drawing a single cycle
+			// instead of the note. Measured on a YM2203 song over forty-five blocks: `freq > 0` held
+			// for three quarters of them, and the rows that carried a note matched that count
+			// exactly - a quarter of the frames drew a cycle rather than the note.
+			//
+			// The NSF side dropped the same condition for the same reason - the shape is drawn at a
+			// fixed pitch, so whether this voice has one right now is not what decides it.
+			if (state.voicePatch != nullptr && voiceDriver != nullptr)
+			{
+				NoteWaveEntry& entry = noteWaves[channel];
+
+				// **A fixed pitch, not the note that happens to be playing.** Keyed on the playing
+				// note, a timbre that slides or vibratos re-rendered on almost every frame - and at
+				// the chip's own rate that is 424 KB and four milliseconds each time, thrown away as
+				// fast as it was made. What the row shows is the timbre, and a timbre is a shape: it
+				// has no pitch of its own until something plays it.
+				const auto& store = settings::SettingsStore::getInstance ();
+				const double hz = playback::noteWave::frequencyOf (store.getFmFixedNote ());
+
+				// Both lengths are settings, so both belong in the cache key: changing either has to
+				// invalidate every cached note, or the slider would appear to do nothing.
+				double sustain = (double) juce::jmax (1, store.getFmSustainMs ()) / 1000.0;
+				const double release = (double) juce::jmax (1, store.getFmReleaseMs ()) / 1000.0;
+				const bool normalise = store.getFmNormalise ();
+
+				// **A note's worth of drawing is bounded per model, because the cores differ by two
+				// orders of magnitude.** Measured at the panel's 8 kHz: an AdLibEmu note costs 0.4 ms
+				// and an `emu2413` one 26 ms - it runs its own rate converter over the whole note
+				// whatever rate it is asked for. Fourteen rows invalidating together therefore cost a
+				// quarter of a second in one frame, which is the stutter this fixes: the OPLL rows draw
+				// half a second of their envelope instead of the setting's full length.
+				if (state.voicePatch->model == chips::ChipModel::ym2413)
+				{
+					sustain = std::min (sustain, 0.5);
+				}
+
+				if (entry.wave == nullptr || entry.patch != state.voicePatch
+					|| entry.hz != hz || entry.sustain != sustain || entry.release != release
+					|| entry.normalise != normalise)
+				{
+					// **The budget, and the cache key, are the same condition.** If this render is
+					// not allowed yet the entry is left untouched - key included - so the row stays
+					// stale and is picked up on a later frame rather than being marked fresh without
+					// a shape to show for it.
+					//
+					// **Two budgets, not one.** The loop runs channel 0 upwards, so a single one was
+					// taken by the melodic rows on every frame that could serve either half - the
+					// drums' frame was always inside the interval the melodic row had just spent, and
+					// the five rhythm rows stayed at `wave 0` for a whole run. Each half now has its
+					// own clock.
+					// **A row with no shape at all is drawn now, whatever the clock says.** The budget
+					// exists to stop a burst of re-renders, and it was also holding back the first
+					// fill: a page with fourteen rows took a third of a second to stop drawing
+					// single cycles, which reads as a regression even though the shapes arrive. The
+					// cost is bounded per frame instead - see `kPanelFirstFillBudgetMs` - so a cheap
+					// chip fills in one frame and an expensive one still fills in over several.
+					const double nowMs = juce::Time::getMillisecondCounterHiRes ();
+					const int half = panelClockFor (channel);
+
+					// **A row that has no shape, or one for a different patch, is drawn now.** The
+					// clock is for re-renders of the same voice; a page whose rows are still empty -
+					// or still showing the silence captured before the song wrote its registers -
+					// filled in a third of a second late, which reads as "the panel starts wrong".
+					const bool urgent = (entry.wave == nullptr || entry.patch != state.voicePatch)
+										&& panelFrameRenderMs < kPanelFirstFillBudgetMs;
+					const bool refresh = entry.wave != nullptr && (half == 0 || panelSecondHalf)
+										 && nowMs - lastPanelRenderMs[half] >= kPanelRenderIntervalMs;
+
+					if (urgent || refresh)
+					{
+						const auto beforeMs = juce::Time::getMillisecondCounterHiRes ();
+
+						lastPanelRenderMs[half] = nowMs;
+						entry.patch = state.voicePatch;
+						entry.hz = hz;
+						entry.sustain = sustain;
+						entry.release = release;
+						entry.normalise = normalise;
+						entry.wave = std::make_shared<const std::vector<float>> (
+							playback::noteWave::render (*voiceDriver, *state.voicePatch, hz, sustain,
+														release, normalise));
+
+						panelFrameRenderMs += juce::Time::getMillisecondCounterHiRes () - beforeMs;
+					}
+				}
+
+				state.noteWaveform = entry.wave;
+
+				// **This is the panel's copy, so it carries the rate it was made at.** That is
+				// `kVisualNoteRate` for every core that generates at whatever rate it is asked for,
+				// but not for the ones that cannot: the OPX runs at `clock / 384` and says so
+				// through `rate()`. Declaring 8 kHz about samples made at 44 100 drew every OPX note
+				// five and a half times too long.
+				state.noteWaveformRate = (float) voiceDriver->rate ();
+			}
 
 			// **The YM2612's DAC row answers for the hit, not for the stream.** The decoder can only
 			// see bytes arrive; which hit they belong to is a fact about the driver's table, built
@@ -1131,6 +1385,91 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 	}
 
 	return true;
+}
+
+chips::RenderedNote LibvgmTrackPlayer::renderNoteAt (int track, double hz,
+													 const chips::VoicePatch* patch,
+													 const chips::NoteRenderShape& shape) const
+{
+	if (hz <= 0.0)
+	{
+		return {};
+	}
+
+	// **The caller's patch, always.** It already holds the `ChannelState` it wants rendered, so
+	// asking this function to find the same voice again was a second lookup over a second numbering
+	// scheme - chip channels against mixer rows - and when it missed, the empty answer was
+	// indistinguishable from "nothing here". The exporter then kept the panel's 8 kHz shape, and a
+	// dragged YM2610 voice came out as a staircase while the same row exported correctly from the
+	// batch path.
+	//
+	// **The fallback lookup is gone.** It read `noteWaves`, which `captureState` writes on the
+	// message thread, and this runs on the export pool - a data race nobody could reproduce, kept
+	// alive for a caller that does not exist: both export paths now pass the patch.
+	(void) track;
+
+	if (patch == nullptr)
+	{
+		return {};
+	}
+
+	const chips::VoicePatch* chosen = patch;
+
+	// **One export at a time.** A batch export runs on `ContentSlot::exportPool` and a drag on the
+	// message thread; both arrive here, and the driver below is a single mutable core. Without the
+	// lock they would rewrite the same registers from two threads, and the symptom - a garbled
+	// waveform, an occasional crash - is not reproducible on demand.
+	const juce::ScopedLock lock (exportLock);
+
+	// **Its own core.** The driver `captureState` uses is being advanced by the audio thread; an
+	// export that re-rendered through it would rewrite the registers under that thread's feet, and
+	// both the picture and the sound would change mid-note.
+	//
+	// **The cores that resample themselves keep their own rate, and the FIR does the conversion.**
+	//
+	// `nukedopm` and `emu2413` both resample internally when they are asked for a rate other than
+	// their native one: they keep a fractional ratio and interpolate linearly between their own
+	// samples, with no filter. Asking either for 48 kHz therefore folds the top band in *before* we
+	// ever see the samples - heard as the roughness on YM2151 exports, on chips whose playback is
+	// clean because `PlayerA` resamples them properly.
+	//
+	// So those cores run at their own rate and the low-pass in `WaveExport` converts, which is the
+	// only path here that has a filter at all. The other cores generate their samples directly at
+	// whatever rate they are asked for, and they keep the file's rate.
+	// **The OPL2 renders at the file's rate, the way the player runs it.** The native-rate trick -
+	// run at `clock/72` and let the low-pass in `WaveExport` convert - buys a filter the core does
+	// not have, and it was used for the YM2151 and the YM2413 for exactly that reason. For an OPL2
+	// it also makes the file **not match the app**: the player runs the core at the host rate, so its
+	// own interpolation is part of what a listener hears, and the exporter's filtered version came
+	// out slightly darker at the top. The row's own owner put it plainly - *what I hear in the player
+	// is what the export should sound like* - so this one runs where the player runs.
+	const double wantedRate = (chosen->model == chips::ChipModel::ym2151
+							   || chosen->model == chips::ChipModel::ym2413)
+								  ? 0.0
+								  : shape.rate;
+
+	// **Rebuilt whenever the requested rate changes, and `0` is a rate.** This compared `> 0.0`
+	// before, which read 0 as "do not care" - so a YM2151 export after any other model kept the
+	// 48 kHz core and got `nukedopm`'s unfiltered interpolation back, and switching the export-rate
+	// setting to `sampleRateChip` was silently ignored. Both are the same mistake: one value with
+	// two meanings. `exportRateRequested` keeps the request itself, so 0 compares like any other.
+	if (exportDriver == nullptr || exportRateRequested != wantedRate)
+	{
+		exportDriver = makeFmVoiceDriver (true, wantedRate);
+		exportRateRequested = wantedRate;
+	}
+
+	// **The shape arrives, it is not looked up.** This runs on the export pool or on a drag;
+	// reading `SettingsStore` here would be a second source of the same three values, and a read of
+	// a file-backed store from a worker while the message thread may be writing it.
+	auto wave = std::make_shared<const std::vector<float>> (
+		playback::noteWave::render (*exportDriver, *chosen, hz, shape.sustainSeconds,
+									shape.releaseSeconds, shape.normalise));
+
+	// **The rate travels with the samples.** `exportDriver` was created with `exportQuality`, so
+	// its rate is the chip's own - reading it back here is what keeps the file's header honest
+	// instead of a second guess at what the samples were made at.
+	return { std::move (wave), exportDriver->rate () };
 }
 
 } // namespace toybox::backends::libvgm

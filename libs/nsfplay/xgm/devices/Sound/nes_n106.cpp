@@ -369,11 +369,34 @@ inline void NES_N106::set_phase (uint32_t phase, int channel)
     // One Render() per channel with the others muted, then the mask put back. Correct, and it
     // keeps this file out of the chip's internal mixing - but it costs one render per channel, so
     // it is the shape to improve once the channels are exposed directly.
+    //
+    // **The bit is mirrored, and that is not a detail.** `mask` counts the chip's own channels,
+    // low bit first. The track list counts them the other way round - `GetTrackInfo(trk)` reads
+    // `trkinfo[7 - trk]`, because N163 waves are numbered downwards on the hardware - so muting
+    // bit `i` and writing `dest[i]` paired track 0 with the chip's channel 0, while the panel's
+    // track 0 is the chip's channel 7. Every row came out reflecting every other one: "Wave 8" in
+    // the mixer was "Wave 1" on the keyboard.
+    //
+    // `SetMask` hides this by reversing the mask it is handed, but this loop assigns to `mask`
+    // directly, so it has to do the reversal itself.
+    //
+    // **The caller's mask has to be kept, not replaced.** `saved` was restored after the loop but
+    // never *consulted* inside it, so a chip muted through `SetMask` still rendered here: the mixer
+    // went on sounding with the N163 card switched off (measured: `all muted  1.93 -> 1.93`).
+    //
+    // A **set bit means muted**, so "only channel i is heard" is `~(1 << (7 - i))` - every bit set
+    // but one. The caller's own mutes are added to that, which leaves a muted channel muted and
+    // silences the chip outright when `saved` is all ones.
+    //
+    // **`|` and `~` are not symmetric here**: `saved | (1 << (7 - i))` looks like the same idea and
+    // means the opposite - it mutes only channel i and leaves the other seven audible, so every
+    // track carried the whole chip. Heard immediately as "each N163 channel has all the others in
+    // it"; the arithmetic is one character apart.
     const int saved = mask;
 
     for (int i = 0; i < 8; ++i)
     {
-      mask = ~(1 << i);
+      mask = saved | ~(1 << (7 - i));
 
       int32_t b[2] = { 0, 0 };
       Render (b);

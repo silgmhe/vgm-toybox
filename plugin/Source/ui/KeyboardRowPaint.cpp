@@ -118,22 +118,22 @@ void paintChannelRow (juce::Graphics& g,
 	paintToggle (g, row.solo, "S", soloed, false, hover.solo);
 
 	// The note, or a dash when the channel has no pitch to speak of.
-	if (channel.analysing)
-	{
-		// The row is playing and its shape is drawn from the registers, but its note is a sample
-		// slot and a slot means nothing until the walk over the song has numbered them. Saying so
-		// is better than a note that changes under the reader a second later.
-		g.setColour (theme::secondaryText ());
-		g.setFont (juce::Font (juce::FontOptions (11.0f)));
-		g.drawText (i18n::tr ("visualiser.analysing"), row.note, juce::Justification::centred, false);
-	}
-	else
-	{
-		g.setColour (channel.note >= 0 ? theme::primaryText () : theme::secondaryText ());
-		g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::bold)));
-		g.drawText (midiNoteName (channel.note, octaveShift), row.note,
-					juce::Justification::centred, false);
-	}
+	//
+	// **Drawn while the walk is still running, in the quiet colour.** A DPCM note is named after the
+	// sample slot the scan assigns it, and that number does not exist until the walk over the song
+	// finishes - which is tens of seconds on a five-minute song, because it executes the driver for
+	// the whole length. This cell used to say "analysing" for that entire time, and a row holding
+	// one word for half a minute reads as stuck rather than busy.
+	//
+	// What the row does have before the scan lands is the sample's own pitch, taken from the
+	// address and rate it was started at. That is not a guess: it is the frequency the bytes are
+	// read at. Only the *name* is provisional - the slot - so the note is drawn in the secondary
+	// colour until the numbering arrives, and switches to the primary one after.
+	g.setColour (channel.note >= 0 && ! channel.analysing ? theme::primaryText ()
+														  : theme::secondaryText ());
+	g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::bold)));
+	g.drawText (midiNoteName (channel.note, octaveShift), row.note,
+				juce::Justification::centred, false);
 
 	paintWave (g, row.wave, channel, cache.wave, waveHovered);
 
@@ -358,20 +358,46 @@ void paintWave (juce::Graphics& g, juce::Rectangle<int> area,
 
 	area = area.reduced (kCycleInsetX, kCycleInsetY);
 
+	// **A row that cannot be heard says so.** On the YMF271 a row is a slot, and an operator an
+	// algorithm routes into another one has a pitch and a key but no sound of its own: soloing it
+	// is silence. That is correct, and without a word in the cell it reads as a broken row.
+	//
+	// **Only an operator cell says it.** A PCM slot is a voice too; between its hits it has no
+	// shape to draw, and calling that "MOD" would describe a sample as a modulator.
+	//
+	// **`MOD` is a role tag, not a word**, which is why it is a literal and not a language key: it
+	// sits beside `FM 1` and `1-1` in the same cell family, and those are chip vocabulary that
+	// nobody translates. The plate labels that *are* prose (`AUDIO`, `MASTER`) live in `en.lang`.
+	if (! channel.audible && channel.channelKind == chips::ChannelKind::fm
+		&& (channel.noteWaveform == nullptr || channel.noteWaveform->empty ()))
+	{
+		g.setColour (theme::secondaryText ().withAlpha (0.7f));
+		g.setFont (juce::Font (juce::FontOptions (11.0f)));
+		g.drawText ("MOD", area, juce::Justification::centred, false);
+		return;
+	}
+
 	// A cycle the snapshot carries is the core's own and changes as it plays, so it is drawn as
 	// given. The one derived from the registers is a function of three values and the window's
 	// size - and it was being rebuilt thirty times a second anyway: a vector copy, a fresh
 	// juce::Path and a stroke, for a line that had not moved.
-	if (! channel.waveValues ().empty ())
+	// **A computed note draws the way a recording does** - one column per slice, filled - because
+	// it has the thing a cycle does not: a beginning and an end. FM channels used to fall through
+	// to the synthetic cycle at the bottom of this function and show one period on loop, so the
+	// envelope - the whole point of the shape - was never visible.
+	const bool wholeNote = channel.noteWaveform != nullptr && ! channel.noteWaveform->empty ();
+
+	if (wholeNote || ! channel.waveValues ().empty ())
 	{
-		if (channel.waveValues ().size () < 2)
+		const auto& values = wholeNote ? *channel.noteWaveform : channel.waveValues ();
+
+		if (values.size () < 2)
 		{
 			paintNoCycle (g, area);
 			return;
 		}
 
 		juce::Path path;
-		const auto& values = channel.waveValues ();
 
 		g.setColour (theme::accent ().withAlpha (channel.active ? 0.9f : 0.35f));
 
@@ -389,7 +415,7 @@ void paintWave (juce::Graphics& g, juce::Rectangle<int> area,
 		// sample's shape from attack to decay.
 		//
 		// Neither question alone covers both cases, which is why both are asked.
-		const bool recorded = channel.sampleRate > 0.0f;
+		const bool recorded = channel.sampleRate > 0.0f || wholeNote;
 
 		if (recorded && values.size () > kDisplayPoints)
 		{

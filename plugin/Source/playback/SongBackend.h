@@ -227,6 +227,41 @@ public:
 		juce::ignoreUnused (snapshot);
 		return false;
 	}
+
+	/** **The same note at a different pitch**, for the export dialog's pinned-note option.
+
+		The panel already holds every channel's patch, but re-rendering it there would need a chip
+		driver, and drivers live in the backends - `chips/` may not include an engine header, and
+		neither may `ui/`. So the question goes back to whoever owns one.
+
+		The rate comes back with the samples - `chips::RenderedNote` - because export runs at the
+		chip's own rate while the panel draws at `chips::kVisualNoteRate`, and the two differ.
+
+		Default: a backend with no computed notes says so by leaving `wave` null, and the exporter
+		keeps the waveform it already had rather than inventing one.
+	*/
+	/** @param patch the voice to render; required, because the caller already holds it.
+		@param shape the note's length and normalisation, read where the settings live.
+
+		**Both are passed rather than looked up.** A caller that holds the `ChannelState` already has
+		its `voicePatch`; leaving the backend to find it again means matching a chip channel against
+		a mixer row, and when that match fails the answer is an empty note - which the exporter cannot
+		tell from "this row has nothing", so it keeps the panel's 8 kHz shape and the file comes out a
+		staircase. That is exactly what happened to a dragged YM2610 voice.
+
+		`shape` is the same rule one step out: this runs on the export pool, and reading
+		`SettingsStore` here would be a second source of three values the message thread knows.
+	*/
+	virtual chips::RenderedNote renderNoteAt (int track, double hz,
+											  const chips::VoicePatch* patch,
+											  const chips::NoteRenderShape& shape) const
+	{
+		(void) track;
+		(void) hz;
+		(void) patch;
+		(void) shape;
+		return {};
+	}
 	/** Silences one device (the chips card). No-op when the backend cannot mute chips. */
 	virtual void setChipAudible (DeviceId device, bool audible) = 0;
 
@@ -285,10 +320,20 @@ public:
 		created later already carry them (live players are updated by ITrackPlayer::setTimeline). */
 	virtual void setTimeline (int loopCount, double fadeSeconds) = 0;
 
-	/** Creates one player, prepared for the host and with the song loaded. Returns nullptr and
-		fills errorMessage when the song cannot be loaded. Called once per track in multiInstance
-		mode, once otherwise. */
-	virtual std::unique_ptr<ITrackPlayer> createPlayer (juce::String& errorMessage) = 0;
+	/** **One player for `trackIndex`.** Prepared for the host and with the song loaded.
+
+		Returns nullptr - and fills `errorMessage` - only when the song cannot be loaded.
+
+		**Never null for a track that merely has nothing to play.** A backend can tell from the song
+		data that a track carries no events at all, and an emulation built for it would cost a chip's
+		full private state, a sample ROM included, to produce silence. Such a track gets a
+		`SilentTrackPlayer` instead of an emulation: the row stays, the cost does not, and - the part
+		that matters - every caller keeps the assumption that a player is always there. Returning
+		null for these moved "does this track have a player" into every place that walks the list.
+
+		Called once per track in multiInstance mode, once otherwise.
+	*/
+	virtual std::unique_ptr<ITrackPlayer> createPlayer (int trackIndex, juce::String& errorMessage) = 0;
 };
 
 /** A format backend: recognises a song image and opens it. */

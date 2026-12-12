@@ -31,7 +31,7 @@ enum class ChipKind
 	ym3526,			// OPL
 	y8950,			// OPL + ADPCM (the FM half; the ADPCM half is an independent decoder)
 	ymf262,			// OPL3
-	ymf278b,		// OPL4's OPL3 half
+	ymf278b,		// OPL4's 24-voice wavetable half; the FM half is the linked YMF262
 	ym2612,			// OPN2
 	ym2203,			// OPN
 	ym2608,			// OPNA

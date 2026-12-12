@@ -12,6 +12,8 @@
 #include "chips/NesDpcmSample.h"
 #include "backends/nsf/NsfBus.h"
 #include "backends/nsf/NsfChannelNaming.h"
+#include "backends/nsf/Vrc7VoiceDriver.h"
+#include "playback/NoteWaveform.h"
 #include "playback/WaveShape.h"
 
 namespace toybox::backends::nsf
@@ -129,6 +131,12 @@ NsfPlayer::NsfPlayer (const formats::nsf::NsfFile& image, double sampleRate)
 		vrc7 = std::make_unique<xgm::NES_VRC7> ();
 		vrc7->SetClock (clock);
 		vrc7->SetRate (rate);
+
+		// **A second OPLL, for drawing.** Not the player's: a waveform rendered through that one would
+		// key its voices and rewrite its registers while the song is playing. Same source file, same
+		// patch table, so what it produces is what the listener hears.
+		vrc7Clock = (double) clock;
+		vrc7Driver = makeVrc7VoiceDriver (vrc7Clock);
 	}
 
 	if (chip == formats::nsf::NsfChip::n163)
@@ -189,6 +197,42 @@ void NsfPlayer::start (void)
 	}
 
 	resetToStart ();
+}
+
+double NsfPlayer::prepareBlock (int frames)
+{
+	pollScan (frames);
+
+	return (file.isPal () ? kPalClock : kNtscClock) / rate;
+}
+
+void NsfPlayer::pollScan (int frames)
+{
+	// The scan is published by a thread that tells nobody, so this looks again on its own clock -
+	// every 4096 samples, about 93 ms. Not while scanning: that pass is trying to produce the very
+	// thing being waited for, and looking from inside it would only take the handle's lock between
+	// its own writes.
+	//
+	// "Crossed a poll boundary during this block" rather than a modulo on where the block starts:
+	// the same condition, said so that a reader does not have to convince themselves the interval
+	// is larger than a block for it to work.
+	if (! analysing.load (std::memory_order_relaxed) || scanning.load (std::memory_order_relaxed))
+	{
+		return;
+	}
+
+	const auto pollBoundary = rendered / kScanPollIntervalSamples;
+	const auto nextBoundary = (rendered + (uint64_t) frames) / kScanPollIntervalSamples;
+
+	if (pollBoundary == nextBoundary)
+	{
+		return;
+	}
+
+	if (auto scan = scanHandle != nullptr ? scanHandle->snapshot () : nullptr)
+	{
+		applyScan (std::move (scan));
+	}
 }
 
 void NsfPlayer::applyScan (std::shared_ptr<const ScanResult> scan)
@@ -627,6 +671,44 @@ void NsfPlayer::writeSound (uint16_t address, uint8_t value)
 
 	if (vrc7 && (address == 0x9010 || address == 0x9030))
 	{
+		// **Mirrored before it is forwarded.** `$9010` latches a register address and `$9030` writes
+		// the byte for it; the chip keeps no readable copy, and a waveform needs the bytes.
+		if (address == 0x9010)
+		{
+			vrc7Latch = (uint8_t) (value & 0x3F);
+		}
+		else if (vrc7Latch < vrc7Regs.size ())
+		{
+			// **Only a change of patch bumps the version.** The pitch and key registers are written
+			// every frame by a driver with a vibrato, and the low nibble of 0x30 is the channel
+			// volume, which a software envelope rewrites just as often. Counting either would
+			// rebuild the waveform sixty times a second on the audio thread - which is exactly the
+			// stutter this line exists to prevent.
+			//
+			// Two things do change the shape: the instrument number in 0x30's high nibble, and the
+			// eight bytes of 0x00-0x07, which is the slot instrument 0 points at.
+			//
+			// **Both compare the old byte, because a driver may rewrite the same value.** The
+			// eight custom bytes are resent periodically by some drivers - measured on
+			// `15_coffeezoneb`, six waveforms were rebuilt every hundred blocks with the value
+			// never changing, and each rebuild is six milliseconds on the audio thread. Writing
+			// the same byte changes nothing, so it must not cost a render.
+			if (vrc7Latch < 0x08)
+			{
+				if (vrc7Regs[vrc7Latch] != (uint8_t) value)
+				{
+					++vrc7Version;
+				}
+			}
+			else if (vrc7Latch >= 0x30 && vrc7Latch <= 0x38
+					 && (vrc7Regs[vrc7Latch] & 0xF0) != ((uint8_t) value & 0xF0))
+			{
+				++vrc7Version;
+			}
+
+			vrc7Regs[vrc7Latch] = (uint8_t) value;
+		}
+
 		vrc7->Write (address, value);
 		return;
 	}
@@ -679,28 +761,7 @@ int NsfPlayer::render (float* left, float* right, int frames)
 		return 0;
 	}
 
-	// The scan is published by a thread that tells nobody, so this looks again on its own clock -
-	// every 4096 samples, about 93 ms. Without it the DPCM row would say "analysing" until the
-	// song was reopened, because the only other place that checks runs from start().
-	// Not while scanning: that pass is trying to produce the very thing being waited for, and
-	// looking from inside it would only take the handle's lock between its own writes.
-	// "Crossed a poll boundary during this block" rather than a modulo on where the block starts:
-	// the same condition, said so that a reader does not have to convince themselves the interval
-	// is larger than a block for it to work.
-	const auto pollBoundary = rendered / kScanPollIntervalSamples;
-	const auto nextBoundary = (rendered + (uint64_t) frames) / kScanPollIntervalSamples;
-
-	if (analysing.load (std::memory_order_relaxed) && ! scanning.load (std::memory_order_relaxed)
-		&& pollBoundary != nextBoundary)
-	{
-		if (auto scan = scanHandle != nullptr ? scanHandle->snapshot () : nullptr)
-		{
-			applyScan (std::move (scan));
-		}
-	}
-
-
-	const double clocksPerSample = (file.isPal () ? kPalClock : kNtscClock) / rate;
+	const double clocksPerSample = prepareBlock (frames);
 
 	for (int i = 0; i < frames; ++i)
 	{
@@ -1293,27 +1354,95 @@ bool NsfPlayer::captureState (playback::ChipStateSnapshot& snapshot, bool includ
 
 	if (vrc7 != nullptr)
 	{
-		// Six FM voices. There is no waveform to read - the chip computes its own - so the panel
-		// synthesises one from the shape kind. The four numbers that make one patch look unlike
-		// the next live inside the emulator's slot array, which is why they are asked for here
-		// rather than derived from the registers ChannelState already carries.
+		// **Six FM voices, each with the whole note it is making.** The row used to synthesise a
+		// cycle from four numbers `GetFmParameters` could infer, because the chip keeps no readable
+		// waveform; the register mirror above is what makes a real one possible, and it is the same
+		// bargain the libvgm backend makes with its OPN decoder.
+		//
+		// **One rebuild per block at most.** Six at once is thirty-six milliseconds against a
+		// twenty-three millisecond block, which is a dropped frame; one is six, and the other five
+		// keep the waveform they already had until their turn comes. See `vrc7WaveBudget`.
+		vrc7WaveBudget = 1;
+
 		for (int i = 0; i < kVrc7Channels; ++i)
 		{
 			const std::string name = "FM " + std::to_string (i + 1);
 			const auto index = addChannel (name.c_str (), "VRC7", kFirstExpansionTrack + i, kShapeFm,
 										   kNoDuty, vrc7->GetTrackInfo (i), chips::ChannelKind::vrc7Fm);
 
-			int multiple = 0;
-			int level = 0;
-			int waveSelect = 0;
-			int feedback = 0;
-
-			if (vrc7->GetFmParameters (i, multiple, level, waveSelect, feedback)
-				&& index < snapshot.channels.size ())
+			if (index >= snapshot.channels.size ())
 			{
-				snapshot.channels[index].shapeParameter
-					= playback::waveform::packFm (multiple, level, waveSelect, feedback);
+				continue;
 			}
+
+			auto& state = snapshot.channels[index];
+
+			// The patch is six bytes - the pitch pair and the instrument-and-volume byte - so it is
+			// rebuilt rather than cached; `vrc7Version` is what says whether it has changed.
+			auto patch = std::make_shared<chips::VoicePatch> ();
+			patch->model = chips::ChipModel::vrc7;
+
+			// **The cartridge's own eight bytes first.** A VRC7 driver that selects instrument 0 is
+			// pointing at the slot these bytes define, not at a ROM entry - and writing them is what
+			// such a driver does. Without them instrument 0 is an empty patch: `AR = 0`, which never
+			// attacks, which is why five of the six rows drew a flat line.
+			for (int r = 0; r < 8; ++r)
+			{
+				patch->regs.push_back ({ (uint16_t) r, vrc7Regs[(size_t) r] });
+			}
+
+			patch->regs.push_back ({ (uint16_t) (0x10 + i), vrc7Regs[(size_t) (0x10 + i)] });
+			patch->regs.push_back ({ (uint16_t) (0x20 + i), vrc7Regs[(size_t) (0x20 + i)] });
+			patch->regs.push_back ({ (uint16_t) (0x30 + i), vrc7Regs[(size_t) (0x30 + i)] });
+
+			state.voicePatch = patch;
+
+			// **No pitch test here.** The shape is drawn at `pitchForDrawing`, so whether this voice
+			// is sounding right now has nothing to do with it - and `state.frequency` comes from the
+			// chip's current registers, which a driver only writes when it starts a note. Requiring
+			// one left every silent channel as a flat line, which is what FM3..FM6 showed.
+			if (vrc7Driver == nullptr)
+			{
+				continue;
+			}
+
+			Vrc7Wave& cached = vrc7Waves[(size_t) i];
+
+			// The same three settings the libvgm side caches on, plus the version: a patch that has
+			// changed under a cached note has to invalidate it, or a slider and a register write
+			// would both appear to do nothing. The settings arrive through `setWaveformSettings`
+			// rather than being read here - see its comment.
+			const double hz = playback::noteWave::frequencyOf (pitchForDrawing);
+			const double sustain = sustainSeconds;
+			const double release = releaseSeconds;
+			const bool normalise = normaliseSamples;
+
+			const bool stale = cached.samples == nullptr || cached.version != vrc7Version
+							   || cached.hz != hz || cached.sustain != sustain
+							   || cached.release != release || cached.normalise != normalise;
+
+			// The queue is this line: a voice that is stale and out of budget is left keyed on its
+			// old values, so it reports stale again next block and waits there.
+			if (stale && vrc7WaveBudget > 0)
+			{
+				--vrc7WaveBudget;
+
+				cached.patch = patch;
+				cached.version = vrc7Version;
+				cached.hz = hz;
+				cached.sustain = sustain;
+				cached.release = release;
+				cached.normalise = normalise;
+				cached.samples = std::make_shared<const std::vector<float>> (
+					playback::noteWave::render (*vrc7Driver, *patch, hz, sustain, release, normalise));
+			}
+
+			state.noteWaveform = cached.samples;
+
+			// **The driver's rate, not the chip's.** They are the same number today, but the file
+			// that declares 49 716 about samples made at 8 000 plays them six times too fast, and
+			// taking the answer from whoever produced them is the only way that cannot drift.
+			state.noteWaveformRate = (float) vrc7Driver->rate ();
 		}
 	}
 
@@ -1374,6 +1503,32 @@ bool NsfPlayer::captureState (playback::ChipStateSnapshot& snapshot, bool includ
 void NsfPlayer::setOutputGain (float linear)
 {
 	outputGain = linear > 0.0f ? linear : 0.0f;
+}
+
+void NsfPlayer::setNonlinearMixer (bool enabled) const
+{
+	// **Unchanged means no call.** DMC's setter rebuilds its mixing table, which allocates, and
+	// this is reached from `captureState` - once per block, on the audio thread. Rebuilding that
+	// table sixty times a second for a value nobody changed is exactly the kind of work the
+	// waveform path was already fixed for.
+	if (enabled == nonlinearMixer)
+	{
+		return;
+	}
+
+	nonlinearMixer = enabled;
+
+	// Both chips own half of the mix: the APU adds the two pulses, the DMC adds the triangle,
+	// noise and DPCM. Setting one and not the other would split the mix across two rules.
+	if (apu != nullptr)
+	{
+		apu->SetOption (xgm::NES_APU::OPT_NONLINEAR_MIXER, enabled ? 1 : 0);
+	}
+
+	if (dmc != nullptr)
+	{
+		dmc->SetOption (xgm::NES_DMC::OPT_NONLINEAR_MIXER, enabled ? 1 : 0);
+	}
 }
 
 void NsfPlayer::setSilent (bool value)
@@ -1476,7 +1631,9 @@ int NsfPlayer::renderChannels (float* const* dest, int channelCount, int frames)
 		return 0;
 	}
 
-	const double clocksPerSample = (file.isPal () ? kPalClock : kNtscClock) / rate;
+	// The same prefix `render()` uses - see `prepareBlock`, which exists because this entry point
+	// once forgot to poll for the scan and left the DPCM row saying "analysing" until a restart.
+	const double clocksPerSample = prepareBlock (frames);
 	const int usable = (std::min) (channelCount, 5);	// the two 2A03 objects, for now
 
 	for (int i = 0; i < frames; ++i)
@@ -1521,9 +1678,9 @@ int NsfPlayer::renderChannels (float* const* dest, int channelCount, int frames)
 			dest[2 + c][2 * i + 1] = (float) tnd[c * 2 + 1] / 32768.0f * outputGain;
 		}
 
-		// The expansion's channels, in the order the track list uses. FME7 has no RenderChannels
-		// yet, so a song that declares one keeps its 2A03 tracks and leaves the rest silent here -
-		// which is why those songs still take the one-player-per-track path in the backend.
+		// The expansion's channels, in the order the track list uses: VRC6, N163, VRC7, MMC5, FME7.
+		// Every one of them has `RenderChannels`; the comment here used to say FME7 did not, and
+		// that sentence outlived the code by one line.
 		int32_t expansion[16] = {};
 
 		if (vrc6) { vrc6->RenderChannels (expansion, 2, 3); }
@@ -1552,6 +1709,52 @@ int NsfPlayer::renderChannels (float* const* dest, int channelCount, int frames)
 
 	rendered += (uint64_t) frames;
 	return frames;
+}
+
+chips::RenderedNote NsfPlayer::renderNoteAt (int track, double hz,
+											 const chips::VoicePatch* patch,
+											 const chips::NoteRenderShape& shape) const
+{
+	if (vrc7Driver == nullptr || vrc7Clock <= 0.0 || hz <= 0.0)
+	{
+		return {};
+	}
+
+	// Only the expansion's rows answer: the 2A03's five channels are shapes, not patches.
+	const int voice = track - kFirstExpansionTrack;
+
+	if (voice < 0 || voice >= kVrc7Channels)
+	{
+		return {};
+	}
+
+	// **The caller's patch wins**, for the reason `ITrackPlayer::RenderedNote` gives: it holds the
+	// `ChannelState` it wants rendered, and looking the same voice up again under a different
+	// numbering is how a vrc7 export would silently fall back to the panel's shape.
+	const Vrc7Wave& cached = vrc7Waves[(size_t) voice];
+	const chips::VoicePatch* chosen = patch != nullptr ? patch : cached.patch.get ();
+
+	if (chosen == nullptr)
+	{
+		return {};
+	}
+
+	// **Its own OPLL.** The one `captureState` uses is being keyed and advanced by the audio thread;
+	// re-rendering through it would rewrite the registers under a playing note.
+	if (vrc7ExportDriver == nullptr)
+	{
+		vrc7ExportDriver = makeVrc7VoiceDriver (vrc7Clock);
+	}
+
+	// **The shape arrives, like the patch.** `sustainSeconds` and its two neighbours are set from
+	// the message thread for `captureState` to draw with; reading them here would be the second
+	// source of a value the caller already has, and this runs on the export pool.
+	auto wave = std::make_shared<const std::vector<float>> (
+		playback::noteWave::render (*vrc7ExportDriver, *chosen, hz, shape.sustainSeconds,
+									shape.releaseSeconds, shape.normalise));
+
+	// The rate travels with the samples - see `chips::RenderedNote`.
+	return { std::move (wave), vrc7ExportDriver->rate () };
 }
 
 } // namespace toybox::backends::nsf

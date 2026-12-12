@@ -717,6 +717,29 @@ void VGMPlayer::RefreshMuting(VGMPlayer::CHIP_DEVICE& chipDev, const PLR_MUTE_OP
 	for (clDev = &chipDev.base; clDev != NULL && linkCntr < 2; clDev = clDev->linkDev, linkCntr ++)
 	{
 		DEV_INFO* devInf = &clDev->defInf;
+
+		// **A device whose voices are not its channels takes both words at once.** The YMF271
+		// reports 48 channels - one per slot - while the two 32-bit words below mean "the device"
+		// and "the device linked behind it". That chip has no linked device, so the second word
+		// would be dropped; instead the pair is read as slots 0-31 and 32-47.
+		if (devInf->dataPtr != NULL && devInf->devDef->SetMuteMask != NULL
+			&& devInf->devDecl != NULL && devInf->devDecl->deviceID == DEVID_YMF271)
+		{
+			typedef void (*DEVFUNC_SLOT_MUTE)(void*, uint64_t);
+			DEVFUNC_SLOT_MUTE funcSlot = NULL;
+
+			const uint8_t ret
+				= SndEmu_GetDeviceFunc(devInf->devDef, RWF_CHN_MUTE | RWF_WRITE, DEVRW_SLOTMUTE, 0,
+									   (void**) &funcSlot);
+
+			if (ret == EERR_OK && funcSlot != NULL)
+			{
+				funcSlot(devInf->dataPtr, (uint64_t) muteOpts.chnMute[0]
+										   | ((uint64_t) muteOpts.chnMute[1] << 32));
+				continue;
+			}
+		}
+
 		if (devInf->dataPtr != NULL && devInf->devDef->SetMuteMask != NULL)
 			devInf->devDef->SetMuteMask(devInf->dataPtr, muteOpts.chnMute[linkCntr]);
 	}

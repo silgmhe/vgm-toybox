@@ -147,6 +147,61 @@ namespace
 	constexpr uint32_t kAdpcmAGate = 3528;		// 80 ms at 44.1 kHz
 	constexpr uint32_t kDacGate = 2205;			// 50 ms
 	constexpr uint32_t kDacInterval = 2205;		// one DAC marker per 50 ms at most
+
+	/** The six ADPCM-A voices the OPNA and OPNB share. Named once: the tables below, the latch and
+		the channel-state reader all size themselves by it.
+	*/
+	constexpr int kAdpcmAVoices = 6;
+
+	/** **One rhythm sample's span in the chip's own ROM**, in bytes. */
+	struct RhythmRange
+	{
+		uint32_t start;
+		uint32_t end;
+	};
+
+	/** **Where the OPNA's six rhythm samples sit**, copied from `YM2608_ADPCM_ROM_addr` in
+		`fmopn.c` so the picture starts at the same byte the core reads.
+
+		**The unit is a byte offset into the 8 KB internal ROM** - the table spans 0x0000-0x1FFF,
+		which is exactly `YM2608_ADPCM_ROM[0x2000]` end to end. It is not the unit the address
+		registers use: those reach the core through `ADPCMA_ADDRESS_SHIFT` (8), meaning 256-byte
+		pages, and they are unreachable on this chip anyway.
+
+		Shifting these by one wraps every sample past the halfway point: high hat's 0x1B80 would
+		become 14080, `& 0x1FFF` brings it back to 5888, and the row draws somebody else's drum.
+
+		**A range per voice rather than a flat array of pairs.** The six channels index this by
+		channel, and `[channel * 2]` / `[channel * 2 + 1]` is one multiplication away from drawing
+		the neighbour's drum - which is the shape of the mistake this table already caused once.
+	*/
+	constexpr RhythmRange kOpnaRhythm[kAdpcmAVoices]
+	{
+		{ 0x0000, 0x01bf },		// bass drum
+		{ 0x01c0, 0x043f },		// snare drum
+		{ 0x0440, 0x1b7f },		// top cymbal
+		{ 0x1b80, 0x1cff },		// high hat
+		{ 0x1d00, 0x1f7f },		// tom tom
+		{ 0x1f80, 0x1fff }		// rim shot
+	};
+
+	/** **The last offset is the ROM's last index**, which is what says these are bytes and cannot be
+		shifted. This one assertion is cheaper than the round that found out by listening to the
+		wrong drum.
+	*/
+	static_assert (kOpnaRhythm[kAdpcmAVoices - 1].end < 0x2000,
+				   "kOpnaRhythm holds byte offsets into YM2608_ADPCM_ROM");
+
+	/** **And they tile the ROM end to end.** A mistyped bound compiles and silently shortens one
+		drum, which no assertion above would notice - `0x1bff` in place of `0x1cff` is still below
+		0x2000.
+	*/
+	static_assert (kOpnaRhythm[1].start == kOpnaRhythm[0].end + 1
+				   && kOpnaRhythm[2].start == kOpnaRhythm[1].end + 1
+				   && kOpnaRhythm[3].start == kOpnaRhythm[2].end + 1
+				   && kOpnaRhythm[4].start == kOpnaRhythm[3].end + 1
+				   && kOpnaRhythm[5].start == kOpnaRhythm[4].end + 1,
+				   "the six rhythm samples are contiguous");
 }
 
 struct OpnDecoder::Impl
@@ -170,6 +225,24 @@ struct OpnDecoder::Impl
 
 		/** 0xB0 bits 3-5: how hard the first operator feeds back into itself. */
 		int feedback = 0;
+
+		/** **The patch registers, kept raw.** `opPatch[bank - 3][operator]` holds 0x30..0x90
+			for each operator, and `feedbackAlgorithm` holds 0xB0.
+
+			Raw rather than decoded, because the two things that want them - a panel drawing a
+			whole note, and a voice rig replaying one - both need the bytes the chip was given,
+			not our reading of them. A decoded copy would be a second authority over the same
+			numbers, and those drift.
+
+			Written by `write()` whether or not anything reads them: this costs 29 bytes per
+			channel and does not touch the audio path at all.
+		*/
+		uint8_t opPatch[7][4] = {};
+		uint8_t feedbackAlgorithm = 0;
+
+		/** Bumped by every write that touches the two above, so the note-waveform cache can tell
+			whether it is still current without comparing 29 bytes. */
+		uint32_t patchVersion = 0;
 	};
 
 	/** One one-shot channel: the write starts it, its own end time stops it. `active` keeps the
@@ -221,9 +294,12 @@ struct OpnDecoder::Impl
 		uint32_t latchEnd = 0;
 	};
 
-	/** The largest counts the tables below hold. A `Layout` must stay inside them. */
+	/** The largest counts the tables below hold. A `Layout` must stay inside them.
+
+		`kAdpcmAVoices` is not here: it sizes `kOpnaRhythm` too, and that table sits above this
+		struct, so the number is named once in the anonymous namespace and both read it.
+	*/
 	static constexpr int kFmVoices = 6;
-	static constexpr int kAdpcmAVoices = 6;
 
 	/** **Where each voice family sits in the flat channel numbering the decoder reports.**
 
@@ -246,9 +322,25 @@ struct OpnDecoder::Impl
 		bool hasAdpcm (void) const { return adpcmA > 0 || adpcmB; }
 	};
 
+	/** **One channel's note waveform, cached.**
+
+		The panels ask for it every frame, and rendering eight thousand points of four-operator FM
+		per frame per channel would spend more time drawing than the song spends playing. Keyed on
+		the note and the patch version, which is everything `render()` reads.
+	*/
+	struct NoteCache
+	{
+		double note = -1.0;			// negative: never filled, and not a note either
+		uint32_t version = 0;
+		bool valid = false;
+		std::shared_ptr<const chips::VoicePatch> voicePatch;
+		std::shared_ptr<const std::vector<float>> wave;
+	};
+
 	Variant variant = Variant::ym2612;
 	Layout layout;
 	Channel channels[kFmVoices];
+	NoteCache noteCache[kFmVoices];
 	Pulse adpcmA[kAdpcmAVoices];
 	AdpcmA adpcmARegs[kAdpcmAVoices];
 	std::vector<uint8_t> adpcmARom;
@@ -646,7 +738,7 @@ struct OpnDecoder::Impl
 	{
 		// Bit 7 stops every channel, bits 0..5 start one each.
 		const bool allOff = (data & 0x80) != 0;
-		for (int channel = 0; channel < 6; ++channel)
+		for (int channel = 0; channel < kAdpcmAVoices; ++channel)
 		{
 			const bool on = ! allOff && (data & (1u << channel)) != 0;
 			if (on && ! adpcmA[channel].active)
@@ -726,6 +818,8 @@ OpnDecoder::~OpnDecoder() = default;
 
 void OpnDecoder::reset (const ChipConfig& config)
 {
+	impl->clock = config.clockHz > 0 ? (double) config.clockHz : 7670453.0;
+
 	[[maybe_unused]] const uint32_t clock = config.clockHz;
 	[[maybe_unused]] const double sampleRate = config.timeBaseHz;
 	const Variant variant = impl->variant;
@@ -835,6 +929,28 @@ void OpnDecoder::write (const RegisterWrite& write)
 		{
 			if (reg == 0x10)
 			{
+				// **The six rhythm samples have fixed addresses**, and the latch has to be filled
+				// from the same table the core uses. The OPNA's ADPCM-A is a drum kit: start and
+				// end come from `YM2608_ADPCM_ROM_addr`, not from registers - 0x18-0x1D reach no
+				// case in `FM_ADPCMAWrite`. Without this the latch stays at zero, `latchEnd >
+				// latchStart` is false, and the row draws nothing while the mixer plays the hit.
+				//
+				// **Both are byte offsets into the 8 KB ROM, and neither is shifted.** The table
+				// covers 0x0000-0x1FFF, which is that ROM end to end. `fmopn.c` shifts its copy by
+				// one when it loads `now_addr`, but that is a nibble cursor - half a byte per step
+				// - and this one indexes `adpcmARom` by the byte.
+				for (int channel = 0; channel < kAdpcmAVoices; ++channel)
+				{
+					if ((write.value & (1u << channel)) == 0)
+					{
+						continue;
+					}
+
+					Impl::AdpcmA& regs = impl->adpcmARegs[channel];
+					regs.latchStart = kOpnaRhythm[channel].start;
+					regs.latchEnd = kOpnaRhythm[channel].end + 1;
+				}
+
 				impl->keyAdpcmA (write.sampleTime, write.value);
 			}
 			return;
@@ -858,7 +974,7 @@ void OpnDecoder::write (const RegisterWrite& write)
 				// end for the next hit before the next start bit - the same reason ADPCM-B latches.
 				const bool allOff = (write.value & 0x80) != 0;
 
-				for (int channel = 0; channel < 6; ++channel)
+				for (int channel = 0; channel < kAdpcmAVoices; ++channel)
 				{
 					if (allOff || (write.value & (1u << channel)) == 0)
 					{
@@ -924,7 +1040,10 @@ void OpnDecoder::write (const RegisterWrite& write)
 			return;
 		}
 
-		impl->channels[channel].multiple[(reg >> 2) & 0x03] = (int) (write.value & 0x0F);
+		const int op = (int) ((reg >> 2) & 0x03);
+		impl->channels[channel].multiple[op] = (int) (write.value & 0x0F);
+		impl->channels[channel].opPatch[0][op] = (uint8_t) write.value;
+		++impl->channels[channel].patchVersion;
 		return;
 	}
 
@@ -941,7 +1060,35 @@ void OpnDecoder::write (const RegisterWrite& write)
 			return;
 		}
 
-		impl->channels[channel].totalLevel[(reg >> 2) & 0x03] = write.value & 0x7F;
+		const int op = (int) ((reg >> 2) & 0x03);
+		impl->channels[channel].totalLevel[op] = write.value & 0x7F;
+		impl->channels[channel].opPatch[1][op] = (uint8_t) write.value;
+		++impl->channels[channel].patchVersion;
+		return;
+	}
+
+	// 0x50-0x9F: the envelope and key scaling of each operator. **Nothing in the audio path
+	// reads these** - a note's length comes from the key register, not from AR or RR - but a panel
+	// drawing a whole note needs them, and so will a voice rig replaying one. Kept raw in the
+	// channel, which is why this branch only stores and returns.
+	//
+	// 0x30 (DT/MULT) and 0x40 (TL) are stored where they are parsed above; these five banks are
+	// AR (0x50), DR (0x60), SR (0x70), SL/RR (0x80) and SSG-EG (0x90).
+	if ((reg & 0xF0) >= 0x50 && (reg & 0xF0) <= 0x90)
+	{
+		if ((reg & 0x03) == 3)
+		{
+			return;
+		}
+
+		const int channel = (int) (reg & 0x03) + port * 3;
+		if (channel >= impl->layout.fm)
+		{
+			return;
+		}
+
+		impl->channels[channel].opPatch[(reg >> 4) - 3][(reg >> 2) & 0x03] = (uint8_t) write.value;
+		++impl->channels[channel].patchVersion;
 		return;
 	}
 
@@ -978,6 +1125,8 @@ void OpnDecoder::write (const RegisterWrite& write)
 			Impl::Channel& state = impl->channels[channel];
 			state.algorithm = (int) (write.value & 0x07);
 			state.feedback = (int) ((write.value >> 3) & 0x07);
+			state.feedbackAlgorithm = (uint8_t) write.value;
+			++state.patchVersion;
 		}
 	}
 }
@@ -1029,8 +1178,36 @@ ChannelState OpnDecoder::channelState (int channel) const
 		state.fmLevel = (voice.totalLevel[1] * 63) / 127;
 		state.fmFeedback = voice.feedback;
 		state.fmWaveform = 0;
+
+		// **The pitch this branch used to leave at zero.** `state.hz` was assigned further down,
+		// past this branch's `return`, so every FM row reported 0 Hz - which is why the note
+		// waveform came out as a flat line: a sine at zero hertz does not move.
+		const int octave = std::clamp (voice.block, 0, 7);
+		state.hz = (double) voice.fnum * impl->clock
+				   / (144.0 * std::exp2 (20.0 - (double) octave));
+
+		// **`voicePatch` only - no rendering here.** This function runs while a song is scanned,
+		// once per channel per event; the note waveform is drawn on demand instead, through
+		// `noteWaveformFor()` (see IChipDecoder.h).
+		Impl::NoteCache& cache = impl->noteCache[channel];
+
+		if (! cache.valid || cache.version != voice.patchVersion)
+		{
+			cache.version = voice.patchVersion;
+			cache.valid = true;
+			cache.wave = nullptr;		// the waveform, if any, is now stale
+
+			chips::VoicePatch captured;
+			cache.voicePatch = capturePatch (channel, captured)
+							   ? std::make_shared<const chips::VoicePatch> (std::move (captured))
+							   : nullptr;
+		}
+
+		state.voicePatch = cache.voicePatch;
+
 		return state;
-	}
+		}
+
 
 	if (! isDac && ! impl->hasAdpcm())
 	{
@@ -1090,7 +1267,7 @@ ChannelState OpnDecoder::channelState (int channel) const
 	{
 		const std::size_t slot = (std::size_t) (channel - impl->layout.fm);
 
-		if (slot >= (std::size_t) Impl::kAdpcmAVoices)
+		if (slot >= (std::size_t) kAdpcmAVoices)
 		{
 			return state;
 		}
@@ -1261,6 +1438,46 @@ ChannelKind OpnDecoder::channelKind (int channel) const
 	}
 
 	return isDrum (channel) ? ChannelKind::adpcmDrum : ChannelKind::opnAdpcmB;
+}
+
+bool OpnDecoder::capturePatch (int channel, VoicePatch& out) const
+{
+	if (channel < 0 || channel >= impl->layout.fm)
+	{
+		return false;		// the ADPCM voices have register blocks of their own, not a patch
+	}
+
+	const Impl::Channel& state = impl->channels[channel];
+
+	out = VoicePatch {};
+	out.model = impl->variant == Variant::ym2612	? ChipModel::ym2612
+				: impl->variant == Variant::ym2608	? ChipModel::ym2608
+				: impl->variant == Variant::ym2203	? ChipModel::ym2203
+													: ChipModel::ym2610;
+
+	// Seven banks of four operators, addressed the way the chip itself does: the bank in the high
+	// nibble, then the operator in bits 2-3 and the channel's low two bits. Restoring the address
+	// rather than emitting a decoded struct is the whole point of `VoicePatch` - a rig can write
+	// these back without an encoder in between.
+	//
+	// **The port is in bit 8.** Channels 3-5 live on the second port, and their register addresses
+	// repeat the low bits of channels 0-2; an offset that dropped the port would send channel 4's
+	// patch to channel 0, which is a patch that loads and sounds like somebody else's instrument.
+	const uint16_t portBit = (channel >= 3) ? 0x100u : 0x000u;
+	const uint16_t lowBits = (uint16_t) (channel % 3);
+
+	for (int op = 0; op < 4; ++op)
+	{
+		for (int bank = 3; bank <= 9; ++bank)
+		{
+			out.regs.push_back ({ (uint16_t) (portBit | (bank << 4) | (op << 2) | lowBits),
+								  state.opPatch[bank - 3][op] });
+		}
+	}
+
+	out.regs.push_back ({ (uint16_t) (portBit | 0xB0u | lowBits), state.feedbackAlgorithm });
+
+	return true;
 }
 
 bool OpnDecoder::isDrum (int channel) const

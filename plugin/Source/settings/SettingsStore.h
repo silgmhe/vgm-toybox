@@ -184,6 +184,20 @@ public:
 	int getNsfOutputGainDb (void) const;
 	void setNsfOutputGainDb (int decibels);
 
+	/** Whether the NES mixes its channels through the hardware's non-linear curve.
+
+		Read by the backend when it hands the setting to the chip cores; see
+		`settings::nsf::nonlinearMixer` for what the choice changes. */
+	bool getNsfNonlinearMixer (void) const;
+	void setNsfNonlinearMixer (bool enabled);
+
+	/** Whether a VGM track the song never writes to is left without an emulation.
+
+		Read by the libvgm backend when it creates players, so a change reaches the song on the next
+		load. See `settings::libvgm::skipSilentTracks` for what it saves and how it decides. */
+	bool getVgmSkipSilentTracks (void) const;
+	void setVgmSkipSilentTracks (bool enabled);
+
 	/** Lowest key the keyboard starts at: -1 to follow the song, otherwise a MIDI note. */
 	int getKeyboardStartNote (void) const;
 	void setKeyboardStartNote (int note);
@@ -204,6 +218,27 @@ public:
 	/** How long a key stays lit after its note stops, in milliseconds. */
 	int getKeyboardNoteHoldMs (void) const;
 	void setKeyboardNoteHoldMs (int milliseconds);
+
+	/** How long an FM note is held before the key comes up, in milliseconds. */
+	int getFmSustainMs (void) const;
+	void setFmSustainMs (int milliseconds);
+
+	/** How much tail to keep after the key, in milliseconds. */
+	int getFmReleaseMs (void) const;
+	void setFmReleaseMs (int milliseconds);
+
+	/** Whether a rendered FM note is scaled to full scale. Off by default: the level is part of the
+		patch, and normalising it makes every timbre look equally loud. */
+	bool getFmNormalise (void) const;
+
+	/** Whether an export renders at the pitch the row is playing. See `fm::exportAtPlayedPitch`. */
+	bool getFmExportAtPlayedPitch (void) const;
+	void setFmExportAtPlayedPitch (bool atPlayedPitch);
+	void setFmNormalise (bool shouldNormalise);
+
+	/** The MIDI note every FM waveform is rendered at. */
+	int getFmFixedNote (void) const;
+	void setFmFixedNote (int note);
 
 	/** Stores the range (clamped to what the engine can encode) and tells every listener. */
 	void setMidiPitchBendRange (int semitones);

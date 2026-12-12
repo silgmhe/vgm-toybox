@@ -186,6 +186,9 @@ target_sources(VGMToybox PRIVATE
 	Source/playback/ChannelFromChip.cpp
 	Source/playback/PlaybackEngine.cpp
 	Source/playback/WaveExport.cpp
+	Source/playback/NoteWaveform.cpp
+	Source/backends/libvgm/FmVoiceDriver.cpp
+	Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
 	Source/playback/DawSync.cpp
 	Source/playback/HostClockSource.cpp
@@ -218,6 +221,7 @@ target_sources(VGMToybox PRIVATE
 	Source/chips/Ga20Decoder.cpp
 	Source/chips/SegaPcmDecoder.cpp
 	Source/chips/Ymf271Decoder.cpp
+	Source/chips/Ymf278bDecoder.cpp
 	Source/chips/Ymz280bDecoder.cpp
 	Source/chips/Sn76489Decoder.cpp
 	Source/chips/OpmDecoder.cpp
@@ -257,12 +261,14 @@ target_sources(VGMToybox PRIVATE
 	Source/backends/libvgm/MidiSequenceBuilder.cpp
 	Source/backends/libvgm/VgmCommandReader.cpp
 	Source/backends/libvgm/VgmReplayer.cpp
+	Source/backends/libvgm/Yrw801Rom.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
 	Source/backends/libvgm/LibvgmSongInstance.cpp
 	Source/backends/libvgm/LibvgmTrackPlayer.cpp
 	Source/backends/libvgm/NesDpcmBank.cpp
 	Source/backends/libvgm/LibvgmVgz.cpp
 	Source/backends/nsf/NsfBackend.cpp
+	Source/backends/nsf/Vrc7VoiceDriver.cpp
 	Source/backends/nsf/NsfPlayer.cpp
 	Source/backends/nsf/NsfBus.cpp
 	Source/chips/NesDpcmSample.cpp
@@ -295,6 +301,9 @@ target_sources(VGMToybox PRIVATE
 	Source/ui/KeyboardLayout.cpp
 	Source/ui/KeyboardRowLayout.cpp
 	Source/ui/KeyboardRowPaint.cpp
+	Source/playback/NoteWaveform.cpp
+	Source/backends/libvgm/FmVoiceDriver.cpp
+	Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
 )
 
@@ -347,6 +356,17 @@ juce_add_binary_data(VGMToyboxI18n
 		assets/i18n/en.lang
 		assets/i18n/zh-Hans.lang)
 target_link_libraries(VGMToybox PUBLIC VGMToyboxI18n)
+
+# **The MoonSound sample ROM is part of the hardware, not of a song.** OPL4 rips leave it out and
+# ask the player to bring `yrw801.rom`; the audio player and the wavetable decoder both need the
+# same 2 MB, and a file next to the executable would be a second source that can go missing. It is
+# compiled in, like the translations, and shared through `Yrw801Rom`.
+juce_add_binary_data(VGMToyboxYrw801
+	HEADER_NAME Yrw801Data.h
+	NAMESPACE Yrw801Data
+	SOURCES
+		assets/rom/yrw801.rom)
+target_link_libraries(VGMToybox PUBLIC VGMToyboxYrw801)
 
 # The JUCE configuration *every* target in this project compiles with.
 #
@@ -403,6 +423,9 @@ add_executable(vgm_mixer_test EXCLUDE_FROM_ALL
 	Source/playback/ChannelFromChip.cpp
 	Source/playback/PlaybackEngine.cpp
 	Source/playback/WaveExport.cpp
+	Source/playback/NoteWaveform.cpp
+	Source/backends/libvgm/FmVoiceDriver.cpp
+	Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
 	Source/playback/DawSync.cpp
 	Source/playback/SessionState.cpp
@@ -436,6 +459,7 @@ add_executable(vgm_mixer_test EXCLUDE_FROM_ALL
 	Source/chips/Ga20Decoder.cpp
 	Source/chips/SegaPcmDecoder.cpp
 	Source/chips/Ymf271Decoder.cpp
+	Source/chips/Ymf278bDecoder.cpp
 	Source/chips/Ymz280bDecoder.cpp
 	Source/chips/Sn76489Decoder.cpp
 	Source/chips/OpmDecoder.cpp
@@ -443,6 +467,7 @@ add_executable(vgm_mixer_test EXCLUDE_FROM_ALL
 	Source/midi/ChipPlans.cpp
 	Source/backends/BuiltInBackends.cpp
 	Source/backends/nsf/NsfBackend.cpp
+	Source/backends/nsf/Vrc7VoiceDriver.cpp
 	Source/backends/nsf/NsfPlayer.cpp
 	Source/backends/nsf/NsfBus.cpp
 	Source/chips/NesDpcmSample.cpp
@@ -480,6 +505,7 @@ add_executable(vgm_mixer_test EXCLUDE_FROM_ALL
 	Source/backends/libvgm/MidiSequenceBuilder.cpp
 	Source/backends/libvgm/VgmCommandReader.cpp
 	Source/backends/libvgm/VgmReplayer.cpp
+	Source/backends/libvgm/Yrw801Rom.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
 	Source/backends/libvgm/LibvgmSongInstance.cpp
 	Source/backends/libvgm/LibvgmTrackPlayer.cpp
@@ -527,8 +553,11 @@ add_executable(vgm_nsf_probe EXCLUDE_FROM_ALL
 	Source/chips/NesDpcmSample.cpp
 	Source/backends/nsf/NsfPlayer.cpp
 	Source/playback/WaveExport.cpp
+	Source/playback/NoteWaveform.cpp
+	Source/backends/nsf/Vrc7VoiceDriver.cpp
+	Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
-)
+	)
 target_link_libraries(vgm_nsf_probe PRIVATE nsfplay_core)
 target_include_directories(vgm_nsf_probe PRIVATE Source)
 target_compile_features(vgm_nsf_probe PRIVATE cxx_std_17)
@@ -539,9 +568,12 @@ add_executable(vgm_nsf_test EXCLUDE_FROM_ALL
 	Source/backends/nsf/NsfBus.cpp
 	Source/chips/NesDpcmSample.cpp
 	Source/backends/nsf/NsfPlayer.cpp
+	Source/playback/NoteWaveform.cpp
+	Source/backends/nsf/Vrc7VoiceDriver.cpp
+	Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
 	Source/playback/WaveExport.cpp
-)
+	)
 target_link_libraries(vgm_nsf_test PRIVATE nsfplay_core juce::juce_core juce::juce_recommended_config_flags)
 
 # The definitions the plugin gets from juce_add_plugin, applied by hand. Without them JUCE compiles
@@ -566,8 +598,10 @@ if (EXISTS "${_toybox_dpcm_song}")
 endif()
 
 add_executable(vgm_chip_test EXCLUDE_FROM_ALL
-	Source/playback/ChannelFromChip.cpp
-	Source/playback/WaveExport.cpp
+Source/playback/ChannelFromChip.cpp
+Source/playback/WaveExport.cpp
+Source/playback/NoteWaveform.cpp
+Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
 	Source/backends/libvgm/VgmCommandReader.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
@@ -629,6 +663,7 @@ add_executable(vgm_chip_test EXCLUDE_FROM_ALL
 	Source/chips/Ga20Decoder.cpp
 	Source/chips/SegaPcmDecoder.cpp
 	Source/chips/Ymf271Decoder.cpp
+	Source/chips/Ymf278bDecoder.cpp
 	Source/chips/Ymz280bDecoder.cpp
 	Source/chips/Sn76489Decoder.cpp
 	Source/chips/OpmDecoder.cpp
@@ -654,10 +689,28 @@ target_compile_features(vgm_chip_test PRIVATE cxx_std_17)
 add_executable(vgm_opn_test EXCLUDE_FROM_ALL
 	Tests/OpnCoreOracleTest.cpp
 	Source/chips/OpnDecoder.cpp
+	Source/playback/NoteWaveform.cpp
+	Source/backends/libvgm/FmVoiceDriver.cpp
 )
 target_include_directories(vgm_opn_test PRIVATE Source)
 target_compile_features(vgm_opn_test PRIVATE cxx_std_17)
 target_link_libraries(vgm_opn_test PRIVATE ${LIBVGM_TARGETS})
+
+# --- what each FM chip reaches with its loudest patch (not built by default) ---
+#
+# **A different question from the oracle above**, which is why it has its own target: a failure
+# there means the decoder and the chip disagree, and a failure here means a number in
+# `chips::fmOutputBits` is wrong. Every entry in that table that was guessed rather than measured
+# has been wrong, so the fixtures that measure them are worth keeping apart from the ones that
+# compare two implementations.
+add_executable(vgm_fm_level_test EXCLUDE_FROM_ALL
+	Tests/FmLevelTest.cpp
+	Source/playback/NoteWaveform.cpp
+	Source/backends/libvgm/FmVoiceDriver.cpp
+)
+target_include_directories(vgm_fm_level_test PRIVATE Source)
+target_compile_features(vgm_fm_level_test PRIVATE cxx_std_17)
+target_link_libraries(vgm_fm_level_test PRIVATE ${LIBVGM_TARGETS})
 
 # --- console test for the playback core (not built by default) ---
 # Drives PlaybackEngine through the fake tone backend, and the settings store through a temporary
@@ -670,6 +723,8 @@ add_executable(vgm_core_test EXCLUDE_FROM_ALL
 	Source/playback/BackendRegistry.cpp
 	Source/playback/PlaybackEngine.cpp
 	Source/playback/WaveExport.cpp
+	Source/playback/NoteWaveform.cpp
+	Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
 	Source/playback/DawSync.cpp
 	Source/playback/HostClockSource.cpp
@@ -716,6 +771,7 @@ add_executable(vgm_ui_test EXCLUDE_FROM_ALL
 	Source/ui/Icons.cpp
 	Source/ui/SyncedComboBox.cpp
 	Source/ui/ChannelGlyphs.generated.cpp
+	Source/ui/KeyboardLayout.cpp
 	Source/ui/Theme.cpp
 	)
 target_include_directories(vgm_ui_test PRIVATE Source)
@@ -736,7 +792,8 @@ target_link_libraries(vgm_ui_test PRIVATE
 #   <build dir>/plugin/vgm_app_test
 add_executable(vgm_app_test EXCLUDE_FROM_ALL
 	Tests/AppHarnessTest.cpp
-)
+	Tests/AllocProbe.cpp
+	)
 
 # --- measures what a channel renders and what its row would export (not built by default) ---
 # Written for the RF5C164 and grown past it: it now answers for any song on the libvgm backend -
@@ -799,6 +856,7 @@ target_link_libraries(vgm_mixer_test PRIVATE
 	# preference before it builds the MIDI sequence (design doc section 15)
 	juce::juce_data_structures
 	juce::juce_recommended_config_flags
+	VGMToyboxYrw801
 )
 
 # --- CTest -------------------------------------------------------------------------------------
@@ -824,6 +882,8 @@ add_executable(vgm_keyboard_test EXCLUDE_FROM_ALL
 	Tests/KeyboardLayoutTest.cpp
 	Source/ui/KeyboardLayout.cpp
 	Source/ui/KeyboardRowLayout.cpp
+	Source/playback/NoteWaveform.cpp
+	Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
 )
 target_include_directories(vgm_keyboard_test PRIVATE Source)
@@ -849,8 +909,9 @@ toybox_console_test(core vgm_core_test)
 toybox_console_test(ui vgm_ui_test)
 toybox_console_test(keyboard-layout vgm_keyboard_test)
 toybox_console_test(opn vgm_opn_test)
+toybox_console_test(fm-level vgm_fm_level_test)
 set_tests_properties(core ui keyboard-layout PROPERTIES LABELS "unit" TIMEOUT 120)
-set_tests_properties(opn PROPERTIES LABELS "unit" TIMEOUT 300)
+set_tests_properties(opn fm-level PROPERTIES LABELS "unit" TIMEOUT 300)
 
 if(_toybox_test_env)
 	toybox_console_test(engine vgm_mixer_test "${_toybox_test_song}" 3)

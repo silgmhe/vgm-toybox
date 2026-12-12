@@ -40,6 +40,9 @@
 #include "chips/Es5503Decoder.h"
 #include "chips/MikeyDecoder.h"
 #include "chips/Pitch.h"
+#include "chips/Ymf271Decoder.h"
+#include "chips/Ymf271Tables.h"
+#include "chips/Ymf278bDecoder.h"
 #include "formats/vgm/VgmSongLoader.h"
 #include "chips/Msm5232Decoder.h"
 #include "chips/K005289Decoder.h"
@@ -617,6 +620,226 @@ namespace
 		}
 
 		check (same, "and the exporter's decoder produces the same levels as the panel");
+	}
+
+	/** **The device's variant reaches a decoder the registry made.**
+
+		`DecoderRegistry::makeDecoder` default-constructs, and `OplDecoder`'s default is `opl2`. Four
+		kinds share that decoder, so the variant has to travel through `ChipConfig::flags` - and it
+		did not: a YM2413 was decoded through OPL2's register map, reading `0xA0`/`0xB0` for pitch and
+		key-on while an OPLL writes `0x10..0x18` and `0x20..0x28`.
+
+		The visible result was a keyboard row with no note and no key highlight, on a chip whose
+		MIDI was correct - because `MidiSequenceBuilder` builds a decoder of its own with the right
+		variant, which is why nothing caught this.
+
+		Both halves are asserted: with the flag the row lives, without it the same stream says
+		nothing. The second is the one that would have failed before the flag existed.
+	*/
+	void testOpllVariantReachesTheDecoder (void)
+	{
+		using toybox::chips::ChipConfig;
+		using toybox::chips::OplDecoder;
+		using toybox::chips::RegisterWrite;
+
+		const auto write = [] (OplDecoder& decoder, uint32_t time, uint8_t reg, uint8_t value)
+		{
+			RegisterWrite w;
+			w.sampleTime = time;
+			w.port = 0;
+			w.reg = reg;
+			w.value = value;
+			decoder.write (w);
+		};
+
+		// The OPLL puts its pitch on 0x10..0x18, its block and key-on on 0x20..0x28, and the
+		// instrument number on 0x30..0x38. Channel 2 here: fnum 0x169, block 6, key on.
+		const auto stream = [] (OplDecoder& decoder)
+		{
+			return [&decoder] (uint32_t time, uint8_t reg, uint8_t value)
+			{
+				RegisterWrite w;
+				w.sampleTime = time;
+				w.port = 0;
+				w.reg = reg;
+				w.value = value;
+				decoder.write (w);
+			};
+		};
+
+		{
+			OplDecoder decoder (OplDecoder::Variant::opl2, false);		// what the registry builds
+			decoder.reset (ChipConfig { 3579545u, 44100.0,
+										OplDecoder::slotFlag (OplDecoder::Variant::opll), 0.0 });
+
+			const auto at = stream (decoder);
+			at (0, 0x32, 0x10);		// channel 2: instrument 1, volume 0
+			at (1, 0x12, 0x69);		// FNUM low
+			at (2, 0x22, 0x1D);		// key on, block 6, FNUM bit 8
+
+			const auto state = decoder.channelState (2);
+
+			check (state.present, "the flagged decoder has a row for an OPLL channel");
+			check (state.gate, "and its 0x20 key-on bit opens the gate");
+			check (state.period != 0 && state.block == 6,
+				   "with the pitch registers read from 0x10 and 0x20");
+		}
+
+		{
+			// The same stream against the default: an OPL2 has no registers at those addresses, so
+			// the row stays silent. This is the state the YM2413 was shipped in.
+			OplDecoder decoder;
+			decoder.reset (ChipConfig { 3579545u, 44100.0, 0, 0.0 });
+
+			const auto at = stream (decoder);
+			at (0, 0x32, 0x10);
+			at (1, 0x12, 0x69);
+			at (2, 0x22, 0x1D);
+
+			const auto state = decoder.channelState (2);
+
+			check (state.period == 0 && ! state.gate,
+				   "an unflagged decoder reads those addresses as OPL2 operator registers");
+		}
+
+		(void) write;
+	}
+
+	/** **An OPLL patch is the instrument byte**, not a transcription of the chip's ROM table.
+
+		The chip selects one of fifteen presets by number and the core carries the parameters, so
+		capturing the voice means handing back `0x30`'s two halves - which is also why
+		`docs/desgin/2026-11-22-opl-visualisation.md` says a table would be an unnecessary risk.
+
+		The user voice is the other case: instrument 0 means the eight global registers, and they have
+		to travel *before* the selector, because the core copies them into the channel at the moment
+		`0x30` is written.
+	*/
+	void testOpllPatchIsTheInstrumentByte (void)
+	{
+		using toybox::chips::ChipConfig;
+		using toybox::chips::OplDecoder;
+		using toybox::chips::RegisterWrite;
+		using toybox::chips::VoicePatch;
+
+		OplDecoder decoder;
+		decoder.reset (ChipConfig { 3579545u, 44100.0,
+									OplDecoder::slotFlag (OplDecoder::Variant::opll), 0.0 });
+
+		const auto write = [&decoder] (uint8_t reg, uint8_t value)
+		{
+			RegisterWrite w;
+			w.sampleTime = 0;
+			w.port = 0;
+			w.reg = reg;
+			w.value = value;
+			decoder.write (w);
+		};
+
+		VoicePatch patch;
+
+		// A preset: instrument 5, volume 3.
+		write (0x32, 0x53);
+
+		check (decoder.capturePatch (2, patch), "an OPLL voice is captured");
+		check (patch.model == toybox::chips::ChipModel::ym2413, "and names the chip");
+		check (patch.regs.size () == 1, "as a single register: the preset lives in the chip's own ROM");
+		check (patch.regs[0].first == 0x30 && patch.regs[0].second == 0x53,
+			   "the selector for channel 0, exactly as the song wrote it");
+
+		// The user voice: instrument 0, so the eight global registers come with it.
+		write (0x00, 0x11);
+		write (0x04, 0xF0);
+		write (0x33, 0x0C);
+
+		check (decoder.capturePatch (3, patch), "the user voice is captured too");
+		check (patch.regs.size () == 9, "eight global registers and a selector");
+		check (patch.regs[0].first == 0x00 && patch.regs[0].second == 0x11,
+			   "the global bytes come first...");
+		check (patch.regs[4].first == 0x04 && patch.regs[4].second == 0xF0,
+			   "...in register order, so 0x04 stays 0x04");
+		check (patch.regs[8].first == 0x30 && patch.regs[8].second == 0x0C,
+			   "and the selector last, because the core copies the voice when it is written");
+
+		// A rhythm row is a pulse, not a voice.
+		// **A rhythm row does capture now, and it captures a different kind of thing.** It has no
+		// pitch and no release: the patch is the trigger bit plus the three level/instrument bytes,
+		// and the chip ends the hit by itself. This assertion used to demand `false`.
+		check (decoder.capturePatch (9, patch), "a rhythm row captures a one-shot patch");
+		check (patch.oneShot && patch.triggerMask == 0x10, "...keyed by the bit for the bass drum");
+		check (patch.regs.size () == 9,
+			   "...with three drums' worth of f-number, block and level, not a melodic voice");
+	}
+
+	/** **An OPL2 patch is nine registers: both operators, four banks each, plus the connection.**
+
+		The envelope lives in `0x60` (attack/decay) and `0x80` (sustain/release), and **the decoder
+		read neither before this** - so a patch assembled from the two bytes it did keep would have had
+		a zero attack rate on both operators and rendered as silence, with nothing anywhere saying so.
+	*/
+	void testOpl2PatchIsBothOperators (void)
+	{
+		using toybox::chips::ChipConfig;
+		using toybox::chips::OplDecoder;
+		using toybox::chips::RegisterWrite;
+		using toybox::chips::VoicePatch;
+
+		OplDecoder decoder;		// the default is opl2, which is what the registry builds
+		decoder.reset (ChipConfig { 3579545u, 44100.0, 0, 0.0 });
+
+		const auto write = [&decoder] (uint8_t reg, uint8_t value)
+		{
+			RegisterWrite w;
+			w.sampleTime = 0;
+			w.port = 0;
+			w.reg = reg;
+			w.value = value;
+			decoder.write (w);
+		};
+
+		write (0x20, 0xA1);		// modulator: 0x20 bank
+		write (0x23, 0xB2);		// carrier:   the same bank, slot 3
+		write (0x40, 0x11);
+		write (0x43, 0x22);
+		write (0x60, 0x33);		// attack 3, decay 3
+		write (0x63, 0x44);
+		write (0x80, 0x55);
+		write (0x83, 0x66);
+		write (0xC0, 0x0F);		// feedback 7, connection 1
+
+		VoicePatch patch;
+		check (decoder.capturePatch (0, patch), "an OPL2 voice is captured");
+		check (patch.model == toybox::chips::ChipModel::ym3812, "and names the chip");
+		check (patch.regs.size () == 9, "as nine registers: eight operator bytes and the connection");
+
+		const auto at = [&patch] (uint16_t address) -> int
+		{
+			for (const auto& reg : patch.regs)
+			{
+				if (reg.first == address)
+				{
+					return (int) reg.second;
+				}
+			}
+
+			return -1;
+		};
+
+		check (at (0x20) == 0xA1 && at (0x23) == 0xB2, "both operators' 0x20 bank, at channel 0's slots");
+		check (at (0x40) == 0x11 && at (0x43) == 0x22, "both operators' level");
+		check (at (0x60) == 0x33 && at (0x63) == 0x44, "and the envelope, which was not read before");
+		check (at (0x80) == 0x55 && at (0x83) == 0x66, "sustain and release, likewise");
+		check (at (0xC0) == 0x0F, "the connection byte, so additive and serial stay different");
+		check (at (0x30) == -1 && at (0xE0) == -1,
+			   "no OPLL selector and no OPL3 waveform: neither register exists on this chip");
+
+		// A rhythm row is a pulse, not a voice.
+		// **The OPL2's rhythm voices borrow channels 6-8.** Their patch is those operators, addressed
+		// through the bank's offset windows - so a drum is a one-shot whose registers are the
+		// operator set the chip reads for it, not a preset number.
+		check (decoder.capturePatch (9, patch), "an OPL2 percussion row captures a one-shot patch");
+		check (patch.oneShot && patch.triggerMask == 0x10, "...keyed by the bit for the bass drum");
+		check (patch.model == toybox::chips::ChipModel::ym3812, "...and named for the chip");
 	}
 
 	/** A three-channel OPN (YM2203) has no second port: register 0x28 with the port-select bit
@@ -2791,14 +3014,19 @@ namespace
 
 			const auto notes = runOpx (stream, 12000);
 
-			check (notes.size() == 1, "one OPX key-on is one note");
-			if (notes.empty())
+			// **Every row is a slot**, so the two carriers of algorithm 8 are two notes - rows 0 and
+			// 3 of group 0. They are the same pitch because the pitch registers are synced, which is
+			// what a four-operator voice is: two operators that reach the output together.
+			check (notes.size() == 2, "algorithm 8 keys the two carriers it lets through");
+			if (notes.size() != 2)
 			{
 				return;
 			}
 
 			check (absoluteNote (notes[0]) == 69, "block 4, fns 0x51C, multiple 1 is A4");
-			check (notes[0].logicalChannel == 0, "group 0 is its own track");
+			check (notes[0].logicalChannel == 0 && notes[1].logicalChannel == 3,
+				   "the carriers are their own rows: group 0 banks 0 and 3");
+			check (absoluteNote (notes[1]) == 69, "both carriers are tuned alike");
 			check (notes[0].channelKind == toybox::chips::ChannelKind::fm, "the note carries the FM family");
 			check (! notes[0].isDrum, "a four-operator group is melodic");
 			check (notes[0].velocity == 127, "total level 0 is full velocity");
@@ -2840,7 +3068,7 @@ namespace
 			writeOpx (muted, 0, 0, 0xD, 0, 0xDD);				// both outputs at -96 dB
 			writeOpx (muted, 100, 0, 0x0, 0, 0x01);
 
-			check (runOpx (loud, 4000).size() == 1, "a group at 0 dB sounds");
+			check (runOpx (loud, 4000).size() == 2, "a group at 0 dB sounds, one note per carrier");
 			check (runOpx (muted, 4000).empty(), "a group at -96 dB is not a note");
 		}
 
@@ -2891,18 +3119,27 @@ namespace
 			}
 
 			check (absoluteNote (notes[0]) == 69, "the pair's carrier plays A4");
-			check (notes[0].logicalChannel == 0, "the pair reports on the group's channel");
+			check (notes[0].logicalChannel == 2,
+				   "the pair's carrier is its own row: group 0, bank 2");
 		}
 
 		/** Sync mode 3 makes the four banks four PCM slots. A sample has no pitch and no readable
 			end, so it is a C4 marker closed by the decoder's own 80 ms gate - and the driver's key
 			off arriving later changes nothing. */
-		void testOpxPcmIsAOneShot (void)
+		/** **A PCM slot with no ROM is still a visible hit.** There are no bytes to measure, so no
+			period, so the C4 trigger - and the note's length is the key the driver released, not a
+			window the decoder invented. */
+		/** **A PCM slot lasts as long as the driver holds its key.** The name used to say "one-shot"
+			because the decoder invented an 80 ms window; since M5 the gate is the key's own edge, and
+			the sample is measured from the song's ROM. Without a ROM it is still a C4 marker, which
+			is the drum convention every sampled chip here shares.
+		*/
+		void testOpxPcmFollowsTheKey (void)
 		{
 			Stream stream;
 			stream.at (0, 6, 0x00, 0x03);						// group 0: four PCM slots
 			writeOpx (stream, 100, 0, 0x0, 0, 0x01);			// key on bank 0
-			writeOpx (stream, 5000, 0, 0x0, 0, 0x00);			// key off after the gate has closed
+			writeOpx (stream, 5000, 0, 0x0, 0, 0x00);			// key off 111 ms later
 
 			const auto notes = runOpx (stream, 12000);
 
@@ -2912,12 +3149,311 @@ namespace
 				return;
 			}
 
-			check (absoluteNote (notes[0]) == 60, "the sample is a C4 marker");
-			check (notes[0].isDrum, "a PCM group is a drum track");
+			check (absoluteNote (notes[0]) == 60, "with no ROM the sample is a C4 marker");
+			check (notes[0].isDrum, "and a drum, because nothing repeats");
 			check (notes[0].channelKind == toybox::chips::ChannelKind::adpcmDrum,
 				   "the note carries the ADPCM family");
 			check (distance (notes[0].startSample, 100) <= 64, "the note starts at the key-on");
-			check (distance (notes[0].endSample, 3628) <= 64, "the 80 ms gate ends the sample");
+			check (distance (notes[0].endSample, 5000) <= 64, "and ends at the key-off");
+		}
+
+		/** A ROM with `period` bytes a cycle at 0x1000: two kilobytes of it. */
+		std::vector<uint8_t> makeOpxSineRom (int period, int bytes)
+		{
+			std::vector<std::uint8_t> rom (0x1000 + (std::size_t) bytes, 0);
+
+			for (int i = 0; i < bytes; ++i)
+			{
+				const double phase = 2.0 * 3.14159265358979323846 * (double) i / (double) period;
+				rom[0x1000 + (std::size_t) i]
+					= (std::uint8_t) (std::int8_t) std::lround (std::sin (phase) * 100.0);
+			}
+
+			return rom;
+		}
+
+		std::vector<NoteEvent> runOpxWithRom (const Stream& stream, std::vector<std::uint8_t> rom,
+											  uint32_t totalSamples)
+		{
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+			decoder.setRom (std::move (rom));
+			return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		}
+
+		/** **The sample's own pitch, not a marker.** A 32-byte cycle read at 44 100 bytes a second
+			is 1 378 Hz, which is F6; the row draws the bytes and reports that note instead of C4. */
+		void testOpxPcmSampleIsMeasured (void)
+		{
+			Stream stream;
+			stream.at (0, 6, 0x00, 0x03);						// group 0: four PCM slots
+			stream.at (0, 4, 0x00, 0x00);						// start = 0x1000 (slot 0, low)
+			stream.at (0, 4, 0x10, 0x10);						// start middle
+			stream.at (0, 4, 0x20, 0x00);						// start high
+			stream.at (0, 4, 0x30, 0xFF);						// end = 0x07FF: 2048 bytes
+			stream.at (0, 4, 0x40, 0x07);
+			stream.at (0, 4, 0x50, 0x00);
+			stream.at (0, 4, 0x60, 0x00);						// loop = 0 (offsets from start)
+			stream.at (0, 4, 0x70, 0x00);
+			stream.at (0, 4, 0x80, 0x00);
+			stream.at (0, 4, 0x90, 0x00);						// 8-bit, no frequency shift
+			writeOpx (stream, 0, 0, 0x3, 0, 0x01);				// multiple 1
+			writeOpx (stream, 100, 0, 0x0, 0, 0x01);			// key on
+			writeOpx (stream, 5000, 0, 0x0, 0, 0x00);			// key off
+
+			const auto rom = makeOpxSineRom (32, 2048);
+
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+			decoder.setRom (rom);
+
+			for (const auto& write : stream.writes)
+			{
+				decoder.write (write);
+			}
+
+			const auto state = decoder.channelState (0);
+			check (state.wave != nullptr && state.wave->size () == 2048,
+				   "the row holds the sample's bytes");
+			check (state.sampleRate > 44099.0f && state.sampleRate < 44101.0f,
+				   "and declares the rate the chip reads them at");
+			check (! decoder.isDrum (0), "a 32-byte cycle is a pitch, not a drum");
+			check (decoder.channelKind (0) == toybox::chips::ChannelKind::ymf271Pcm,
+				   "so the row is a sampled voice, not a drum");
+
+			const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 12000);
+			check (notes.size() == 1, "one key-on is one note");
+			if (! notes.empty())
+			{
+				// **Two layers, as the C352 reports them**: `note` is the rate register against the
+				// chip's reference rate - here the same, so middle C - and the sample's own root is
+				// the correction beside it. Their sum is the pitch that is heard.
+				check (absoluteNote (notes[0]) == 89, "44 100 bytes a second over a 32-byte cycle is F6 (89)");
+				check (notes[0].note == 60, "and the register alone reads as middle C");
+			}
+		}
+
+		/** **Twelve-bit samples are three bytes into two samples**, exactly as the core reads them:
+			`b0<<8 | (b1&0xF0)` for the even one and `b2<<8 | ((b1<<4)&0xF0)` for the odd. The rate is
+			two samples per three bytes. */
+		void testOpxPcmTwelveBitDecodes (void)
+		{
+			constexpr int kPeriod = 48;			// samples
+			constexpr int kSamples = 960;		// twenty cycles
+			constexpr int kBytes = (kSamples / 2) * 3;
+
+			std::vector<std::uint8_t> rom (0x1000 + (std::size_t) kBytes, 0);
+
+			for (int i = 0; i < kSamples; ++i)
+			{
+				const double phase = 2.0 * 3.14159265358979323846 * (double) i / (double) kPeriod;
+				const int value = (int) std::lround (std::sin (phase) * 2047.0);
+				const std::size_t pair = 0x1000 + (std::size_t) (i / 2) * 3;
+				const std::uint8_t high = (std::uint8_t) ((value >> 4) & 0xFF);
+				const std::uint8_t nibble = (std::uint8_t) (value & 0x0F);
+
+				if ((i & 1) == 0)
+				{
+					rom[pair] = high;
+					rom[pair + 1] = (std::uint8_t) (nibble << 4);
+				}
+				else
+				{
+					rom[pair + 2] = high;
+					rom[pair + 1] = (std::uint8_t) (rom[pair + 1] | nibble);
+				}
+			}
+
+			Stream stream;
+			stream.at (0, 6, 0x00, 0x03);
+			stream.at (0, 4, 0x00, 0x00);						// start = 0x1000
+			stream.at (0, 4, 0x10, 0x10);
+			stream.at (0, 4, 0x20, 0x00);
+			stream.at (0, 4, 0x30, (std::uint8_t) (kBytes - 1));	// end: the last offset
+			stream.at (0, 4, 0x40, (std::uint8_t) ((kBytes - 1) >> 8));
+			stream.at (0, 4, 0x50, 0x00);
+			stream.at (0, 4, 0x90, 0x04);						// 12-bit packing
+			writeOpx (stream, 0, 0, 0x3, 0, 0x01);				// multiple 1
+			writeOpx (stream, 100, 0, 0x0, 0, 0x01);
+
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+			decoder.setRom (std::move (rom));
+
+			for (const auto& write : stream.writes)
+			{
+				decoder.write (write);
+			}
+
+			const auto state = decoder.channelState (0);
+			check (state.wave != nullptr && state.wave->size () == (std::size_t) kSamples,
+				   "three bytes decode into two samples");
+			check (state.sampleRate > 29399.0f && state.sampleRate < 29401.0f,
+				   "and the rate is two thirds of the byte rate");
+
+			const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 4000);
+			check (! notes.empty (), "the sample makes a note");
+			if (! notes.empty ())
+			{
+				// 29 400 samples a second over a 48-sample cycle is 612.5 Hz, between D#5 and E5.
+				check (absoluteNote (notes[0]) == 75, "and it is the sample's own pitch");
+			}
+		}
+
+		/** **The patch is the whole group**: four operator banks of fifteen registers behind one
+			sync byte, with no key bit in it. A sync-3 group is four PCM slots and cannot be one
+			voice, so it says so rather than handing back the first operator's registers.
+		*/
+		void testOpxCapturePatch (void)
+		{
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+
+			Stream stream;
+			startOpxFm (stream, 1, 0x08);						// group 1: four operators
+			writeOpx (stream, 100, 0, 0x0, 1, 0x01);			// key on, which must not travel
+
+			for (const auto& write : stream.writes)
+			{
+				decoder.write (write);
+			}
+
+			toybox::chips::VoicePatch patch;
+			check (decoder.capturePatch (4, patch), "an OPX group in sync 0 is one patch");
+			check (patch.model == toybox::chips::ChipModel::ymf271, "the patch names the OPX");
+			check (! patch.regs.empty () && patch.regs.front ().first == 0x601,
+				   "the group's sync byte leads the patch");
+			check (patch.regs.size () == 1 + 4 * 15, "four operator banks of fifteen registers");
+			check (! patch.oneShot, "a four-operator voice is not a one-shot");
+
+			bool carriesKeyOn = false;
+
+			for (const auto& reg : patch.regs)
+			{
+				if ((reg.first & 0x0F) == 1 && (reg.first & 0xF0) == 0x00 && (reg.second & 0x01) != 0)
+				{
+					carriesKeyOn = true;
+				}
+			}
+
+			check (! carriesKeyOn, "the patch does not carry a key-on");
+
+			// Sync 3 on the same decoder: four PCM slots, no single voice to serialise.
+			Stream pcm;
+			writeOpx (pcm, 0, 6, 0x0, 0, 0x03);
+
+			for (const auto& write : pcm.writes)
+			{
+				decoder.write (write);
+			}
+
+			check (! decoder.capturePatch (0, patch), "a sync-3 group is not one FM patch");
+
+			// **Sync 2 is three operators plus a PCM slot**, so its patch is the three banks that
+			// make the voice - the fourth slot is the sample, not an operator.
+			Stream threeOperator;
+			writeOpx (threeOperator, 0, 6, 0x0, 2, 0x02);		// group 2: 3-op FM + PCM
+			startOpxFm (threeOperator, 2, 0x04);				// algorithm 4: S2 and S3 carry
+			writeOpx (threeOperator, 100, 0, 0x0, 2, 0x01);	// key on the key bank
+
+			toybox::chips::Ymf271Decoder second;
+			second.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+
+			for (const auto& write : threeOperator.writes)
+			{
+				second.write (write);
+			}
+
+			check (second.capturePatch (8, patch), "a sync-2 group's FM half is one patch");
+			check (patch.regs.size () == 1 + 3 * 15, "sync 2 captures three banks, not four");
+			check (patch.regs.front ().first == 0x602, "and its sync byte still leads");
+			check (! second.capturePatch (11, patch), "and its fourth bank is the sample, not a voice");
+		}
+
+		/** **Sync 1 has two voices in one group, and each pair is its own patch**: banks 0+2 and
+			banks 1+3, each keyed by its own bank. Capturing one pair alone is what lets the row for
+			its carrier be drawn and soloed without the other pair.
+		*/
+		void testOpxSyncOnePairsAreSeparatePatches (void)
+		{
+			Stream stream;
+			stream.at (0, 6, 0x00, 0x01);						// group 0: two 2-operator voices
+
+			for (uint8_t port = 0; port < 4; ++port)
+			{
+				writeOpx (stream, 0, port, 0x3, 0, 0x01);		// multiple 1 on every slot
+			}
+
+			writeOpx (stream, 0, 0, 0xA, 0, 0x45);				// pair A pitch, copied to bank 2
+			writeOpx (stream, 0, 1, 0xA, 0, 0x55);				// pair B an octave up, copied to bank 3
+			writeOpx (stream, 0, 0, 0x9, 0, 0x1C);
+			writeOpx (stream, 0, 1, 0x9, 0, 0x1C);
+			writeOpx (stream, 0, 0, 0xC, 0, 0x00);				// algorithm 0: the second slot carries
+			writeOpx (stream, 0, 1, 0xC, 0, 0x00);
+			writeOpx (stream, 100, 0, 0x0, 0, 0x01);			// key pair A
+			writeOpx (stream, 200, 1, 0x0, 0, 0x01);			// key pair B
+
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+
+			for (const auto& write : stream.writes)
+			{
+				decoder.write (write);
+			}
+
+			toybox::chips::VoicePatch patch;
+			check (decoder.capturePatch (2, patch), "pair A's carrier is a patch");
+			check (patch.regs.size () == 1 + 2 * 15, "a pair is two banks, not four");
+			check (patch.regs[1].first == 0x000, "pair A's first bank is bank 0");
+			check (patch.regs[1 + 15].first == 0x200, "and its second bank is bank 2");
+
+			check (decoder.capturePatch (3, patch), "pair B's carrier is a patch of its own");
+			check (patch.regs.size () == 1 + 2 * 15, "also two banks");
+			check (patch.regs[1].first == 0x100, "pair B's first bank is bank 1");
+			check (patch.regs[1 + 15].first == 0x300, "and its second bank is bank 3");
+		}
+
+		/** **A sync change rebuilds what every row means, never how many rows there are.** That
+			is the whole reason a row is a slot: the alternative - rows that follow the mode - would
+			have to add and remove tracks while the song plays.
+		*/
+		void testOpxSyncChangeKeepsTheRows (void)
+		{
+			toybox::chips::Ymf271Decoder decoder;
+			decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+
+			Stream fm;
+			startOpxFm (fm, 0, 0x00);
+			writeOpx (fm, 100, 0, 0x0, 0, 0x01);
+
+			for (const auto& write : fm.writes)
+			{
+				decoder.write (write);
+			}
+
+			check (decoder.channelCount () == 48, "the chip has 48 rows in every mode");
+			check (decoder.channelKind (0) == toybox::chips::ChannelKind::fm,
+				   "slot 1 is an operator while the group is sync 0");
+			check (decoder.channelState (0).audible == false,
+				   "and slot 1 modulates under algorithm 0, so it is not a voice");
+			check (decoder.channelState (3).audible == true,
+				   "while slot 4 is the carrier that does reach the mix");
+
+			Stream pcm;
+			pcm.at (0, 6, 0x00, 0x03);						// group 0: four PCM slots
+			writeOpx (pcm, 200, 2, 0x0, 0, 0x01);				// key the sample in bank 2
+
+			for (const auto& write : pcm.writes)
+			{
+				decoder.write (write);
+			}
+
+			check (decoder.channelCount () == 48, "still 48 rows after the change");
+			check (decoder.channelKind (0) == toybox::chips::ChannelKind::adpcmDrum,
+				   "and slot 1 is now a sample");
+
+			toybox::chips::VoicePatch patch;
+			check (! decoder.capturePatch (0, patch), "a sample slot has no FM patch");
 		}
 
 		/** In PCM mode the port is the bank and the address's low nibble the group - and the
@@ -2938,8 +3474,103 @@ namespace
 				return;
 			}
 
-			check (notes[0].logicalChannel == 0 && notes[1].logicalChannel == 3,
+			check (notes[0].logicalChannel == 1 && notes[1].logicalChannel == 14,
 				   "the port picks the bank, the low nibble the group, and 3/7/11/15 are holes");
+		}
+
+		/** **The row's name is built in one place**, and this is what "one place" has to mean: the
+			first row is `1-1`, the last is `12-4`, and the boundary between groups is a new group
+			number rather than a bank 5. Two call sites used to spell the arithmetic out (the mixer's
+			track names and the snapshot's fallback), which is a name that drifts in one of them.
+		*/
+		void testOpxRowNames (void)
+		{
+			check (toybox::chips::opx::rowName (0) == "1-1", "row 0 is group 1 slot 1");
+			check (toybox::chips::opx::rowName (3) == "1-4", "the fourth row is still group 1");
+			check (toybox::chips::opx::rowName (4) == "2-1", "the fifth row is group 2");
+			check (toybox::chips::opx::rowName (47) == "12-4", "the last row is group 12 slot 4");
+		}
+
+		/** **The plan and the decoder must agree about how many rows a chip has.** The plan decides
+			what the MIDI side promises and how rows are numbered past the plan; the decoder decides
+			how many rows exist. Nothing tied them together, so a change to one would misname rows
+			rather than fail - the YMF271's 48 was written in both places by hand.
+		*/
+		void testOpxPlanMatchesRows (void)
+		{
+			const auto plan = toybox::midi::channelPlanFor (toybox::midi::ChipKind::ymf271);
+			const int promised = plan.melodicCount + plan.oneShotCount + plan.tailMelodicCount;
+
+			toybox::chips::Ymf271Decoder decoder;
+
+			check (promised == decoder.channelCount (),
+				   "the OPX plan promises as many rows as the decoder reports");
+			check (decoder.channelCount () == toybox::chips::opx::kSlots,
+				   "and that is the chip's own slot count");
+		}
+
+		/** **The decoder's `audible` and the driver's carrier choice are one rule.** The row is drawn
+			from the first and the pitch is solved from the second; if they pick different operators,
+			the panel names a note the ear does not hear. Both now go through
+			`opx::bestCarrierBank` / `opx::isCarrier`, so this walks all sixteen algorithms and asks
+			whether the chosen bank is one of the rows the decoder calls audible.
+		*/
+		void testOpxCarrierAgreesWithAudible (void)
+		{
+			for (int algorithm = 0; algorithm < 16; ++algorithm)
+			{
+				// S4 is the only loud operator, so the driver must build the pitch on bank 3 - and
+				// bank 3 is a carrier in every four-operator algorithm (kCarriers4 has bit 3 set in
+				// all sixteen). The decoder's registers say the same thing, which is the point:
+				// one of them reads `tl`, the other reads `audible`, and they must name one bank.
+				const uint8_t tl[4] = { 0x7F, 0x7F, 0x7F, 0x00 };
+				const bool present[4] = { true, true, true, true };
+
+				Stream stream;
+				startOpxFm (stream, 0, (uint8_t) algorithm);
+
+				for (int bank = 0; bank < 4; ++bank)
+				{
+					writeOpx (stream, 0, (uint8_t) bank, 0x4, 0, tl[bank]);
+				}
+
+				toybox::chips::Ymf271Decoder decoder;
+				decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
+
+				for (const auto& write : stream.writes)
+				{
+					decoder.write (write);
+				}
+
+				const int best = toybox::chips::opx::bestCarrierBank (0, algorithm, tl, present);
+
+				check (best == 3, "the only loud carrier is S4, so the pitch is built on it");
+				check (decoder.channelState (3).audible, "and the decoder calls that row audible");
+
+				if (best >= 0)
+				{
+					check (toybox::chips::opx::isCarrier (0, algorithm, best),
+						   "the chosen bank is a carrier of this algorithm");
+				}
+
+				// Every row the decoder calls audible must be a carrier, and every silenced carrier
+				// must not be - the two halves of the same rule.
+				for (int bank = 0; bank < 4; ++bank)
+				{
+					const bool audible = decoder.channelState (bank).audible;
+					const bool carrier = toybox::chips::opx::isCarrier (0, algorithm, bank);
+
+					if (audible)
+					{
+						check (carrier, "an audible row is a carrier");
+					}
+
+					if (carrier && tl[bank] >= 0x7F)
+					{
+						check (! audible, "a carrier at maximum attenuation is not audible");
+					}
+				}
+			}
 		}
 	}
 
@@ -6279,6 +6910,30 @@ void testWaveExport (void)
 		check (std::filesystem::file_size (folder + "/2A03_Pulse-1.wav") == 100 + 2048 * 4,
 			   "and each is one period");
 
+		// **A row that cannot be heard has nothing to write.** An OPX modulator is keyed, has a
+		// pitch and a synthesised cycle, and never reaches the mix - so a drag would hand over a
+		// shape no patch plays. The window asks this same function before it lets a drag start.
+		{
+			toybox::playback::ChannelState modulator;
+			modulator.chipName = "YMF271";
+			modulator.name = "1-1";
+			modulator.waveKind = (int) waveform::Kind::fm;
+			modulator.audible = false;
+
+			check (! toybox::playback::hasSomethingToWrite (modulator),
+				   "an operator that only modulates is not draggable");
+
+			toybox::playback::ChipStateSnapshot one;
+			one.valid = true;
+			one.channels = { modulator };
+
+			const auto skipped = exportWavetables (one, folder);
+
+			check (skipped.channelsSeen == 1 && skipped.written == 0,
+				   "and the batch export writes nothing for it");
+			check (skipped.failed == 0, "without calling that a failure");
+		}
+
 		// --- a channel that carries a sample is written as audio ---------------------------------
 		//
 		// The marker says "this file is one period". A DPCM hit is not one: written with the
@@ -6892,6 +7547,52 @@ void testWaveExport (void)
 		write (0x03, 0x08);		// the same write again, as a driver holding a note does
 		check (decoder.channelState (0).hitCount == 2,
 			   "and every load counts - which is what a held note looks like from here");
+	}
+
+	/** **The sweep's silence lasts one frame, not the rest of the song.**
+
+		`clockSweep` used to write `pulse.muted = true` and nothing ever wrote `false`. The hardware
+		decides this every half frame: a sweep whose target period overflows 0x7FF silences the channel
+		*for that frame*, and the next frame re-evaluates. Sticky, one overflow early in a song removed
+		the channel from every note the extractor produced afterwards - which is how `01 Good Morning`'s
+		Square 1 lost its sound while the mixer and the keyboard page both still showed it.
+
+		Two claims, and the second is the one that matters: it goes silent, and it comes back.
+	*/
+	void testNesSweepSilenceIsPerFrame (void)
+	{
+		std::printf ("  the 2A03's sweep silences one frame at a time\n");
+
+		using toybox::chips::ChipConfig;
+		using toybox::chips::NesApuDecoder;
+		using toybox::chips::RegisterWrite;
+
+		NesApuDecoder decoder;
+		decoder.reset (ChipConfig { 1789773, 44100.0 });
+
+		const auto write = [&decoder] (uint8_t reg, uint8_t value)
+		{
+			decoder.write (RegisterWrite { 0, reg, value, 0, 0 });
+		};
+
+		write (0x00, 0x3F);		// duty 2, length halt, constant volume 15
+		write (0x01, 0x81);		// sweep on, divider period 0, shift 1
+		write (0x02, 0xF8);		// timer low
+		write (0x03, 0x07);		// timer high 7 -> 0x7F8, and the length load
+
+		// 0x7F8 + (0x7F8 >> 1) = 0xBF4, past the 11-bit range: the hardware mutes the channel.
+		check (decoder.channelState (0).gate, "the pulse sounds until the sweep runs");
+
+		// Two frame-sequencer steps; the second one is a half frame, which clocks the sweep.
+		decoder.advance (400);
+		check (! decoder.channelState (0).gate, "a sweep that overflows silences the channel");
+
+		// **Turning the sweep off brings it back on the next frame.** Without this line the flag
+		// could be sticky again and everything above would still pass.
+		write (0x01, 0x00);
+		decoder.advance (800);
+		check (decoder.channelState (0).gate,
+			   "and clearing the sweep brings it back - the flag describes this frame");
 	}
 
 	/** Which part of a recorded sample a row draws.
@@ -7848,6 +8549,327 @@ void testWaveExport (void)
 		}
 	}
 
+/** **A linked voice set is asked of the decoder, not inferred from the device.**
+
+	libvgm reports an OPN's SSG under the parent's id *and* its type, so the two instances of one
+	YM2608 differ only in which decoder they hold. The player used to decide with a `typeid`
+	comparison against `Ay8910Decoder`; this is the property it reads now.
+
+	The YM2203 line is the one worth having: its FM is three channels as well, so a channel count
+	cannot answer the question - which is exactly how the first attempt at that fix could have gone
+	wrong.
+*/
+void testLinkedVoiceSetIsAskedOfTheDecoder (void)
+{
+	using namespace toybox::chips;
+
+	check (Ay8910Decoder ().isLinkedVoiceSet (), "an AY8910 is a linked voice set");
+	check (! OpnDecoder (OpnDecoder::Variant::ym2612).isLinkedVoiceSet (),
+		   "an OPN2 FM decoder is not");
+	check (! OpnDecoder (OpnDecoder::Variant::ym2203).isLinkedVoiceSet (),
+		   "nor a three-channel OPN's FM, which a channel count alone would confuse");
+	check (! OpnDecoder (OpnDecoder::Variant::ym2608).isLinkedVoiceSet (),
+		   "nor the OPNA's six-channel FM");
+}
+
+/** **The OPNA's rhythm rows need a ROM no song carries**, and their byte range comes from the
+	core's own table rather than from registers.
+
+	`82 Ruins.vgz` showed six ADPCM-A rows empty while the mixer played the drums: the chip's 8 KB
+	bank lives inside the part, and the six addresses live in `YM2608_ADPCM_ROM_addr`. This drives
+	that path without a file - a silenced bank is enough, because the row only has to be cut at the
+	right offsets.
+
+	Bass drum is `0x0000..0x01bf`, so the range is 448 bytes and the row 896 samples. The stray
+	`<< 1` this table once carried would have produced 1792, starting at the wrong byte.
+*/
+void testOpnaRhythmRowIsCutFromItsRom (void)
+{
+	using namespace toybox::chips;
+
+	OpnDecoder decoder (OpnDecoder::Variant::ym2608);
+	decoder.reset (ChipConfig { 8000000u, 44100.0, 2u });
+
+	// Silence, but real bytes: the decoder has to hold a bank before it will cut anything.
+	std::vector<uint8_t> rom (0x2000, 0x00);
+
+	ChipMemory memory;
+	memory.bytes = &rom;
+	decoder.attachMemory (memory);
+
+	RegisterWrite keyOn;
+	keyOn.reg = 0x10;		// port 0, the rhythm key-on register
+	keyOn.value = 0x01;		// start the first voice
+	keyOn.port = 0;
+	keyOn.sampleTime = 0;
+	decoder.write (keyOn);
+
+	decoder.advance (64u);
+
+	// Six FM rows come first, so ADPCM-A 1 is channel 6.
+	const auto state = decoder.channelState (6);
+
+	check (state.wave != nullptr, "the first rhythm row has a waveform");
+	check (state.wave != nullptr && ! state.wave->empty (), "and it is not empty");
+
+	if (state.wave != nullptr)
+	{
+		check (state.wave->size () == 896,
+			   "the bass drum spans 0x0000-0x01bf: 448 bytes, 896 samples");
+	}
+}
+
+/** **The OPM's patch is six banks of four operators at the chip's own addresses.**
+
+	The check that matters is the stride: `0x40 + bank*0x20 + op*8 + ch`. The OPN's is
+	`0x40 + op*4 + ch`, and an encoder that reused it would put channel 4's patch over channel 0's -
+	silently, because both are legal addresses.
+
+	Written after the OPM's first working render, whose `peak` was verified by hand and by nothing
+	else. If the stride breaks, this fails before a waveform has to be listened to.
+*/
+void testOpmPatchUsesTheChipsOwnStride (void)
+{
+	using namespace toybox::chips;
+
+	OpmDecoder decoder;
+	decoder.reset (ChipConfig { 3579545u, 44100.0, 0u });
+
+	// Two recognisable writes: op 0's DT1/MUL and op 3's total level, channel 0.
+	RegisterWrite mul;
+	mul.reg = 0x40;		// 0x40 + op0*8 + ch0
+	mul.value = 0x05;
+	decoder.write (mul);
+
+	RegisterWrite level;
+	level.reg = (uint8_t) (0x60 + 3 * 8 + 0);	// op3, ch0 -> 0x78
+	level.value = 0x20;
+	decoder.write (level);
+
+	VoicePatch patch;
+	check (decoder.capturePatch (0, patch), "the OPM can serialise its voice");
+	check (patch.model == ChipModel::ym2151, "and it names its model");
+	check (patch.regs.size () == 25, "25 pairs: six banks of four operators, plus control");
+
+	bool foundMul = false;
+	bool foundLevel = false;
+
+	for (const auto& reg : patch.regs)
+	{
+		if (reg.first == 0x40)
+		{
+			foundMul = reg.second == 0x05;
+		}
+
+		if (reg.first == 0x78)
+		{
+			foundLevel = reg.second == 0x20;
+		}
+	}
+
+	check (foundMul, "op 0's DT1/MUL is at 0x40 and holds what was written");
+
+	// **The stride.** 0x78 is `0x60 + 3*8 + 0`; with the OPN's stride of four it would be 0x6C,
+	// and an encoder using that would write channel 4's patch over channel 0's.
+	check (foundLevel, "op 3's total level is at 0x78 - the stride is eight, not four");
+}
+
+	/** **An OPL3 patch is the OPL2's nine registers plus two waveforms.** The `0xE0` bytes are what
+		the second half of the timbre lives in, and they are stored per operator now - an earlier
+		version kept only the modulator's and silently dropped the carrier's. */
+	void testOpl3PatchCarriesBothWaveforms (void)
+	{
+		using toybox::chips::ChipConfig;
+		using toybox::chips::OplDecoder;
+		using toybox::chips::RegisterWrite;
+		using toybox::chips::VoicePatch;
+
+		OplDecoder decoder;
+		// Bits 1-2 carry `variant + 1`; zero means "the constructor already said".
+		decoder.reset (ChipConfig { 14318180u, 44100.0,
+									  ((uint32_t) OplDecoder::Variant::opl3 + 1u) << 1, 0.0 });
+
+		const auto write = [&decoder] (uint8_t reg, uint8_t value)
+		{
+			RegisterWrite w;
+			w.sampleTime = 0;
+			w.port = 0;
+			w.reg = reg;
+			w.value = value;
+			decoder.write (w);
+		};
+
+		write (0x20, 0xA1);
+		write (0x23, 0xB2);
+		write (0x40, 0x11);
+		write (0x43, 0x22);
+		write (0x60, 0x33);
+		write (0x63, 0x44);
+		write (0x80, 0x55);
+		write (0x83, 0x66);
+		write (0xE0, 0x02);
+		write (0xE3, 0x03);
+		write (0xC0, 0x0F);
+
+		// The chip's own state: note-select, and both LFO depths with rhythm off.
+		write (0x08, 0x40);
+		write (0xBD, 0xC0);
+
+		VoicePatch patch;
+		check (decoder.capturePatch (0, patch), "an OPL3 voice is captured");
+		check (patch.model == toybox::chips::ChipModel::ymf262, "and names the chip, not the OPL2");
+		check (patch.regs.size () == 13,
+			   "thirteen registers: eight operator bytes, two waveforms, one connection, and the chip's two");
+
+		const auto at = [&patch] (uint16_t address) -> int
+		{
+			for (const auto& reg : patch.regs)
+			{
+				if (reg.first == address)
+				{
+					return (int) reg.second;
+				}
+			}
+
+			return -1;
+		};
+
+		check (at (0xE0) == 0x02 && at (0xE3) == 0x03,
+			   "both waveforms, which an earlier version dropped for the carrier");
+		check (at (0x60) == 0x33 && at (0x83) == 0x66, "and the envelope the OPL2 already had");
+
+		// **A voice is partly what the chip was told globally.** Without these two an exported note
+		// starts on a fresh core with both LFO depths at zero and the note-select bit clear, so a
+		// voice that uses AM or VIB plays modulated during playback and flat in the file.
+		check (at (0x08) == 0x40, "the note-select bit, or the key scaling differs from playback");
+		check (at (0xBD) == 0xC0, "and both LFO depths, with rhythm left off");
+	}
+
+	/** **The OPL4's wavetable half is a sample player on port 2.** The register file is ten bytes
+		per voice, and the pitch is the step divided by the sample's own cycle - not the step as a
+		frequency. A 100-sample square loop at FN 0 / OCT 1 is 441 Hz, which is the number the row
+		and the MIDI note should both see. */
+	void testYmf278bWavetableVoice (void)
+	{
+		using toybox::chips::ChannelKind;
+		using toybox::chips::ChipConfig;
+		using toybox::chips::ChipMemory;
+		using toybox::chips::RegisterWrite;
+		using toybox::chips::Ymf278bDecoder;
+
+		// Twelve-byte header, then one 100-sample 8-bit square. Start 12, loop 0, and the endpoint
+		// is the chip's negated length: 0x10000 - 100.
+		std::vector<uint8_t> rom (12 + 100, 0);
+		rom[2] = 12;		// start address low; bits 7-6 are the 8-bit format
+		const uint16_t end = (uint16_t) (0x10000u - 100u);
+		rom[5] = (uint8_t) (end & 0xFF);
+		rom[6] = (uint8_t) (end >> 8);
+
+		for (int i = 0; i < 100; ++i)
+		{
+			rom[12 + (std::size_t) i] = (uint8_t) (i < 50 ? 28 : 228);
+		}
+
+		Ymf278bDecoder decoder;
+		decoder.reset (ChipConfig { 28636350u, 44100.0, 0, 44100.0 });
+
+		ChipMemory memory;
+		memory.bytes = &rom;
+		decoder.attachMemory (memory);
+
+		const auto write = [&decoder] (uint16_t reg, uint8_t value)
+		{
+			RegisterWrite w;
+			w.sampleTime = 0;
+			w.port = 2;		// the wavetable register file, not the linked OPL3's banks
+			w.reg = (uint8_t) reg;
+			w.value = value;
+			decoder.write (w);
+		};
+
+		write (0x08, 0x00);		// wave number 0
+		write (0x20, 0x00);		// FN bits 7-0: zero
+		write (0x38, 0x10);		// OCT +1, FN bits 9-8 zero
+		write (0x50, 0x00);		// TL: loudest
+		write (0x68, 0x80);		// key on
+
+		const auto state = decoder.channelState (0);
+		check (state.present, "the OPL4 reports its first wavetable voice");
+		check (state.gate, "and the key bit is a gate");
+		check (state.keyOns == 1, "one key-on was counted");
+		check (decoder.channelKind (0) == ChannelKind::ymf278bPcm, "the voice is a wavetable sample");
+		check (state.wave != nullptr && state.wave->size () == 100,
+			   "the row gets the sample's own hundred-byte shape");
+		check (state.hz > 430.0 && state.hz < 450.0,
+			   "and 441 Hz from one sample per output sample over hundred-sample cycle");
+
+		write (0x68, 0x00);		// key off
+		check (! decoder.channelState (0).gate, "the key bit falling releases the gate");
+	}
+
+	/** **The 0x87 half is RAM behind the ROM.** A MoonSound wave 384 lives at `0x200000` and its
+		sample at `0x201200`; the decoder has to read the header out of the RAM image and the sample
+		from the same image, not look for either in the ROM. */
+	void testYmf278bRamWave (void)
+	{
+		using toybox::chips::ChipConfig;
+		using toybox::chips::ChipMemory;
+		using toybox::chips::RegisterWrite;
+		using toybox::chips::Ymf278bDecoder;
+
+		std::vector<uint8_t> rom (0x200000, 0);
+		std::vector<uint8_t> ram (0x1200 + 100, 0);
+
+		// Header at RAM offset 0: 8-bit, start 0x201200, loop 0, 100-sample negated end.
+		ram[0] = 0x20;
+		ram[1] = 0x12;
+		ram[2] = 0x00;
+		const uint16_t end = (uint16_t) (0x10000u - 100u);
+		ram[5] = (uint8_t) (end & 0xFF);
+		ram[6] = (uint8_t) (end >> 8);
+
+		for (int i = 0; i < 100; ++i)
+		{
+			ram[0x1200 + (std::size_t) i] = (uint8_t) (i < 50 ? 28 : 228);
+		}
+
+		Ymf278bDecoder decoder;
+		decoder.reset (ChipConfig { 28636350u, 44100.0, 0, 44100.0 });
+
+		ChipMemory romMemory;
+		romMemory.bytes = &rom;
+		decoder.attachMemory (romMemory);
+
+		ChipMemory ramMemory;
+		ramMemory.bytes = &ram;
+		ramMemory.type = 0x87;
+		decoder.attachSecondaryMemory (ramMemory);
+
+		const auto write = [&decoder] (uint16_t reg, uint8_t value)
+		{
+			RegisterWrite w;
+			w.sampleTime = 0;
+			w.port = 2;
+			w.reg = (uint8_t) reg;
+			w.value = value;
+			decoder.write (w);
+		};
+
+		write (0x02, 0x10);		// header base 4 -> 0x200000
+		write (0x08, 0x80);		// wave 0x180: low byte
+		write (0x20, 0x01);		// wave bit 8, FN low zero
+		write (0x38, 0x10);		// OCT +1
+		write (0x50, 0x00);
+		write (0x68, 0x80);		// key on
+
+		const auto state = decoder.channelState (0);
+		check (state.gate, "the RAM voice keys on");
+		check (state.wave != nullptr && state.wave->size () == 100,
+			   "the sample comes from the 0x87 image behind the ROM");
+		check (state.hz > 430.0 && state.hz < 450.0,
+			   "and its 100-sample cycle at FN 0/OCT 1 is 441 Hz");
+	}
+
 int main (void){
 	std::printf ("chip decoder test\n");
 
@@ -7872,6 +8894,10 @@ int main (void){
 	testSilenceProducesNoNotes();
 
 	testFmNote();
+
+	testLinkedVoiceSetIsAskedOfTheDecoder();
+	testOpnaRhythmRowIsCutFromItsRom();
+	testOpmPatchUsesTheChipsOwnStride();
 	testFmSilentCarrier();
 	testFmAlgorithmDecidesTheCarrier();
 	testFmBlockIsAnOctave();
@@ -7881,6 +8907,12 @@ int main (void){
 	testYm2612DacWindow();
 	testY8950CpuFedStream();
 	testY8950AdpcmRow();
+	testOpllVariantReachesTheDecoder();
+	testOpllPatchIsTheInstrumentByte();
+	testOpl2PatchIsBothOperators();
+	testOpl3PatchCarriesBothWaveforms();
+	testYmf278bWavetableVoice();
+	testYmf278bRamWave();
 	testOpnThreeChannels();
 	testOpnChannelFamilies();
 	testOpnAdpcmBShape();
@@ -7975,8 +9007,16 @@ int main (void){
 	testOpxGroupLevelMutes();
 	testOpxBlockIsAnOctave();
 	testOpxSyncOneCopiesToThePair();
-	testOpxPcmIsAOneShot();
+	testOpxPcmFollowsTheKey();
+	testOpxPcmSampleIsMeasured();
+	testOpxPcmTwelveBitDecodes();
+	testOpxCapturePatch();
+	testOpxSyncOnePairsAreSeparatePatches();
+	testOpxSyncChangeKeepsTheRows();
 	testOpxPcmBanksAreIndependent();
+	testOpxRowNames();
+	testOpxPlanMatchesRows();
+	testOpxCarrierAgreesWithAudible();
 
 	testC140Note();
 	testC140EndAddressSetsTheLength();
@@ -8096,6 +9136,7 @@ int main (void){
 	testNesDpcmSampleIdentity();
 	testNesNoisePitch();
 	testNesPulseHitCount();
+	testNesSweepSilenceIsPerFrame();
 	testChannelFromChip();
 
 	std::printf ("Result    : %s\n", failures == 0 ? "PASS" : "FAILURES");

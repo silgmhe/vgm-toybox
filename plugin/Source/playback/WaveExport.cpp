@@ -1,6 +1,8 @@
 #include "WaveExport.h"
 
 #include "WaveShape.h"
+#include "WaveformSource.h"
+#include "chips/VoicePatch.h"
 
 #include <algorithm>
 #include <chrono>
@@ -116,16 +118,32 @@ namespace
 
 		return out;
 	}
+
+	/** **A low-pass for computed notes, run before the decimation above.**
+
+		`heldAt` is nearest-neighbour on purpose - for a recording, the code values *are* the truth and
+		interpolating between them invents levels the hardware never produced. **A chip simulation is
+		the opposite case**: its samples are a dense description of a continuous waveform, and dropping
+		every handler of them without filtering folds everything above the new Nyquist back into the
+		audible band. Rendered at 55 556 Hz and written at 48 000, that is 24 - 27.8 kHz landing on top
+		of the note: a hiss, reported as one on every FM export.
+
+		A windowed sinc rather than a moving average: the aliasing band is narrow (about 3.8 kHz), and a
+		box filter wide enough to reach it would also take the top two octaves of the timbre with it.
+		Forty percent of the target rate is the cut-off - below the 24 kHz Nyquist of a 48 kHz file, and
+		above anything an FM patch puts real energy in.
+
+		**Only the note path uses this.** `writeSampleWav` keeps `heldAt` alone, which is the whole
+		reason the two paths exist apart.
+	*/
 }
 
 std::vector<float> cycleOf (const ChannelState& channel)
 {
-	if (channel.waveValues ().size () >= 2)
-	{
-		return channel.waveValues ();
-	}
-
-	return waveform::cycleFor (channel.waveKind, channel.duty, channel.shapeParameter);
+	// **One function, two callers** - see WaveformSource.h. The window and this exporter must never
+	// disagree about what the channel's waveform is, and the way to guarantee that is to ask the
+	// same question in the same place rather than to keep two answers in step.
+	return waveformOf (channel);
 }
 
 bool hasPeriodicShape (const ChannelState& channel)
@@ -328,9 +346,103 @@ namespace
 	}
 }
 
-bool writeCycleWav (const ChannelState& channel, const std::string& path,
-					ExportMode mode, double seconds, int bits)
+/** **A note is neither a cycle nor a recording.**
+
+	A cycle is repeated to fill the requested duration and its sample rate is *derived* from its
+	length. A recording carries the rate the chip read it at. A note already has its own duration -
+	one pass of the envelope - so both rules are wrong for it: repeating it plays the attack over
+	and over, and deriving a rate from three thousand samples puts it somewhere near 140 MHz, which
+	is a very short sound at a very high pitch. That was the first version's output.
+
+	So it is written once, at the rate it was computed.
+*/
+bool writeNoteFile (const ChannelState& channel, const std::string& path, int bits,
+					double targetRate)
 {
+	if (channel.noteWaveform == nullptr || channel.noteWaveform->empty ())
+	{
+		return false;
+	}
+
+	const auto depth = (bits == kNativeBits) ? 16 : std::clamp (bits, 1, kMaxBits);
+	auto values = *channel.noteWaveform;
+
+	// **The rate the note was actually rendered at**, and if nobody recorded one, the rate its chip
+	// produces - not a guess. The fallback used to be a constant 8 000, which is the panel's rate and
+	// therefore exactly the lie the comment on this line warns about: a file declaring 8 kHz about
+	// samples made at 53 267 is not a small mistake, and the chip's own rate is knowable from the
+	// patch standing right there.
+	const auto source = (channel.noteWaveformRate > 0.0f) ? (double) channel.noteWaveformRate
+		: (channel.voicePatch != nullptr ? chips::noteRateFor (channel.voicePatch->model) : 0.0);
+
+	// Nothing to declare: writing it anyway would put a number in the header that no one chose.
+	if (source <= 0.0)
+	{
+		return false;
+	}
+	const auto target = (targetRate > 0.0) ? targetRate : source;
+
+	// **Filtered before it is thinned, and this is where a note differs from a recording.** A chip
+	// simulation at 55 556 Hz carries harmonics up to 27.8 kHz; dropping two thirds of the samples
+	// to reach 48 000 folds everything above 24 kHz back into the audible band, which is the hiss
+	// every FM export had. `writeSampleWav` keeps the nearest-neighbour rule - for a recording the
+	// code values are the truth.
+	//
+	// **Before quantisation**, because the filter works on the continuous values: rounding first and
+	// filtering after would round twice, and the second rounding is not the one the depth asked for.
+	values = lowPassedForDecimation (values, source, target);
+
+	// **A mono chip sounds twice as loud as one channel of it.** The YM2203 has a single output; the
+	// player fans it out to both channels, so the same patch measured in a mixer reads 6 dB above a
+	// file that holds one channel - reported as "playback is louder than the export", and confirmed by
+	// comparing two exports: a YM2203 and a YM2151 of the same kind both peaked at 0.175, and only the
+	// mono one sounded quiet.
+	//
+	// **A fixed gain, not normalisation.** It does not follow the note's peak, so a quiet patch stays
+	// quiet relative to a loud one - the reason normalisation was removed from this path.
+	//
+	// The OPL2 family is mono as well and will need this when it can export a computed note at all;
+	// it is listed by model rather than by "channels == 1" because the engine has no such field.
+	const bool monoChip = channel.voicePatch != nullptr
+						  && channel.voicePatch->model == chips::ChipModel::ym2203;
+
+	if (monoChip)
+	{
+		// **Not clamped, and that is deliberate.** These files are 32-bit float, which carries values
+		// past full scale exactly; a patch that already peaked above half therefore writes above
+		// 0 dBFS and comes back with one fader move in the DAW. Clamping would instead bake in
+		// saturation distortion, which nothing downstream can undo - a loss traded for a gain that
+		// was never lost.
+		for (auto& sample : values)
+		{
+			sample *= 2.0f;
+		}
+	}
+
+	if (depth > 0)
+	{
+		for (auto& sample : values)
+		{
+			sample = quantiseSample (sample, depth);
+		}
+	}
+
+	// Still held rather than interpolated on the way down - the filter above has already removed what
+	// would alias, and inventing points between the survivors would soften the attack for nothing.
+	const auto held = heldAt (values, source, target);
+
+	return writeFloat32Wav (path, held, (uint32_t) std::lround (target), std::string ());
+}
+
+bool writeCycleWav (const ChannelState& channel, const std::string& path,
+					ExportMode mode, double seconds, int bits, double targetRate)
+{
+	// A computed note goes out as itself - see writeNoteFile for why the cycle rules do not apply.
+	if (channel.noteWaveform != nullptr && ! channel.noteWaveform->empty ())
+	{
+		return writeNoteFile (channel, path, bits, targetRate);
+	}
+
 	const auto cycle = cycleOf (channel);
 
 	if (cycle.size () < 2)
@@ -418,6 +530,16 @@ std::string legalFileName (const std::string& name)
 
 bool hasSomethingToWrite (const ChannelState& channel)
 {
+	// **A row that cannot be heard has nothing to write.** On the YMF271 a row is a slot, and an
+	// operator whose output only modulates another one still has a pitch, a key and a synthesised
+	// cycle - `hasPeriodicShape` below would happily hand one over. Nothing plays it, so a drag
+	// would produce a file the song never contains. `audible` is true for every other chip's
+	// channels, which is why this costs them nothing.
+	if (! channel.audible)
+	{
+		return false;
+	}
+
 	// A sample is one thing and a period is another, and a channel has one or the other. Neither
 	// means no file: MMC5's PCM before anything was captured is the case that reaches here most.
 	return isSampledChannel (channel) || hasPeriodicShape (channel);
@@ -562,12 +684,12 @@ ShapeWrite writeChannelShape (const ChannelState& channel, const std::string& pa
 														 : ShapeWrite::failed;
 	}
 
-	return writeCycleWav (channel, path, mode, seconds, bits) ? ShapeWrite::written
-															  : ShapeWrite::failed;
+	return writeCycleWav (channel, path, mode, seconds, bits, targetRate) ? ShapeWrite::written
+																		 : ShapeWrite::failed;
 }
 
 ExportOutcome exportWavetables (const ChipStateSnapshot& snapshot, const std::string& folder,
-								ExportMode mode, double seconds, int bits)
+								 ExportMode mode, double seconds, int bits, double targetRate)
 {
 	ExportOutcome outcome;
 	outcome.channelsSeen = (int) snapshot.channels.size ();
@@ -607,7 +729,11 @@ ExportOutcome exportWavetables (const ChipStateSnapshot& snapshot, const std::st
 
 		// `nothingToWrite` cannot happen here: the check above already took that branch, which is
 		// what keeps it from taking a name on the way out.
-		if (writeChannelShape (channel, path, mode, seconds, bits) == ShapeWrite::written)
+		//
+		// **The same `targetRate` the drag path passes.** Without it this wrote at whatever rate the
+		// samples happened to be made at, so a YM2151 row exported at 55 930 from here and 48 000
+		// from a drag - and the drag's own comment claimed the two could not differ.
+		if (writeChannelShape (channel, path, mode, seconds, bits, targetRate) == ShapeWrite::written)
 		{
 			++outcome.written;
 		}

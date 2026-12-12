@@ -615,25 +615,23 @@ void PlaybackEngine::requestPositionSeconds (double seconds)
 	const double target = duration > 0.0 ? juce::jlimit (0.0, duration, seconds)
 										 : juce::jmax (0.0, seconds);
 
-	// One player per track means one replay per track, and an NSF cannot be seeked into - the
-	// driver has to run from its beginning to the target. On a thirteen-track file that is seconds
-	// of work, so it happens on the worker: the request is published, the transport draws it, and
-	// the audio thread renders silence until the players have caught up (it cannot take the lock
-	// while the worker holds it, which is the same behaviour as before - minus the frozen window).
-	if (playerCount.load () > 1)
-	{
-		positionSeconds.store (target);
-		finished.store (false);
-		midiResetGeneration.fetch_add (1);
+	// **Always on the worker, because "one player" does not mean "cheap".** A backend that cannot be
+	// seeked into has to run the driver from its beginning to the target, and an in-place backend
+	// does that with a single player - so the count says nothing about the cost. It used to be
+	// `playerCount > 1`, which left every NSF seek on the message thread: dragging the bar across a
+	// long song froze the window for seconds and then jumped, and the in-place path is exactly the
+	// one-player case.
+	//
+	// The request is published, the transport draws the target immediately, and the audio thread
+	// renders silence until the player has caught up - it cannot take the lock while the worker
+	// holds it, which is what a frozen window was buying instead.
+	positionSeconds.store (target);
+	finished.store (false);
+	midiResetGeneration.fetch_add (1);
 
-		seekTargetSeconds.store (target);
-		seekRequested.store (true);
-		seekCv.notify_one ();
-		return;
-	}
-
-	const juce::ScopedLock sl (lock);
-	setPositionSecondsLocked (target);
+	seekTargetSeconds.store (target);
+	seekRequested.store (true);
+	seekCv.notify_one ();
 }
 
 void PlaybackEngine::seekAllPlayersTo (double target)
@@ -835,7 +833,7 @@ void PlaybackEngine::setSourceGain (float linear)
 
 	for (auto& player : trackPlayers)
 	{
-		if (player != nullptr) { player->setOutputGain (sourceGain.load ()); }
+		player->setOutputGain (sourceGain.load ());
 	}
 }
 
@@ -1100,12 +1098,23 @@ void PlaybackEngine::applyTrackIsolationTo (bool mixerEnabled,
 		return;
 	}
 
+	// **Only when there really is one player per track.** `setTrackAudible (id, true)` means "this
+	// instance is that one track", which is only true for `IsolationMode::multiInstance`. An
+	// in-place backend hands every track to a single player, so telling that player "you are track
+	// 1" makes it solo channel 0 and mute the rest - and nothing ever tells it otherwise, because
+	// solo is applied at the mix stage and never pushed back down.
+	//
+	// Measured on an NSF: the whole mix went silent the moment the mixer was switched on, and the
+	// player's `soloTrack` stayed at 0 for the rest of the session. The load path guarded this with
+	// `perTrack`; the rebuild path did not, which is why it took a mode switch to trigger.
+	if (players.size() != layout.size())
+	{
+		return;
+	}
+
 	for (size_t t = 0; t < players.size(); ++t)
 	{
-		if (t < layout.size())
-		{
-			players[t]->setTrackAudible (layout[t].id, true);
-		}
+		players[t]->setTrackAudible (layout[t].id, true);
 	}
 }
 
@@ -1214,7 +1223,11 @@ PlaybackEngine::LoadedSong PlaybackEngine::buildSong (const BuildConfig& config,
 
 	for (size_t i = 0; i < playersWanted; ++i)
 	{
-		auto player = pending.song->createPlayer (errorMessage);
+		auto player = pending.song->createPlayer ((int) i, errorMessage);
+
+		// **Null now means one thing only: the load failed.** A track with nothing to play gets a
+		// `SilentTrackPlayer` from the backend instead, so every entry in this list is a real
+		// object and no caller has to ask whether one exists.
 		if (player == nullptr)
 		{
 			pending.players.clear();
@@ -1230,6 +1243,7 @@ PlaybackEngine::LoadedSong PlaybackEngine::buildSong (const BuildConfig& config,
 	{
 		applyTrackIsolationTo (config.mixerEnabled, pending.layout, pending.players);
 	}
+
 	applyChipMutesTo (pending.chips, pending.players);
 
 	return pending;
@@ -1252,7 +1266,7 @@ void PlaybackEngine::installSong (LoadedSong&& built)
 
 	for (auto& player : trackPlayers)
 	{
-		if (player != nullptr) { player->setOutputGain (sourceGain.load ()); }
+		player->setOutputGain (sourceGain.load ());
 	}
 	trackLayout = std::move (built.layout);
 	tracks = std::move (built.tracks);
@@ -1669,7 +1683,7 @@ void PlaybackEngine::render (const playback::OutputBusBuffers* buses, int numBus
 		// `LibvgmTrackPlayer::pendingHits` and docs/memo/2026-11-01-visualisation-traps.md.
 		std::unique_lock<std::mutex> guard (stateMutex, std::try_to_lock);
 
-		if (guard.owns_lock () && ! trackPlayers.empty () && trackPlayers[0] != nullptr)
+		if (guard.owns_lock () && ! trackPlayers.empty ())
 		{
 			trackPlayers[0]->captureState (stateSnapshot);
 		}
@@ -2342,6 +2356,20 @@ bool PlaybackEngine::captureChipState (playback::ChipStateSnapshot& snapshot) co
 
 	snapshot = stateSnapshot;
 	return snapshot.valid;
+}
+
+chips::RenderedNote PlaybackEngine::renderNoteAt (int trackIndex, double hz,
+												  const chips::VoicePatch* patch,
+												  const chips::NoteRenderShape& shape) const
+{
+	if (trackIndex < 0 || trackIndex >= (int) trackPlayers.size ())
+	{
+		return {};
+	}
+
+	const auto* player = trackPlayers[(size_t) trackIndex].get ();
+
+	return player->renderNoteAt (trackIndex, hz, patch, shape);
 }
 
 int PlaybackEngine::readScope (float* dest, int maxSamples) const

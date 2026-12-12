@@ -1,5 +1,12 @@
 #include "LibvgmSongInstance.h"
 
+#include "playback/SilentTrackPlayer.h"
+
+#include "settings/SettingsDefaults.h"
+#include "settings/SettingsStore.h"
+
+#include "chips/Ymf271Tables.h"
+
 #include "X1010Samples.h"
 #include "C140Samples.h"
 #include "C352Samples.h"
@@ -222,6 +229,30 @@ bool LibvgmSongInstance::prepare (double hostSampleRate, int newMaxBlockSize, ju
 			track.midiCapability = playback::MidiCapability::unavailable;
 		}
 	}
+	else
+	{
+		// **Which tracks the song writes to, decided from the parsed stream.**
+		//
+		// A track that never appears in it never plays, so nothing is built for it - and on a song
+		// with eighty channels of which three sound, that is the difference between eighty
+		// emulations and three. The row stays in the mixer; only the player behind it is skipped.
+		//
+		// **This judges a track by whether the decoder produced any note for it**, which is only as
+		// trustworthy as the decoders are. It was wrong once: `NesApuDecoder` left a pulse channel
+		// marked muted after a single sweep overflow, so `01 Good Morning`'s Square 1 sounded while
+		// producing no events, and the track was replaced with silence. That decoder is fixed. A
+		// future chip with the same kind of sticky state would fail the same way - if a song is ever
+		// seen with an empty row that should play, this is the first place to look.
+		trackProducedEvents.assign (tracks.size (), false);
+
+		for (const auto& event : midiSequence->events)
+		{
+			if (event.sourceTrack < trackProducedEvents.size ())
+			{
+				trackProducedEvents[(size_t) event.sourceTrack] = true;
+			}
+		}
+	}
 	// The samples this song starts, taken from the same bytes the players load. A VGM says what it
 	// plays in its command stream, so this is one walk with no emulation - unlike the NSF path,
 	// which has to run the song to find out.
@@ -231,8 +262,6 @@ bool LibvgmSongInstance::prepare (double hostSampleRate, int newMaxBlockSize, ju
 	// already filled deviceInfo.
 	const bool hasNes = std::any_of (deviceInfo.begin (), deviceInfo.end (),
 									 [] (const PLR_DEV_INFO& device) { return device.type == DEVID_NES_APU; });
-
-
 
 	// The same walk the MIDI path makes, kept because the display needs it while the song plays.
 	// Failure leaves it null and the panel draws nothing, which is the same answer that path gives
@@ -250,7 +279,6 @@ bool LibvgmSongInstance::prepare (double hostSampleRate, int newMaxBlockSize, ju
 		{
 			songIr = std::make_shared<const midi::SongIr> (std::move (parsed));
 		}
-
 	}
 
 	// One list, because the menu exports one folder: which chip a sample came from is in its name.
@@ -411,7 +439,7 @@ bool LibvgmSongInstance::prepare (double hostSampleRate, int newMaxBlockSize, ju
 	}
 
 	probe->setSamples (dpcmSamples);
-	probe->setReplaySource (songIr, deviceInfo, dacTable);
+	probe->setReplaySource (songIr, deviceInfo, dacTable, &romCache);
 	probe->setTrackList (&tracks);	// setTrackAudible() resolves the track through this list
 
 	// **What each channel makes its sound with**, for the mixer's type icon. Here and not in
@@ -495,11 +523,6 @@ struct SongDescription
 SongDescription describeSong (LibvgmTrackPlayer* probe)
 {
 	SongDescription result;
-
-	if (probe == nullptr)
-	{
-		return result;
-	}
 
 	if (probe == nullptr)
 	{
@@ -615,6 +638,18 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 		const char** channelNames = (decl != nullptr && decl->channelNames != nullptr)
 									  ? decl->channelNames (device.devCfg) : nullptr;
 
+		// **How many of this device's channels are FM**, for the fallback name below. The plan is
+		// already the one authority on the channel counts, so this reads it instead of naming device
+		// ids here.
+		//
+		// **`melodicCount` alone is not that number.** It answers "carries a pitch", and a sample
+		// voice with a pitch register carries one too - C352's plan is `{32, 0, 0}`, so every one of
+		// its 32 sample voices was drawn as `FM 1..32` on a chip with no FM in it. `carriesFm` is the
+		// separate question, and the two are multiplied rather than assumed equal.
+		const midi::ChipKind deviceKind = chipKindForDevice (device.type);
+		const midi::ChannelPlan plan = midi::channelPlanFor (deviceKind);
+		const int fmChannels = midi::carriesFm (deviceKind) ? plan.melodicCount : 0;
+
 		juce::String groupName = [&device]
 		{
 			const char* deviceName = SndEmu_GetDevName (device.type, 0x01, device.devCfg);
@@ -628,15 +663,19 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 
 		const bool isolatable = isIsolatable (device);
 
+
 		// `sourceId` and `deviceChannel` are what identify the voice: `device.id` is the head's, which a
 		// linked voice set shares, and `channelIndex` is the song-wide number. Both are known here and
 		// nowhere downstream, so they are written down rather than reconstructed later.
-		const auto addTrack = [&result, &device, deviceIndex, &groupName] (int channelIndex,
-																			const juce::String& name,
-																			bool trackIsolatable,
-																			playback::DeviceId sourceId,
-																			int deviceChannel,
-																			uint16_t sourceType)
+		const auto addTrack = [&result, &device, deviceIndex] (int channelIndex,
+																 const juce::String& name,
+																 bool trackIsolatable,
+																 playback::DeviceId sourceId,
+																 int deviceChannel,
+																 uint16_t sourceType,
+																 const juce::String& trackGroup,
+																 const PLR_DEV_INFO& capabilityDevice,
+																 int capabilityChannel)
 		{
 			playback::TrackInfo track;
 			track.id = (playback::TrackId) result.tracks.size();	// the handle the core passes back
@@ -648,23 +687,77 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 			track.deviceChannel = deviceChannel;
 			track.sourceDeviceType = sourceType;
 			track.name = name;
-			track.groupName = groupName;
-			track.midiCapability = midiCapabilityFor (device, channelIndex);
+			track.groupName = trackGroup;
+			// **Capability belongs to the source device, not to the head.** A linked YMF262 has
+			// its own 18+5 plan; asking the parent's 24-voice plan about channel 24 answered
+			// "unavailable" and would have left every FM row out of the MIDI grid.
+			track.midiCapability = midiCapabilityFor (capabilityDevice, capabilityChannel);
 			result.tracks.push_back (std::move (track));
 		};
 
 		if (! isolatable)
 		{
-			addTrack (-1, "All", false, device.id, -1, device.type);
+			addTrack (-1, "All", false, device.id, -1, device.type, groupName, device, -1);
 		}
 		else
 		{
 			for (int channel = 0; channel < channelCount; ++channel)
 			{
-				const juce::String name = (channelNames != nullptr && channelNames[channel] != nullptr)
-											? juce::String (channelNames[channel])
-											: ("Ch " + juce::String (channel + 1));
-				addTrack (channel, name, true, device.id, channel, device.type);
+				// **A chip with no name table still gets a useful name.** The Nuked OPM ships no
+				// `channelNames`, so its eight rows read `Ch 1`-`Ch 8`; the plan says they are all
+				// FM, which is what the row is really about. Keyed on the plan rather than on a
+				// device id, so the OPL family and the OPX arrive here the same way.
+				// **The YMF278B's 24 declared channels are the wavetable half.** libvgm hands the
+				// FM half to a linked YMF262 child, which now gets its own rows below; the parent's
+				// channels are all sample voices, and calling them `FM` was the naming mistake this
+				// branch replaces. Every other chip's channels fall inside the plan, so the special
+				// case is inert for them.
+				// **The OPL family's own name table is bare numbers** ("1".."9"), which tells a reader
+				// less than the fallback below does. Every other FM chip here either ships no table
+				// or ships names this code would not improve on, so the table is used only where it
+				// says more than "FM 1". The percussion rows keep whatever the table calls them -
+				// "Bass Drum" is a name, "10" is not.
+				const bool tableNames
+					= channelNames != nullptr
+					  && deviceKind != midi::ChipKind::ym2413
+					  && deviceKind != midi::ChipKind::ym3812
+					  && deviceKind != midi::ChipKind::ym3526
+					  && deviceKind != midi::ChipKind::y8950
+					  && deviceKind != midi::ChipKind::ymf262
+					  && deviceKind != midi::ChipKind::ymf278b;
+
+				const int plannedChannels = plan.melodicCount + plan.oneShotCount + plan.tailMelodicCount;
+				const int beyondPlan = channel - plannedChannels;
+
+				juce::String name;
+
+				if (tableNames && channelNames[channel] != nullptr)
+				{
+					name = juce::String (channelNames[channel]);
+				}
+				else if (deviceKind == midi::ChipKind::ymf278b)
+				{
+					name = "WT " + juce::String (channel + 1);
+				}
+				else if (deviceKind == midi::ChipKind::ymf271)
+				{
+					// **The OPX's rows are slots, not voices.** Twelve groups of four, and what a
+					// slot is - a carrier, a modulator, a sample - depends on the group's sync mode,
+					// which the song can change while it plays. `组-槽` is the one name that stays
+					// true through that; see `docs/desgn/2026-12-08-ymf271-fm-visualisation.md`.
+					name = juce::String (chips::opx::rowName (channel));
+				}
+				else if (channel < fmChannels)
+				{
+					name = "FM " + juce::String (channel + 1);
+				}
+				else
+				{
+					name = "Ch " + juce::String ((beyondPlan >= 0 ? beyondPlan : channel) + 1);
+				}
+
+				addTrack (channel, name, true, device.id, channel, device.type, groupName, device,
+						  channel);
 			}
 		}
 
@@ -686,11 +779,49 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 
 			const int childChannels = channelCountOf (child);
 			const bool childIsolatable = isIsolatable (child);
+			const midi::ChipKind childKind = chipKindForDevice (child.type);
+
+			// **The group is the second block the user sees.** An OPL4's FM half is not more
+			// "YMF278B WT"; it is the linked YMF262, the same split MDPlayer draws.
+			juce::String childGroup = groupName;
+
+			if (childKind == midi::ChipKind::ymf262)
+			{
+				// The snapshots name both instances after their device declarations, so the FM
+				// rows must use the same name: "YMF262", not a second string for the same chip.
+				const char* childName = SndEmu_GetDevName (child.type, 0x01, child.devCfg);
+				childGroup = (childName != nullptr) ? juce::String (childName) : juce::String ("YMF262");
+			}
+
+			static const char* const kDrumNames[5] = { "Bass Drum", "Snare Drum", "Tom",
+														"Cymbal", "Hi-Hat" };
 
 			for (int channel = 0; channel < childChannels; ++channel)
 			{
-				addTrack (linkedBase + channel, "SSG " + juce::String (channel + 1), childIsolatable,
-						 child.id, channel, child.type);
+				juce::String childName;
+
+				if (childKind == midi::ChipKind::ymf262)
+				{
+					childName = channel < 18
+									? ("FM " + juce::String (channel + 1))
+									: juce::String (kDrumNames[juce::jlimit (0, 4, channel - 18)]);
+				}
+				else if (childKind == midi::ChipKind::ay8910)
+				{
+					childName = "SSG " + juce::String (channel + 1);
+				}
+				else if (child.devDecl != nullptr && child.devDecl->channelNames != nullptr
+						 && child.devDecl->channelNames (child.devCfg)[channel] != nullptr)
+				{
+					childName = child.devDecl->channelNames (child.devCfg)[channel];
+				}
+				else
+				{
+					childName = "Ch " + juce::String (channel + 1);
+				}
+
+				addTrack (linkedBase + channel, childName, childIsolatable, child.id, channel,
+						  child.type, childGroup, child, channel);
 			}
 
 			linkedBase += childChannels;
@@ -702,7 +833,7 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 }
 void LibvgmSongInstance::enumerate (void)
 {
-	const SongDescription described = describeSong (probe.get());
+	const SongDescription described = describeSong (probe.get ());
 
 	info = described.info;
 	tracks = described.tracks;
@@ -724,8 +855,35 @@ playback::BackendCapabilities LibvgmSongInstance::getCapabilities (void) const
 	return caps;
 }
 
-std::unique_ptr<playback::ITrackPlayer> LibvgmSongInstance::createPlayer (juce::String& errorMessage)
+std::unique_ptr<playback::ITrackPlayer> LibvgmSongInstance::createPlayer (int trackIndex,
+																		 juce::String& errorMessage)
 {
+	// **A track the song never writes to gets no player.** Null with an empty message is the
+	// "nothing to play" answer - see `ISongInstance::createPlayer`. The row stays, so the mixer
+	// still lists it and its controls still work; what is skipped is a whole emulation, every
+	// chip's private state and its sample ROM, spent on producing silence.
+	//
+	// **Except the first one.** `PlaybackEngine` reads `trackPlayers[0]` as the song's aggregate -
+	// that player is what `captureState` asks for every channel's register state, which is how the
+	// keyboard page shows eighty rows while the mixer plays three. Skipping it would leave the
+	// display with no source at all, so track zero is built whatever it contains.
+	//
+	// **A silent track still gets a player.** Returning null would move "does this track have a
+	// player" into every caller, and those checks get found one crash at a time - see
+	// `SilentTrackPlayer` for the alternative that was chosen instead.
+	//
+	// **The decision is the user's to overrule.** This reads the note list, and a note list is a
+	// guess: a channel holding one pitch produces no events while it plays. That guess was wrong
+	// once and cost a track its sound with nothing on screen to say why, so the settings page can
+	// turn it off - and then every declared channel gets an emulation, at the cost this exists to
+	// avoid. Read here rather than baked in at load so the switch is applied by the next load.
+	if (trackIndex > 0 && settings::SettingsStore::getInstance ().getVgmSkipSilentTracks ()
+		&& (size_t) trackIndex < trackProducedEvents.size ()
+		&& ! trackProducedEvents[(size_t) trackIndex])
+	{
+		return std::make_unique<playback::SilentTrackPlayer> ();
+	}
+
 	auto player = std::make_unique<LibvgmTrackPlayer>();
 	player->prepare (sampleRate, maxBlockSize);
 
@@ -736,7 +894,7 @@ std::unique_ptr<playback::ITrackPlayer> LibvgmSongInstance::createPlayer (juce::
 
 	player->setTimeline (loopCount, fadeSeconds);
 	player->setSamples (dpcmSamples);
-	player->setReplaySource (songIr, deviceInfo, dacTable);
+	player->setReplaySource (songIr, deviceInfo, dacTable, &romCache);
 	player->setTrackList (&tracks);
 	return player;
 }

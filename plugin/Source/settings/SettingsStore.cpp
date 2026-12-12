@@ -49,6 +49,8 @@ namespace
 	constexpr const char* kDragCleanupKey = "export.dragCleanup";
 	constexpr const char* kDragRetentionKey = "export.dragRetentionHours";
 	constexpr const char* kNsfOutputGainKey = "nsf.outputGainDb";
+	constexpr const char* kNsfNonlinearKey = "nsf.nonlinearMixer";
+	constexpr const char* kVgmSkipSilentKey = "vgm.skipSilentTracks";
 	constexpr const char* kContentViewKey = "ui.view";
 	constexpr const char* kKeyboardRangeHintsKey = "keyboard.rangeHints";
 	constexpr const char* kKeyboardStartNoteKey = "keyboard.startNote";
@@ -598,6 +600,76 @@ void SettingsStore::setKeyboardNoteHoldMs (int milliseconds)
 	}
 }
 
+int SettingsStore::getFmSustainMs (void) const
+{
+	const auto* setting = numericSetting ("fm.sustainMs");
+	return setting != nullptr ? getNumericSetting (*setting) : fm::defaultSustainMs;
+}
+
+void SettingsStore::setFmSustainMs (int milliseconds)
+{
+	if (const auto* setting = numericSetting ("fm.sustainMs"))
+	{
+		setNumericSetting (*setting, milliseconds);
+	}
+}
+
+int SettingsStore::getFmReleaseMs (void) const
+{
+	const auto* setting = numericSetting ("fm.releaseMs");
+	return setting != nullptr ? getNumericSetting (*setting) : fm::defaultReleaseMs;
+}
+
+void SettingsStore::setFmReleaseMs (int milliseconds)
+{
+	if (const auto* setting = numericSetting ("fm.releaseMs"))
+	{
+		setNumericSetting (*setting, milliseconds);
+	}
+}
+
+bool SettingsStore::getFmNormalise (void) const
+{
+	return file != nullptr ? file->getBoolValue ("fm.normalise", fm::normalise)
+						   : fm::normalise;
+}
+
+void SettingsStore::setFmNormalise (bool shouldNormalise)
+{
+	if (file != nullptr)
+	{
+		file->setValue ("fm.normalise", shouldNormalise);
+	}
+}
+
+bool SettingsStore::getFmExportAtPlayedPitch (void) const
+{
+	return file != nullptr ? file->getBoolValue ("fm.exportAtPlayedPitch", fm::exportAtPlayedPitch)
+						   : fm::exportAtPlayedPitch;
+}
+
+void SettingsStore::setFmExportAtPlayedPitch (bool atPlayedPitch)
+{
+	if (file != nullptr)
+	{
+		file->setValue ("fm.exportAtPlayedPitch", atPlayedPitch);
+	}
+}
+
+int SettingsStore::getFmFixedNote (void) const
+{
+	const auto* setting = numericSetting ("fm.note");
+	return setting != nullptr ? getNumericSetting (*setting) : fm::defaultFixedNote;
+}
+
+void SettingsStore::setFmFixedNote (int note)
+{
+	if (const auto* setting = numericSetting ("fm.note"))
+	{
+		setNumericSetting (*setting, note);
+	}
+}
+
 int SettingsStore::getKeyboardStartNote (void) const
 {
 	const int stored = file != nullptr ? file->getIntValue (kKeyboardStartNoteKey, keyboard::defaultStartNote) : keyboard::defaultStartNote;
@@ -654,6 +726,41 @@ void SettingsStore::setNsfOutputGainDb (int decibels)
 	if (file != nullptr && clamped != getNsfOutputGainDb ())
 	{
 		file->setValue (kNsfOutputGainKey, clamped);
+	}
+
+	broadcastChange ();
+}
+
+bool SettingsStore::getNsfNonlinearMixer (void) const
+{
+	// Absent means off, like every other default in this file. Someone who wants the hardware's
+	// curve turns it on once and it is stored; someone who never touches the page gets rows that
+	// stand alone, which is what the split view is for.
+	return file != nullptr ? file->getBoolValue (kNsfNonlinearKey, nsf::nonlinearMixer)
+						   : nsf::nonlinearMixer;
+}
+
+void SettingsStore::setNsfNonlinearMixer (bool enabled)
+{
+	if (file != nullptr && enabled != getNsfNonlinearMixer ())
+	{
+		file->setValue (kNsfNonlinearKey, enabled);
+	}
+
+	broadcastChange ();
+}
+
+bool SettingsStore::getVgmSkipSilentTracks (void) const
+{
+	return file != nullptr ? file->getBoolValue (kVgmSkipSilentKey, libvgm::skipSilentTracks)
+						   : libvgm::skipSilentTracks;
+}
+
+void SettingsStore::setVgmSkipSilentTracks (bool enabled)
+{
+	if (file != nullptr && enabled != getVgmSkipSilentTracks ())
+	{
+		file->setValue (kVgmSkipSilentKey, enabled);
 	}
 
 	broadcastChange ();

@@ -79,6 +79,14 @@ typedef void (*DEVFUNC_WRITE_VOL_LR)(void* info, int32_t volL, int32_t volR);
 #define DEVRW_A16D16	0x22	// 16-bit address, 16-bit data
 #define DEVRW_BLOCK		0x80	// write sample ROM/RAM
 #define DEVRW_MEMSIZE	0x81	// set ROM/RAM size
+/** **A mute mask wider than 32 bits**, for a device whose voices are not its channels.
+
+	The YMF271 has 12 groups but 48 slots, and a slot is what a listener hears separately - two
+	operators of a four-operator voice never sound on their own, but the four samples of a PCM
+	group do. `DEVRW_ALL` carries one `uint32_t`, which cannot address 48 slots; this carries a
+	`uint64_t` through the same `RWF_CHN_MUTE | RWF_WRITE` path.
+*/
+#define DEVRW_SLOTMUTE	0x82	// set slot mute mask, 64 bits
 // chip setting DEVRW constants
 #define DEVRW_VALUE		0x00
 #define DEVRW_ALL		0x01

@@ -19,7 +19,10 @@
 
 - 评估什么 ✓：上游 release notes 里是否有**崩溃 / 越界 / 格式兼容**类修复 ✓ —— 这几类直接等于"某些歌能不能打开" ✓；
 - 每次同步必须过**四个门禁** ✓：`vgm_mixer_test`（**−1000.00 dB 逐样本** ✓）、`vgm_core_test` ✓、`vgm_ui_test` ✓、`vgm_app_test` 的脚本 ✓，外加 standalone 冒烟 ✓；
-- **本地补丁**必须记录在 `libs/libvgm/PATCHES.md` ✓（**目前：无本地补丁** ✓ —— 一旦新增，同一提交里补上这个文件 ✓）；
+- **本地补丁**必须记录在 `libs/libvgm/PATCHES.md` ✓（**目前有三处** ✓，2026-12-08 的 OPX 工作引入 ✓：
+  `emu/cores/ymf271.c` 的 48 通道与按槽静音 ✓、`emu/EmuStructs.h` 的 `DEVRW_SLOTMUTE` ✓、
+  `player/vgmplayer.cpp` 的 `RefreshMuting` 特例 ✓ —— 同步上游后按该文件逐条重打，并跑它列出的
+  OPX 断言 ✓）；
 - 同步**单独成一个提交** ✓（不与功能混合 ✓），提交信息写明上游版本与门禁结果 ✓；
 - **本地改动记录** ✓（2026-10-17 ✓）：vendored 树**只保留 CMake** 这一套构建系统 ✓ —— 移除了上游的 `*.vcxproj`（含 `.filters` ✓）、`libVgmTest.sln` ✓、`Makefile` ✓、`Dockerfile` ✓、`Compiling.txt` ✓，以及**嵌套的 `.github/`**（workflow + action ✓ —— GitHub 只执行**仓库根目录**的 workflow ✗，子目录里的永不运行 ✓），和它们专用的预编译 zlib 库 `libs/libvgm/libs/lib/` ✓（MSVC 6 / 2010 时代的产物 ✗，`zlib.txt` 里自己写着 ✓，而 CMake **零引用** ✓ —— 我们的 zlib 由 CPM 从源码构建 ✓）。**保留的**都有引用 ✓：`libs/libvgm/libs/iconv/`（Windows 构建要用 ✓，`audio/CMakeLists.txt:167-176` 引用 ✓）、`include_mingw` / `include_vc` / `include_vc6` ✓、`cmake_modules/` ✓。**同步上游时这些文件会被带回来** ✓ → 按同样原则**再删一次** ✓，并确认 iconv 与那几个 include 目录仍在 ✓。
 

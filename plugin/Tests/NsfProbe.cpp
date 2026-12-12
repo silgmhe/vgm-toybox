@@ -21,6 +21,7 @@
 
 #include "backends/nsf/NsfPlayer.h"
 #include "formats/nsf/NsfFile.h"
+#include "playback/ChipState.h"
 
 int main (int argc, char** argv)
 {
@@ -47,6 +48,274 @@ int main (int argc, char** argv)
 	{
 		std::printf ("not an NSF: %s\n", error.c_str ());
 		return 1;
+	}
+
+	if (argc > 2 && std::string (argv[2]) == "--scan")
+	{
+		// **How long the walk actually takes.** The scan runs on its own thread, so it never blocks
+		// playback - but it is the thing the DPCM row waits for, and "analysing" lasts exactly that
+		// long. Measured here, synchronously, so the number is the pass itself rather than whatever
+		// a short test run happened to reach.
+		toybox::backends::nsf::NsfPlayer player (file, 44100.0);
+		auto handle = std::make_shared<toybox::backends::nsf::ScanHandle> ();
+		player.setScanHandle (handle);
+
+		const auto started = std::chrono::steady_clock::now ();
+		player.scanSong (300.0);
+		const auto elapsed = std::chrono::duration<double> (
+			std::chrono::steady_clock::now () - started).count ();
+
+		std::printf ("  scanSong(300 s) took %.2f s\n", elapsed);
+
+		if (auto result = handle->snapshot ())
+		{
+			const auto events = result->midiSequence != nullptr
+									? result->midiSequence->events.size () : 0;
+
+			std::printf ("  dpcm samples %zu  midi events %zu\n",
+						 result->sampleNotes.size (), events);
+		}
+
+		return 0;
+	}
+
+	if (argc > 2 && std::string (argv[2]) == "--order")
+	{
+		// **Which buffer belongs to which row.** `captureState` names the channels in the order the
+		// mixer lists them and `renderChannels` writes them by index; if the two disagree, every row
+		// plays its mirror image and nothing else notices - a consistent permutation still sums to
+		// the same mix, so `--check` cannot see it. It did: N106's mask bits ran backwards, and
+		// "Wave 8" in the mixer was "Wave 1" on the keyboard.
+		toybox::backends::nsf::NsfPlayer player (file, 44100.0);
+		player.start ();
+
+		constexpr int kChannels = 13;		// five 2A03 channels, then the N163's eight
+		constexpr int kBlock = 1024;
+		constexpr int kBlocks = 200;
+		constexpr int kFirstN163 = 5;
+
+		std::vector<std::vector<float>> stereo ((size_t) kChannels,
+											   std::vector<float> ((size_t) kBlock * 2));
+		std::vector<float*> buffers ((size_t) kChannels);
+
+		for (int c = 0; c < kChannels; ++c)
+		{
+			buffers[(size_t) c] = stereo[(size_t) c].data ();
+		}
+
+		double sumSq[kChannels] = {};
+		float peakFrequency[kChannels] = {};
+		std::string channelNames[kChannels];
+
+		toybox::playback::ChipStateSnapshot snapshot;
+
+		for (int b = 0; b < kBlocks; ++b)
+		{
+			const int rendered = player.renderChannels (buffers.data (), kChannels, kBlock);
+
+			if (rendered <= 0)
+			{
+				continue;
+			}
+
+			for (int i = 0; i < rendered; ++i)
+			{
+				for (int c = 0; c < kChannels; ++c)
+				{
+					const double v = (double) stereo[(size_t) c][(size_t) i * 2];
+					sumSq[c] += v * v;
+				}
+			}
+
+			// The peak rather than the last value: a channel that sounds for a moment and then
+			// rests still belongs to its row. Every tenth block keeps the cost down - captureState
+			// is the expensive side of this probe.
+			if (b % 10 != 0 && b != kBlocks - 1)
+			{
+				continue;
+			}
+
+			player.captureState (snapshot, false);
+
+			for (const auto& channel : snapshot.channels)
+			{
+				const int t = channel.trackIndex;
+
+				if (t < 0 || t >= kChannels)
+				{
+					continue;
+				}
+
+				channelNames[t] = channel.name;
+
+				if (channel.frequency > peakFrequency[t])
+				{
+					peakFrequency[t] = channel.frequency;
+				}
+			}
+		}
+
+		int disagreements = 0;
+
+		for (int t = kFirstN163; t < kChannels; ++t)
+		{
+			const double rms = std::sqrt (sumSq[t] / (double) (kBlock * kBlocks));
+			const bool named = peakFrequency[t] > 0.0f;		// the row says this channel has a pitch
+			const bool heard = rms > 1e-9;					// its buffer says something came out
+
+			std::printf ("  row %-2d %-8s freq %8.2f  rms %.6f  %s\n", t, channelNames[t].c_str (),
+						 (double) peakFrequency[t], rms, named == heard ? "ok" : "MISMATCH");
+
+			if (named != heard)
+			{
+				++disagreements;
+			}
+		}
+
+		std::printf ("  %s\n", disagreements == 0
+								 ? "order: every row's audio is in its own buffer"
+								 : "order: a row's audio is somewhere else - check the mask bits");
+
+		return disagreements == 0 ? 0 : 1;
+	}
+
+	if (argc > 2 && std::string (argv[2]) == "--poll")
+	{
+		// **The per-channel entry point has to look for the scan too.** It is the only entry point
+		// `inPlaceChannelMix` uses, and the poll used to live in `render()` alone - so a song that
+		// played through the mixer waited for a restart before its DPCM row lost the word
+		// "analysing".
+		toybox::backends::nsf::NsfPlayer player (file, 44100.0);
+		auto handle = std::make_shared<toybox::backends::nsf::ScanHandle> ();
+
+		player.setScanHandle (handle);
+		player.start ();
+
+		const bool before = player.isAnalysing ();
+
+		handle->publish (std::make_shared<const toybox::backends::nsf::ScanResult> ());
+
+		constexpr int kChannels = 13;
+		constexpr int kBlock = 1024;
+
+		std::vector<std::vector<float>> stereo ((size_t) kChannels,
+											   std::vector<float> ((size_t) kBlock * 2));
+		std::vector<float*> buffers ((size_t) kChannels);
+
+		for (int c = 0; c < kChannels; ++c)
+		{
+			buffers[(size_t) c] = stereo[(size_t) c].data ();
+		}
+
+		// Five blocks: past the 4096-sample poll interval, so the boundary is crossed at least once.
+		for (int i = 0; i < 5; ++i)
+		{
+			player.renderChannels (buffers.data (), kChannels, kBlock);
+		}
+
+		const bool after = player.isAnalysing ();
+
+		std::printf ("  before publish: analysing=%d\n", (int) before);
+		std::printf ("  after  publish: analysing=%d\n", (int) after);
+
+		const bool ok = before && ! after;
+		std::printf ("  %s\n", ok ? "poll: the per-channel path looks for the scan"
+								  : "poll: the per-channel path never saw the scan");
+
+		return ok ? 0 : 1;
+	}
+
+	if (argc > 2 && std::string (argv[2]) == "--vrc7cost")
+	{
+		// **What the keyboard page costs per audio block.** `PlaybackEngine` calls `captureState`
+		// once per block from the audio thread, so every rebuild that happens inside it is time
+		// taken from the render. This drives the same two calls at the same rhythm, so the numbers
+		// are the ones the audio thread would see rather than a guess about them.
+		toybox::backends::nsf::NsfPlayer player (file, 44100.0);
+		player.start ();
+
+		constexpr int kChannels = 13;
+		constexpr int kBlock = 1024;
+		constexpr int kBlocks = 400;
+
+		std::vector<std::vector<float>> stereo ((size_t) kChannels,
+											   std::vector<float> ((size_t) kBlock * 2));
+		std::vector<float*> buffers ((size_t) kChannels);
+
+		for (int c = 0; c < kChannels; ++c)
+		{
+			buffers[(size_t) c] = stereo[(size_t) c].data ();
+		}
+
+		toybox::playback::ChipStateSnapshot snapshot;
+
+		const auto started = std::chrono::steady_clock::now ();
+
+		// **The worst block, not the total.** Spreading work across blocks leaves the total where it
+		// was - the same six renders happen - and only the peak moves. A total would report the
+		// change as nothing.
+		double worstMs = 0.0;
+		int worstBlock = 0;
+
+		for (int b = 0; b < kBlocks; ++b)
+		{
+			const auto blockStart = std::chrono::steady_clock::now ();
+
+			player.renderChannels (buffers.data (), kChannels, kBlock);
+			player.captureState (snapshot);
+
+			const double ms = std::chrono::duration<double, std::milli> (
+				std::chrono::steady_clock::now () - blockStart).count ();
+
+			if (ms > worstMs)
+			{
+				worstMs = ms;
+				worstBlock = b;
+			}
+		}
+
+		const double wall = std::chrono::duration<double> (
+			std::chrono::steady_clock::now () - started).count ();
+
+		std::printf ("  %d blocks: %.2f s of audio in %.2f s wall (%.1f%% of real time)\n",
+					 kBlocks, kBlocks * (double) kBlock / 44100.0, wall,
+					 100.0 * wall / (kBlocks * (double) kBlock / 44100.0));
+		std::printf ("  worst block %d: %.2f ms  (one block is %.1f ms of audio)\n",
+					 worstBlock, worstMs, kBlock * 1000.0 / 44100.0);
+
+		return 0;
+	}
+
+	if (argc > 2 && std::string (argv[2]) == "--vrc7")
+	{
+		toybox::backends::nsf::NsfPlayer player (file, 44100.0);
+		player.start ();
+
+		std::vector<float> l (1024), r (1024);
+
+		for (int i = 0; i < 200; ++i)
+		{
+			player.render (l.data (), r.data (), 1024);
+		}
+
+		toybox::playback::ChipStateSnapshot snapshot;
+
+		if (! player.captureState (snapshot))
+		{
+			std::printf ("captureState reported nothing\n");
+			return 1;
+		}
+
+		for (const auto& channel : snapshot.channels)
+		{
+			std::printf ("  %-8s freq=%8.1f  noteWave=%s\n", channel.name.c_str (),
+						 (double) channel.frequency,
+						 channel.noteWaveform == nullptr
+							 ? "-"
+							 : std::to_string (channel.noteWaveform->size ()).c_str ());
+		}
+
+		return 0;
 	}
 
 	if (argc > 2 && std::string (argv[2]) == "--check")

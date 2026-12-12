@@ -9,6 +9,7 @@
 
 #include "ChipMemoryAssembly.h"
 #include "ChipWriteRouter.h"
+#include "Yrw801Rom.h"
 #include "VgmCommandReader.h"
 #include "formats/vgm/VgmSongLoader.h"
 #include "midi/NoteStream.h"
@@ -43,6 +44,7 @@
 #include "chips/Rf5c68Decoder.h"
 #include "chips/X1_010Decoder.h"
 #include "chips/Ymf271Decoder.h"
+#include "chips/Ymf278bDecoder.h"
 #include "chips/Ymz280bDecoder.h"
 #include "chips/Saa1099Decoder.h"
 #include "chips/Sn76489Decoder.h"
@@ -113,6 +115,18 @@ namespace
 				if (tracks[i].channelIndex >= 0)
 				{
 					trackByDeviceChannel[deviceChannelKey (tracks[i].deviceId, tracks[i].channelIndex)] = (int) i;
+				}
+
+				// **A linked voice set has an identity of its own.** The row's `deviceId` is the
+				// head (that is what the mixer mutes), but the decoder that produces its notes
+				// reports the child's id and a zero-based channel - the YMF262 FM half behind an
+				// OPL4, for instance. The source pair is the key that decoder's notes use. It is
+				// added only when the two ids differ: an SSG reported under the parent's id would
+				// otherwise overwrite the parent's channel 0.
+				if (tracks[i].deviceChannel >= 0 && tracks[i].sourceDeviceId != tracks[i].deviceId)
+				{
+					trackByDeviceChannel[deviceChannelKey (tracks[i].sourceDeviceId,
+															 tracks[i].deviceChannel)] = (int) i;
 				}
 			}
 		}
@@ -202,6 +216,7 @@ namespace
 			flushDecoded (router.decoder<chips::SegaPcmDecoder> (), ir, lastSampleTime);
 			flushDecoded (router.decoder<chips::Es5503Decoder> (), ir, lastSampleTime);
 			flushDecoded (router.decoder<chips::Ymf271Decoder> (), ir, lastSampleTime);
+			flushDecoded (router.decoder<chips::Ymf278bDecoder> (), ir, lastSampleTime);
 			flushDecoded (router.decoder<chips::Ymz280bDecoder> (), ir, lastSampleTime);
 
 			return std::move (stream);
@@ -494,7 +509,6 @@ namespace
 				return chips::OplDecoder::Variant::opll;
 
 			case DEVID_YMF262:
-			case DEVID_YMF278B:	// the OPL4's FM half is register-compatible with an OPL3
 				return chips::OplDecoder::Variant::opl3;
 
 			default:
@@ -525,18 +539,27 @@ namespace
 										  ? info.devCfg->clock
 										  : fallbackClock;
 
-				// the OPL4 clocks its linked OPL3 at 8/19 of its own clock (libvgm's
-				// init_opl3_devinfo does the same), so the pitch table needs that clock
-				if (info.type == DEVID_YMF278B)
-				{
-					clock = clock * 8u / 19u;
-				}
-
 				chips::OplDecoder decoder (variant, adpcm);
 				decoder.reset (chips::ChipConfig { clock, tickRate });
 
-				appendNotes (&info,
-								  chips::extractPerformance (decoder, entry.second, totalSamples));
+				const auto performance = chips::extractPerformance (decoder, entry.second, totalSamples);
+
+				// **The child's notes are numbered from zero; its rows start after the parent's.**
+				// libvgm gives a linked YMF262 the parent's device id on the OPL4, so the track map
+				// cannot tell the halves apart by id - the row's global `channelIndex` is the
+				// offset. Track 24 (FM 1) carries local channel 0, so the answer is 24, not 0.
+				int channelOffset = 0;
+
+				for (const auto& track : tracks)
+				{
+					if (track.sourceDeviceType == info.type)
+					{
+						channelOffset = track.channelIndex - track.deviceChannel;
+						break;
+					}
+				}
+
+				appendNotes (&info, performance, channelOffset);
 			}
 
 			router.decoder<chips::OplDecoder> ().writes.clear();
@@ -601,6 +624,48 @@ namespace
 				if (requirements.hasMemory)
 				{
 					decoder.attachMemory (memory);
+
+					if ((memory.bytes == nullptr || memory.bytes->empty ())
+						&& device->second->type == DEVID_YMF278B)
+					{
+						const auto& builtIn = yrw801Rom ();
+
+						if (! builtIn.empty ())
+						{
+							chips::ChipMemory attached;
+							attached.bytes = &builtIn;
+							attached.type = 0x84;
+							decoder.attachMemory (attached);
+						}
+					}
+				}
+
+				// The images a decoder asks for beyond the first: the YMF278B's 0x87 sample RAM
+				// arrives here, and the OPN family's Delta-T uses its own dedicated path.
+				const uint8_t extraTypes[2] = { requirements.secondaryMemoryType,
+												requirements.alternateMemoryType };
+				const std::size_t extraBytes[2] = { requirements.secondaryMemoryBytes,
+													requirements.alternateMemoryBytes };
+
+				for (int extra = 0; extra < 2; ++extra)
+				{
+					if (extraTypes[extra] == 0)
+					{
+						continue;
+					}
+
+					const std::vector<uint8_t> secondary
+						= memory::rom (ir, extraTypes[extra], extraBytes[extra], false);
+
+					if (secondary.empty ())
+					{
+						continue;
+					}
+
+					chips::ChipMemory attached;
+					attached.bytes = &secondary;
+					attached.type = extraTypes[extra];
+					decoder.attachSecondaryMemory (attached);
 				}
 
 				const int channelOffset = (scope == DecoderScope::opnSsg

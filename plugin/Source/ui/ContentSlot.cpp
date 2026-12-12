@@ -10,6 +10,7 @@
 #include "Theme.h"
 #include "i18n/LanguageManager.h"
 #include "playback/PlaybackEngine.h"
+#include "playback/NoteWaveform.h"
 #include "playback/WaveExport.h"
 #include "settings/SettingsStore.h"
 
@@ -1365,7 +1366,54 @@ private:
 			return;
 		}
 
-		const auto& state = snapshot.channels[(std::size_t) channel];
+		// **A copy, because the shape is re-rendered below.** The panel's copy is 8 kHz, at the fixed
+		// note its settings ask for. A file is a timbre: it has to be sampled at the chip's own rate
+		// and at the pitch the row is playing, or the same gesture produces a different sound than
+		// File > Export does for the same row.
+		//
+		// `Export snapshot` does this on a pool. A drag cannot wait for one - the drop target needs a
+		// path before the pointer is released - so it pays the render inline: one channel, once per
+		// gesture.
+		auto state = snapshot.channels[(std::size_t) channel];
+
+		// **A sampled row is written from its own bytes**, so a re-render for it would be work the
+		// writer ignores - and on the OPM that is 89 489 samples thrown away per gesture. This is
+		// the same test `writeChannelShape` makes one call later, so the two cannot disagree about
+		// which rows are recordings: the YM2612's DAC row is one, and so is every ADPCM voice.
+		if (state.voicePatch != nullptr && state.trackIndex >= 0
+			&& ! playback::isSampledChannel (state))
+		{
+			const auto& dragSettings = settings::SettingsStore::getInstance ();
+			const double hz = dragSettings.getFmExportAtPlayedPitch ()
+								  ? (double) state.frequency
+								  : playback::noteWave::frequencyOf (dragSettings.getFmFixedNote ());
+
+			// The note's length, read here for the same reason the pitch is: this is the message
+			// thread, and `renderNoteAt` is where it would otherwise be read.
+			//
+			// **No normalisation** - see the batch path for why: the gain is chosen from the note's
+			// own peak, so a quiet patch scales up along with whatever else is in the buffer.
+			const chips::NoteRenderShape shape {
+				(double) juce::jmax (1, dragSettings.getFmSustainMs ()) / 1000.0,
+				(double) juce::jmax (1, dragSettings.getFmReleaseMs ()) / 1000.0,
+				false,
+				// The same rate the file below is written at, so the core runs there directly.
+				dragSettings.getExportSampleRateHz (engine.outputSampleRate ())
+			};
+
+			// A row with no pitch keeps the shape it was drawn with.
+			if (hz > 0.0)
+			{
+				if (auto rendered = engine.renderNoteAt (state.trackIndex, hz,
+														 state.voicePatch.get (), shape);
+					rendered.wave != nullptr)
+				{
+					state.noteWaveform = std::move (rendered.wave);
+					state.noteWaveformRate = (float) rendered.rate;
+				}
+			}
+		}
+
 		const auto folder = toybox::playback::dragExportFolder ();
 
 		// Made on demand: a start-up that created it would leave an empty folder for everyone who
@@ -1510,6 +1558,12 @@ ContentSlot::ContentSlot (toybox::PlaybackEngine& engineToUse)
 
 ContentSlot::~ContentSlot (void)
 {
+	// **Before the timer and before `exportPool` is destroyed.** A pending export checks this and
+	// drops its report; without the store it read `true` forever, so the early return it guarded
+	// was dead code while its comment claimed otherwise. `exportPool`'s destructor still waits for
+	// the job, but the job now sees `false` and stops before reaching `callAsync`.
+	exportAlive->store (false);
+
 	stopTimer ();
 	engine.setStateCaptureWanted (false);
 }
@@ -1567,33 +1621,167 @@ void ContentSlot::beginExport (const ExportOptions& options)
 		ExportReport report;
 		report.folder = parent.getChildFile (juce::File::createLegalFileName (folderName));
 
-		const auto& drawn = keyboardPanel->drawnSnapshot ();
+		// A copy, because a pinned pitch means rendering every FM channel again at that note - the
+		// snapshot itself belongs to the panel and is rebuilt on the next frame. Taking it here, on
+		// the message thread, is what lets the job below touch nothing else of this slot.
+		auto drawn = keyboardPanel->drawnSnapshot ();
 
 		report.channelsSeen = (int) drawn.channels.size ();
 
-		if (report.folder.createDirectory ().wasOk ())
+		// **Nothing below runs on the message thread.** At the chip's own rate one note is 89 489
+		// samples and there are as many notes as there are rows, so an inline export froze the
+		// window for its whole duration - the audio kept playing, the picture did not move.
+		//
+		// The shape is `PlaybackEngine::loadFileAsync`: snapshot here, work on the pool, come back
+		// through `callAsync` with the report.
+		if (exporting.exchange (true))
 		{
-			const auto mode = options.looped ? playback::ExportMode::looped : playback::ExportMode::single;
-
-			const auto outcome = playback::exportWavetables (drawn,
-															 report.folder.getFullPathName ().toStdString (),
-															 mode, (double) options.seconds,
-															 options.bits);
-
-			report.written = outcome.written;
-			report.skippedSample = outcome.skippedSample;
-			report.failed = outcome.failed;
-		}
-		else
-		{
-			report.failed = report.channelsSeen;
+			return;		// one at a time: `exportDriver` is shared and mutable
 		}
 
-		if (onExportReport != nullptr)
+		const auto lifetime = exportAlive;
+		auto* const enginePtr = &engine;
+		const ExportOptions chosen = options;
+		juce::Component::SafePointer<ContentSlot> safe (this);
+
+		// **Read here, on the message thread**, because the job may not touch the settings store - and
+		// because these are needed by every row it renders.
+		const auto& exportSettings = settings::SettingsStore::getInstance ();
+		const bool atPlayedPitch = exportSettings.getFmExportAtPlayedPitch ();
+		const double fixedNoteHz
+			= playback::noteWave::frequencyOf (exportSettings.getFmFixedNote ());
+
+		// The note's length, read once for the whole job. `renderNoteAt` used to read them itself,
+		// which made the store a second source of the same three values - and a file-backed read from
+		// a worker while the message thread may be writing it.
+		//
+		// **Normalisation off for an export, on for the panel.** The gain is one number and cannot
+		// distort anything, but it is chosen from the note's own peak - so a quiet patch is scaled up
+		// by whatever it takes, and everything else in the buffer comes up with it: residual aliasing,
+		// quantisation noise, the lot. A file should carry the level the chip produced; a row at
+		// ninety pixels needs the shape to reach the edges or there is nothing to see.
+		const chips::NoteRenderShape shape {
+			(double) juce::jmax (1, exportSettings.getFmSustainMs ()) / 1000.0,
+			(double) juce::jmax (1, exportSettings.getFmReleaseMs ()) / 1000.0,
+			false,
+			// **The rate the file will be written at**, so the core can run there and no resampling
+			// is needed afterwards. Zero means "at the chip's own rate", which is what the setting
+			// asks for when it is set to `sampleRateChip`.
+			exportSettings.getExportSampleRateHz (engine.outputSampleRate ())
+		};
+
+		exportPool.addJob ([lifetime, enginePtr, drawn = std::move (drawn), chosen, report, safe,
+							atPlayedPitch, fixedNoteHz, shape] () mutable
 		{
-			onExportReport (report);
-		}
+			// **Every row that carries a patch is rendered again, not only a pinned one.**
+			//
+			// `Export snapshot` is named for what it takes from the panel - which rows, at which
+			// pitches - but a row's *samples* are not what the panel shows: the panel's copy is 8 kHz
+			// because a row is ninety pixels wide, and a file is a timbre whose corners live above
+			// 4 kHz. So the snapshot decides the shape and this decides how finely it is sampled.
+			//
+			// It runs on `exportDriver`, which was created with `exportQuality`, so the rate that
+			// comes back is the chip's own.
+			for (auto& channel : drawn.channels)
+			{
+				// Only the rows that carry a patch, and only the ones the writer will not read from
+				// their own bytes: a sampled or wavetable channel has a waveform of its own, and
+				// `writeChannelShape` decides that with `isSampledChannel` - the same test here, so
+				// the render and the write cannot disagree about which rows are recordings.
+				if (channel.voicePatch == nullptr || channel.trackIndex < 0
+					|| playback::isSampledChannel (channel))
+				{
+					continue;
+				}
+
+				// **Three answers, in order of who asked for it.** A pinned note wins; otherwise the
+				// setting decides between the pitch the row is playing and the panel's fixed note.
+				const double hz = (chosen.fixedNote >= 0)
+									  ? playback::noteWave::frequencyOf (chosen.fixedNote)
+									  : (atPlayedPitch ? (double) channel.frequency : fixedNoteHz);
+
+				// A row resting with no pitch keeps the shape it was drawn with, which is the honest
+				// answer - there is nothing to re-render it at.
+				if (hz <= 0.0)
+				{
+					continue;
+				}
+
+				// **The backend owns the chip driver**, so it does the render - `ui/` may not include
+				// an engine header. A backend that computes no notes answers null, and the channel
+				// keeps the waveform it was drawn with rather than losing it.
+				// **The patch is passed, not looked up.** This row's `voicePatch` is right here;
+				// letting the backend find it again is what produced an empty note and a staircase
+				// file for a dragged YM2610 voice.
+				if (auto rendered = enginePtr->renderNoteAt (channel.trackIndex, hz,
+															 channel.voicePatch.get (), shape);
+					rendered.wave != nullptr)
+				{
+					channel.noteWaveform = std::move (rendered.wave);
+
+					// **The rate came back with the samples**, from the driver that made them.
+					channel.noteWaveformRate = (float) rendered.rate;
+				}
+			}
+
+			if (report.folder.createDirectory ().wasOk ())
+			{
+				const auto mode = chosen.looped ? playback::ExportMode::looped
+												: playback::ExportMode::single;
+
+				// **The rate the drag path uses**, resolved the same way and from the same setting, so
+				// the two gestures cannot produce files that differ only in their header.
+				const auto outcome = playback::exportWavetables (drawn,
+																 report.folder.getFullPathName ().toStdString (),
+																 mode, (double) chosen.seconds,
+																 chosen.bits, shape.rate);
+
+				report.written = outcome.written;
+				report.skippedSample = outcome.skippedSample;
+				report.failed = outcome.failed;
+			}
+			else
+			{
+				report.failed = report.channelsSeen;
+			}
+
+			if (! lifetime->load ())
+			{
+				return;		// the slot is gone; the report has nowhere to go
+			}
+
+			juce::MessageManager::getInstance ()->callAsync ([safe, report] () mutable
+			{
+				if (safe == nullptr)
+				{
+					return;
+				}
+
+				safe->exporting.store (false);
+
+				if (safe->onExportReport != nullptr)
+				{
+					safe->onExportReport (report);
+				}
+			});
+		});
 	});
+}
+
+int ContentSlot::channelRowCount (void) const
+{
+	if (current != ContentView::keyboard)
+	{
+		return -1;
+	}
+
+	// **Not `snapshot.channels`**, which is what `refreshChipState` hands the panel *by move* -
+	// by the time anyone asks, that member is empty. This is the number the panel was given, read
+	// the same way the call site reads it: before the move, into `lastChannelCount`.
+	//
+	// The first version of this query returned `snapshot.channels.size ()` and answered zero for a
+	// page showing eight rows, which is the same moved-from mistake §11 of the rules describes.
+	return lastChannelCount < 0 ? 0 : lastChannelCount;
 }
 
 void ContentSlot::refresh (void)
@@ -1602,6 +1790,11 @@ void ContentSlot::refresh (void)
 	{
 		mixer->refresh ();
 	}
+
+	// **The keyboard's frame comes from here too**, not only from the timer: the headless harness
+	// has no message loop to run a `Timer`, and a harness that cannot see a channel cannot be used
+	// to check one. Idempotent - a second capture in the same frame replaces the same snapshot.
+	refreshChipState ();
 }
 
 void ContentSlot::refreshLanguage (void)
@@ -1681,6 +1874,11 @@ void ContentSlot::timerCallback (void)
 		}
 	}
 
+	refreshChipState ();
+}
+
+void ContentSlot::refreshChipState (void)
+{
 	if (current != ContentView::keyboard || ! keyboardPanel->isVisible ())
 	{
 		return;

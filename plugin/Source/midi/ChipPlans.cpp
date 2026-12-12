@@ -29,13 +29,13 @@ namespace
 		/* ym3526      */ { 9,  5, 0 },
 		/* y8950       */ { 9,  6, 0 },	// nine FM, five rhythm, Delta-T
 		/* ymf262      */ { 18, 5, 0 },
-		/* ymf278b     */ { 18, 5, 0 },	// the OPL3 half; the wavetable half is not decoded
+		/* ymf278b     */ { 24, 0, 0 },	// the wavetable half; the FM half is a linked YMF262
 		/* ym2612      */ { 6,  1, 0 },	// six FM, then the DAC's trigger
 		/* ym2203      */ { 3,  0, 3 },	// three FM, then its linked SSG
 		/* ym2608      */ { 6,  6, 4 },	// six FM, six ADPCM-A triggers, ADPCM-B + SSG
 		/* ym2610      */ { 6,  6, 4 },	// the same, minus channels 0 and 3 on the non-B part
 		/* ym2151      */ { 8,  0, 0 },
-		/* ymf271      */ { 12, 0, 0 },
+		/* ymf271      */ { 48, 0, 0 },	// one row per slot: 12 groups x 4; the group's sync decides what a slot is
 		/* ymz280b     */ { 0,  8, 0 },	// a playback rate, not a note: triggers only
 		/* c140        */ { 24, 0, 0 },
 		/* c352        */ { 32, 0, 0 },
@@ -102,6 +102,37 @@ ChannelPlan channelPlanFor (ChipKind kind)
 	}
 
 	return kPlans[index];
+}
+
+bool carriesFm (ChipKind kind)
+{
+	// **The Yamaha FM block of `ChipKind`, and nothing else.** Written out rather than inferred from
+	// `melodicCount`, because that number is also non-zero for every sample player.
+	//
+	// `ymz280b` sits in that block of the enum and is **not** here: it is a sample player, and its
+	// "real pitch register" is what put it there. `y8950` is its FM half only; `ymf278b` is the
+	// opposite - the 24 wavetable voices are the device libvgm reports, and the FM half is the
+	// linked YMF262, which stage 2 will give tracks of its own.
+	switch (kind)
+	{
+	case ChipKind::ym2413:
+	case ChipKind::ym3812:
+	case ChipKind::ym3526:
+	case ChipKind::y8950:
+	case ChipKind::ymf262:
+	case ChipKind::ym2612:
+	case ChipKind::ym2203:
+	case ChipKind::ym2608:
+	case ChipKind::ym2610:
+	case ChipKind::ym2151:
+	case ChipKind::ymf271:
+		return true;
+
+	default:
+		break;
+	}
+
+	return false;
 }
 
 } // namespace toybox::midi

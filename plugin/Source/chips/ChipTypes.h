@@ -5,6 +5,8 @@
 #include <memory>
 #include <vector>
 
+#include "VoicePatch.h"
+
 namespace toybox::chips
 {
 
@@ -54,6 +56,8 @@ enum class ChannelKind
 	okimAdpcm,		// OKIM6295: 4 voices at one fixed DAC rate, so the note is the sample's own cycle
 	segaPcm,		// Sega PCM: 16 voices, a step in 1/256 bytes and an end address in 256-byte units
 	opnAdpcmB,		// YM2610/YM2608 ADPCM-B: a sampled voice with a real pitch register
+	ymf278bPcm,		// OPL4 wavetable: 24 sampled voices, a step and a ROM header, no rate register
+	ymf271Pcm,		// OPX sync 3: a slot playing bytes from the song's 0x85 ROM, rate from FNS/block/fs
 	saaSquare,
 	pokeySquare,	// distortion and clock mode change the timbre, not the note
 	wsWave,			// WonderSwan: a 32-step waveform stepped at clock / (32 * (2048 - frequency))
@@ -151,6 +155,15 @@ struct ChannelState
 	bool gate = false;				// key on: the channel is producing sound
 	bool released = false;			// key off, but the envelope is still audible
 
+	/** **Whether this row can be heard at all**, as distinct from whether it is keyed.
+
+		True by default, because for every other chip a channel is a voice. On the YMF271 a row is a
+		*slot*: a four-operator voice's modulators are keyed and carry pitch, but their output feeds
+		another operator and never the mix. Those rows are drawn (MDPlayer draws them too) and must
+		not produce a MIDI note - there is no separate voice behind them to notate.
+	*/
+	bool audible = true;
+
 	/** **This channel's `wave` is one cycle by definition**, not a recording.
 
 		A wavetable chip states a rate because it walks its table at one - the VSU's
@@ -160,6 +173,18 @@ struct ChannelState
 		so it has to go down the shape path even though the number beside it looks like a sample's.
 	*/
 	bool tableWave = false;
+
+	/** **One note from key-on to silence**, for a voice that has to be computed rather than read.
+
+		Separate from the one-cycle `wave` a wavetable reports: this is the whole envelope of a
+		single note, which is what a panel draws and what a drag-export writes. Null for every
+		chip with nothing to compute.
+	*/
+	std::shared_ptr<const std::vector<float>> noteWaveform;
+
+	/** The registers behind this channel's voice, for a caller that wants to replay it. */
+	std::shared_ptr<const VoicePatch> voicePatch;
+
 	uint32_t period = 0;		// chip-native period / F-number (0 = silence)
 	int block = 0;					// FM octave
 	int volume = 0;					// 0..15, envelope already applied
@@ -453,6 +478,8 @@ constexpr ChannelFamily familyOf (ChannelKind kind)
 	case ChannelKind::okimAdpcm:
 	case ChannelKind::segaPcm:
 	case ChannelKind::opnAdpcmB:
+	case ChannelKind::ymf278bPcm:
+	case ChannelKind::ymf271Pcm:
 	case ChannelKind::adpcmDrum:
 		return ChannelFamily::pcm;
 

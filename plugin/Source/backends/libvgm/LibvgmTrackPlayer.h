@@ -13,6 +13,7 @@
 #include "utils/DataLoader.h"
 
 #include "playback/SongBackend.h"
+#include "playback/VoiceDriver.h"
 
 #include "VgmReplayer.h"
 
@@ -93,7 +94,8 @@ public:
 	*/
 	void setReplaySource (std::shared_ptr<const midi::SongIr> ir,
 						  const std::vector<PLR_DEV_INFO>& devices,
-						  std::shared_ptr<const dac::Table> table);
+						  std::shared_ptr<const dac::Table> table,
+						  RomCache* romCache = nullptr);
 
 	// --- playback::ITrackPlayer ---------------------------------------------------
 	void start (void) override;
@@ -113,6 +115,10 @@ public:
 		and `captureState` is the only thing that touches it.
 	*/
 	bool captureState (playback::ChipStateSnapshot& snapshot) const override;
+
+	/** Re-renders this track's patch at the pitch the caller names, at the chip's own rate. */
+	chips::RenderedNote renderNoteAt (int track, double hz, const chips::VoicePatch* patch,
+									  const chips::NoteRenderShape& shape) const override;
 
 	/** The song's DPCM samples, as the song instance collected them. Empty for a file with no
 		data blocks, which is a file that carries no sample bytes at all. */
@@ -195,6 +201,10 @@ private:
 	// captureState on the audio thread, after render, and this player owns the state.
 
 	std::shared_ptr<const midi::SongIr> replayIr;
+
+	/** The song's chip memory, shared with every other player - see `RomCache`. Null when the
+		backend did not supply one, in which case this player assembles its own. */
+	RomCache* replayRomCache = nullptr;
 	std::vector<PLR_DEV_INFO> replayDevices;
 	mutable std::unique_ptr<VgmReplayer> replayer;
 
@@ -205,6 +215,76 @@ private:
 	//   (the YM2610's SSG is a child with the parent's id and type), so the id alone would let
 	//   one overwrite the other - which is exactly how the SSG's tracks drew with the FM mark.
 	mutable bool kindsCollected = false;
+
+	/** **The note waveform each channel is drawing**, computed from the chip core the plugin plays
+		through and keyed on the patch and the pitch.
+
+		It lives here rather than in the decoder because the decoder is in `chips/`, which may not
+		include an engine header - the build enforces that, and rightly: a decoder describes
+		registers, it does not make sound. The cache is what keeps the panels from rendering eight
+		thousand points thirteen times a frame.
+	*/
+	struct NoteWaveEntry
+	{
+		std::shared_ptr<const chips::VoicePatch> patch;
+		double hz = 0.0;
+		double sustain = 0.0;		// both are part of the key: a setting can change under a
+		double release = 0.0;		// cached note, and the buffer's length with it
+		bool normalise = false;		// and so is this: it changes every sample's level
+		std::shared_ptr<const std::vector<float>> wave;
+	};
+
+	/** **The chip instance the note waveforms are asked of.** One for the whole player, because one
+		core serves every channel in turn: `load` rewrites the registers and the previous note is
+		gone. Creating one per note would pay a core's start-up cost per key press.
+	*/
+	std::unique_ptr<playback::IVoiceDriver> voiceDriver;
+
+	/** **A second driver, for renders that happen off the audio thread.** The one above is used by
+		`captureState` while the song plays; an export that re-rendered at another pitch through it
+		would overwrite the registers under the audio thread's feet and hear the change. Two cores is
+		tens of kilobytes, paid once, and only when someone drags a channel out. */
+	mutable std::unique_ptr<playback::IVoiceDriver> exportDriver;
+
+	/** **The rate `exportDriver` was built for, as it was asked for** - `0` included, and that is the
+		whole reason this is a separate value rather than a read-back of `exportDriver->rate ()`.
+
+		`0` is a legal request: it means "run the core at the chip's own rate", which is what the
+		`sampleRateChip` setting asks for and what the OPM always gets. Comparing against
+		`> 0.0` therefore treated it as "do not care", skipped the rebuild, and left whatever core was
+		there before - a 48 kHz one, which for `nukedopm` means its unfiltered internal interpolation
+		comes back and the hiss with it. `-1` means no core yet.
+	*/
+	mutable double exportRateRequested = -1.0;
+
+	/** **One export at a time, because `exportDriver` is one core.** A batch export runs on
+		`ContentSlot::exportPool` and a drag runs on the message thread; both call `renderNoteAt`,
+		and without this they would rewrite the same registers from two threads - a data race whose
+		symptom (a garbled waveform, an occasional crash) cannot be reproduced on demand.
+
+		The cost is that a drag waits for one note of a running export. That is bounded and visible,
+		which a register-level race is not.
+	*/
+	mutable juce::CriticalSection exportLock;
+
+	mutable std::map<int, NoteWaveEntry> noteWaves;
+
+	/** **When the last panel wave was rendered**, on `juce::Time`'s clock. One per
+		`kPanelRenderIntervalMs` is the budget: a song invalidates a dozen rows at once (every
+		register write bumps the patch version), and rendering them all in one frame put a quarter of
+		a second on the message thread - the stutter this exists to prevent. */
+	/** **One clock per half of the rows**, even and odd. A single clock was spent by the rows that
+		came first every frame, so the ones after them never rendered - see `panelClockFor`. */
+	mutable double lastPanelRenderMs[2] = { 0.0, 0.0 };
+
+	/** Which half this capture may serve: false = even rows, true = odd rows. Toggled per capture. */
+	mutable bool panelSecondHalf = false;
+
+	/** **How much rendering this capture has already spent**, in milliseconds. A row that has no shape
+		yet is drawn regardless of the interval above, but only while this stays under the budget - which
+		makes a cheap chip fill the whole page in one frame and an expensive one fill in over several,
+		without either of them blocking. */
+	mutable double panelFrameRenderMs = 0.0;
 
 	/** What the display draws for each DPCM sample: the bytes the export collected, and the rate it
 		declares.

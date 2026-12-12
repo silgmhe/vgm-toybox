@@ -2,6 +2,8 @@
 
 #include "playback/ChipState.h"
 
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <ctime>
 #include <functional>
@@ -103,7 +105,7 @@ enum class ExportMode
 */
 bool writeCycleWav (const ChannelState& channel, const std::string& path,
 					ExportMode mode = ExportMode::single, double seconds = 2.0,
-					int bits = kNativeBits);
+					int bits = kNativeBits, double targetRate = 0.0);
 
 /** Whether this channel carries a sample rather than a shape.
 
@@ -124,6 +126,93 @@ bool writeCycleWav (const ChannelState& channel, const std::string& path,
 	gate and fail the second, silently.
 */
 bool isSampledChannel (const ChannelState& channel);
+
+/** **The low-pass a computed note gets before it is thinned down to the file's rate.**
+
+	`heldAt` is nearest-neighbour on purpose - for a recording the code values *are* the truth.
+	**A chip simulation is the opposite case**: its samples describe a continuous waveform, and
+	dropping two thirds of them to reach 48 000 folds everything above 24 kHz back into the audible
+	band. Rendered at 55 556 and written at 48 000, that is 24 - 27.8 kHz landing on top of the note:
+	a hiss, and one reported on every FM export.
+
+	A windowed sinc rather than a moving average: the aliasing band is narrow (about 3.8 kHz), and a
+	box filter wide enough to reach it would take the top two octaves with it. Forty percent of the
+	target rate is the cut-off.
+
+	**Inline so a test can call it without linking `WaveExport.cpp`** - the console test that covers
+	notes already links libvgm, and pulling this file in would drag `cycleOf` and its neighbours with
+	it. Not used by `writeSampleWav`, which keeps the nearest-neighbour rule.
+*/
+inline std::vector<float> lowPassedForDecimation (const std::vector<float>& values, double rate,
+												 double targetRate)
+{
+	// Nothing to remove when the file is written at or above the rate it was made at.
+	if (values.size () < 8 || rate <= 0.0 || targetRate <= 0.0 || targetRate >= rate)
+	{
+		return values;
+	}
+
+	constexpr int kTaps = 31;		// odd, so the kernel has a centre
+	constexpr double kPi = 3.14159265358979323846;
+
+	// Cut-off in cycles per *source* sample, which is what the sinc below is expressed in.
+	const double normalised = (0.40 * targetRate) / rate;
+
+	// **Blackman rather than Hann.** A raised cosine leaves its first side lobe at about -31 dB, and
+	// the ripple that comes with it is audible as a roughness on the FM parts whose energy sits just
+	// under the cut-off - measured as "the panel is clean, the file is not" on a YM2610. Blackman's
+	// side lobes are near -60 dB, and thirty-one taps keep the transition band at about 5 kHz.
+	const double half = 0.5 * (double) (kTaps - 1);
+
+	// **The weights do not depend on the sample**, so they are computed once. They used to be
+	// evaluated inside the sample loop - two `cos` and one `sin` per tap per sample, which on a
+	// 89 489-sample note at the chip's own rate is eight million transcendental calls for thirty-one
+	// numbers. Same values, same output, and the export stops being the slowest thing in a drag.
+	std::array<double, (std::size_t) kTaps> weights {};
+
+	for (int t = -(kTaps / 2); t <= kTaps / 2; ++t)
+	{
+		const double x = 2.0 * normalised * (double) t;
+		const double sinc = (std::abs (x) < 1e-9) ? 1.0 : std::sin (kPi * x) / (kPi * x);
+
+		// Blackman, evaluated around the centre: 1 at `position = 0`, 0 at both ends.
+		const double position = (double) t / half;
+		const double window = 0.42 + 0.5 * std::cos (kPi * position)
+							  + 0.08 * std::cos (2.0 * kPi * position);
+
+		weights[(std::size_t) (t + kTaps / 2)] = sinc * window;
+	}
+
+	std::vector<float> out (values.size (), 0.0f);
+
+	for (std::size_t i = 0; i < values.size (); ++i)
+	{
+		double sum = 0.0;
+		double weight = 0.0;
+
+		for (int t = -(kTaps / 2); t <= kTaps / 2; ++t)
+		{
+			const auto index = (long) i + t;
+
+			if (index < 0 || index >= (long) values.size ())
+			{
+				// Past an edge there is no sample, so its weight is left out of the normaliser too.
+				continue;
+			}
+
+			const double weightHere = weights[(std::size_t) (t + kTaps / 2)];
+
+			sum += (double) values[(std::size_t) index] * weightHere;
+			weight += weightHere;
+		}
+
+		// Normalised by the kernel's own sum: DC and the low band come through at unity gain, so this
+		// cannot change a note's level - only what is above its cut-off.
+		out[i] = (float) (std::abs (weight) > 1e-9 ? sum / weight : values[i]);
+	}
+
+	return out;
+}
 
 /** Whether this channel would produce a file at all.
 
@@ -213,7 +302,7 @@ struct ExportOutcome
 */
 ExportOutcome exportWavetables (const ChipStateSnapshot& snapshot, const std::string& folder,
 								ExportMode mode = ExportMode::single, double seconds = 2.0,
-								int bits = kNativeBits);
+								int bits = kNativeBits, double targetRate = 0.0);
 
 /** A filename for a wavetable dragged out of the window: `<stem>_<YYYY_MMDD_HHMMSS>.wav`.
 

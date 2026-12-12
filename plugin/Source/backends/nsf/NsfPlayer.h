@@ -3,6 +3,7 @@
 #include "playback/ChipState.h"
 #include "playback/MidiSequence.h"
 #include "settings/SettingsDefaults.h"
+#include "playback/VoiceDriver.h"
 #include "playback/WaveExport.h"
 #include <array>
 #include <atomic>
@@ -193,10 +194,46 @@ public:
 		bulk of the cost - 64 floats for the FDS, up to 256 for each of the N163's eight rows. */
 	bool captureState (playback::ChipStateSnapshot& snapshot, bool includeWaves = true) const;
 
+	/** Re-renders a VRC7 voice at another pitch, for the export dialog's pinned-note option.
+		An empty `wave` for every other row - an APU channel has no patch to render. */
+	chips::RenderedNote renderNoteAt (int track, double hz, const chips::VoicePatch* patch,
+									  const chips::NoteRenderShape& shape) const;
+
+	/** **The three preferences a rendered note depends on**, pushed in by the backend.
+
+		Read here rather than fetched, because this file may not include a JUCE header: NSFPlay's
+		macros and the toolkit's headers do not coexist, and the one attempt to bring
+		`SettingsStore` in failed on `juce_ListenerList.h`. The backend already speaks both.
+	*/
+	void setWaveformSettings (double sustain, double release, bool normalise, int fixedNote) const
+	{
+		sustainSeconds = sustain;
+		releaseSeconds = release;
+		normaliseSamples = normalise;
+		pitchForDrawing = fixedNote;
+	}
+
 	/** Scales the output. The NES mix table leaves a lot of headroom - five four-bit channels never
 		approach full scale - so a file played back unamplified sits eight to twelve decibels below a
 		VGM of the same music. The default is the +8 dB the settings page offers. */
 	void setOutputGain (float linear);
+
+	/** **Whether the channels are added through the hardware's curve or summed flat.**
+
+		The two chips that own a mixer - the APU for the two pulses, the DMC for the triangle, noise
+		and DPCM - each carry the option, so both are set here rather than leaving half the mix on
+		the other path.
+
+		**Only applied when the value changes.** DMC's setter recomputes its mixing table - 65536
+		entries of `tnd_table`, a floating-point divide each - and this is reached from
+		`captureState`, which runs once per block on the audio thread. Re-applying an unchanged value
+		would spend that in every block for nothing; the one block that does change it costs about a
+		millisecond, which is the trade for not needing a reload. See `settings::nsf::nonlinearMixer`.
+
+		`const` because it is called from `captureState`: the chips it writes to live behind
+		pointers, so the player's own shape is not what changes.
+	*/
+	void setNonlinearMixer (bool enabled) const;
 
 	/** True when the file declared an expansion chip and one was created. */
 	bool hasExpansion (void) const;
@@ -295,6 +332,26 @@ private:
 		this runs on the audio thread. */
 	void applyScan (std::shared_ptr<const ScanResult> scan);
 
+	/** **Looks for the scan's result, at most every `kScanPollIntervalSamples`.**
+
+		Called from the top of both render entry points. It used to live inside `render()` alone,
+		which was correct while every song mixed through one player - and stopped being correct when
+		`inPlaceChannelMix` made `renderChannels()` the only entry point that runs. The DPCM row
+		then said "analysing" for as long as the song played, and only a restart cleared it, because
+		`start()` is the other place that looks.
+	*/
+	void pollScan (int frames);
+
+	/** **What both render entry points do before their loop**, returning the clocks one sample of
+		this block is worth.
+
+		One function rather than two copies, because that is exactly how the poll above went missing
+		once: `renderChannels()` was added as a second entry point and did not know it had to poll,
+		so the DPCM row said "analysing" until the song was restarted. A third entry point should
+		call this, or not exist.
+	*/
+	double prepareBlock (int frames);
+
 	void resetToStart (void);
 	void scanSampleChannels (double seconds);
 	void observeDpcmSample (void);
@@ -314,6 +371,13 @@ private:
 	int soloTrack = -1;
 	bool silent = false;
 	float outputGain = 2.5119f;			// +8 dB
+
+	/** **The chips' own state, not the user's preference.** Both cores start with non-linear mixing
+		on, so this starts true as well - it is here to know when a call would be a no-op, and a
+		`false` initial value would make the first `setNonlinearMixer(false)` return early and leave
+		the chips on the curve. The preference is applied in `setNonlinearMixer`; see
+		`settings::nsf::nonlinearMixer` for what it defaults to and why. */
+	mutable bool nonlinearMixer = true;
 
 	const formats::nsf::NsfFile& file;
 	double rate = 44100.0;
@@ -348,6 +412,65 @@ private:
 	std::unique_ptr<xgm::NES_DMC> dmc;
 	std::unique_ptr<xgm::NES_VRC6> vrc6;
 	std::unique_ptr<xgm::NES_VRC7> vrc7;
+
+	/** **The VRC7's register file, mirrored as the driver writes it.**
+
+		The player forwards `$9010`/`$9030` to the chip and keeps nothing, which is why an FM row used
+		to have only the four numbers `GetFmParameters` could infer. The bytes are what a voice
+		actually is, so they are kept here - the same bargain `OpnDecoder` makes on the other backend.
+	*/
+	std::array<uint8_t, 0x40> vrc7Regs {};
+	uint8_t vrc7Latch = 0;
+
+	/** The OPLL instance the waveform is drawn from. Separate from the player's own, so drawing a
+		note cannot disturb what is being heard. */
+	std::unique_ptr<playback::IVoiceDriver> vrc7Driver;
+
+	/** One cached waveform per voice, keyed on everything `render` reads. */
+	struct Vrc7Wave
+	{
+		std::shared_ptr<const chips::VoicePatch> patch;
+		uint32_t version = 0;		// bumped by every register write, so a rebuild is detectable
+		double hz = 0.0;
+		double sustain = 0.0;
+		double release = 0.0;
+		bool normalise = false;
+		std::shared_ptr<const std::vector<float>> samples;
+	};
+
+	mutable std::array<Vrc7Wave, 6> vrc7Waves;
+
+	/** **How many waveforms this block may still build.** One, so a batch that would cost six
+		renders thirty-six milliseconds is spread over six blocks at six apiece - and six is below
+		one audio block, which is the difference between a dropped frame and none.
+
+		The queue is implicit: an entry is only re-keyed after it is rebuilt, so a voice whose turn
+		has not come reports itself stale again next block and waits there. Reset at the top of
+		every `captureState`, which is the only caller.
+
+		A voice waiting its turn keeps the waveform it already had, so nothing goes blank; what it
+		keeps is up to a hundred and forty milliseconds old, and that is the trade this makes.
+	*/
+	mutable int vrc7WaveBudget = 0;
+
+	/** **A second OPLL, for renders that happen off the audio thread.** The one above is keyed and
+		advanced by `captureState` while the song plays; an export re-rendering through it would
+		overwrite the registers under that thread's feet. */
+	mutable std::unique_ptr<playback::IVoiceDriver> vrc7ExportDriver;
+	double vrc7Clock = 0.0;
+
+	/** See `setWaveformSettings`. Mutable because `captureState` is const by contract. */
+	mutable double sustainSeconds = 0.0;
+	mutable double releaseSeconds = 0.0;
+	mutable bool normaliseSamples = false;
+
+	/** The pitch every VRC7 shape is drawn at. Fixed rather than the note being played: keyed on the
+		playing note, a channel with a vibrato would re-render on every frame. */
+	mutable int pitchForDrawing = 60;
+
+	/** Bumped by every write to the mirror above. The patch is rebuilt on each frame - it is six
+		bytes - so a cache keyed on its pointer would never hit; this number is the identity. */
+	uint32_t vrc7Version = 0;
 	std::unique_ptr<xgm::NES_N106> n106;
 	std::unique_ptr<xgm::NES_FDS> fds;
 	std::unique_ptr<xgm::NES_FME7> fme7;

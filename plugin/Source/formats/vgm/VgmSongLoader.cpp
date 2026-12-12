@@ -197,12 +197,11 @@ bool VgmSongLoader::load (const void* data, std::size_t size, midi::SongIr& out,
 			emit (ChipKind::k051649, port, port, (uint8_t) (reg | 1),
 				  (uint16_t) command.data2, time);
 			break;
-		case 0xD0:	// YMF278B: only its OPL3 half (ports 0/1) has a decoder; the wavetable half
-					// (ports 2..5) has none, so those writes are dropped here rather than later
-			if ((port & 0x7F) < 2)
-			{
-				emit (ChipKind::ymf278b, (port & 0x80) != 0 ? 1 : 0, port & 0x7F, reg, value, time);
-			}
+		case 0xD0:	// YMF278B: ports 0/1 are the linked OPL3's banks, 2..5 the wavetable file.
+					// Both halves now have a decoder, and each one is the authority on its own
+					// ports - the loader must not drop the wavetable writes before the router can
+					// choose `Ymf278bDecoder` for them.
+			emit (ChipKind::ymf278b, (port & 0x80) != 0 ? 1 : 0, port & 0x7F, reg, value, time);
 			break;
 		case 0xD1:	// YMF271: bit 7 picks the chip, the rest is the bank
 			emit (ChipKind::ymf271, (port >> 7) & 1, port & 0x7F, reg, value, time);
