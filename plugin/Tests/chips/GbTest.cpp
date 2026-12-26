@@ -1,5 +1,6 @@
 // Game Boy DMG APU: pulse, wave and noise channels.
 
+#include <cstdint>
 #include <cstdlib>
 #include <vector>
 

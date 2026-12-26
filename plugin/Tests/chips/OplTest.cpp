@@ -1,5 +1,6 @@
 // OPL family (Y8950 / OPL / OPLL / OPL2 / OPL3) and the YMF278b (OPL4) wavetable half.
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>

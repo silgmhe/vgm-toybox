@@ -1,6 +1,7 @@
 // Cross-cutting checks: chip plans, pitch helpers, the VGM loader, display columns and channel wiring.
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>

@@ -1,5 +1,7 @@
 // K053260: pitch over a sample with a register length, KADPCM and the sample collector.
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>

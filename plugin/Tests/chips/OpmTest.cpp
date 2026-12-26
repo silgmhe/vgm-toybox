@@ -1,5 +1,7 @@
 // OPM (YM2151): pitch table, key-on mask and the patch register stride.
 
+#include <cstdint>
+
 #include "ChipDecoderTestSupport.h"
 
 #include "chips/OpmDecoder.h"

@@ -1,6 +1,7 @@
 // Wavetable and PCM chips without a dedicated file: X1-010, RF5C68, YMZ280B, K005289, MSM5232, VSU, Mikey.
 
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <vector>
 

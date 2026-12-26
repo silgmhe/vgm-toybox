@@ -1,6 +1,7 @@
 // C352: 16-bit registers, execute-write key-on and the sample collector.
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <vector>

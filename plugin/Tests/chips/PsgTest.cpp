@@ -1,5 +1,6 @@
 // Small tone generators: HuC6280, SCC (K051649), SAA1099, POKEY, WonderSwan, SN76489, AY8910.
 
+#include <cstdint>
 #include <cstdlib>
 #include <vector>
 

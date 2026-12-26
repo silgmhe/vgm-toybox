@@ -1,5 +1,7 @@
 // Sega sampled chips: GA20, Sega PCM and MultiPCM (they share the square sample helper).
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <vector>
 

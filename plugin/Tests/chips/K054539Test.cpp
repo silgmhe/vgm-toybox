@@ -1,6 +1,8 @@
 // K054539: pitch, volume attenuation, marker-ended samples and the sample collector.
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>

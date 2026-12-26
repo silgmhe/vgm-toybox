@@ -1,6 +1,7 @@
 // OPX (YMF271): 12 groups x 4 slots, sync modes, PCM samples and patch capture.
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vector>

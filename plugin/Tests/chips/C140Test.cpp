@@ -1,6 +1,7 @@
 // C140: playback-rate sample voice, ROM period measurement and the sample collector.
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <vector>

@@ -1,5 +1,6 @@
 // OPN family (YM2612 / YM2203 / YM2608 / YM2610): FM, ADPCM-A/B and Delta-T.
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <vector>

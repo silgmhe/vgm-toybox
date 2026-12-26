@@ -1,5 +1,7 @@
 // ES5503, OKIM6295 and K007232: wavetable / ADPCM voices.
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <vector>
 

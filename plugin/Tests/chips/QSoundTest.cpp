@@ -1,6 +1,8 @@
 // QSound: 16 PCM voices + 3 ADPCM, rate-driven notes and the sample collector.
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
