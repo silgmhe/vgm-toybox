@@ -788,7 +788,7 @@ void render (const playback::OutputBusBuffers* buses, int numBuses, int numSampl
 3. 带音高的采样播放器：C140（**已完成**，见 §11.2 表行 6）、C352（**已完成**，见 §11.2 表行 24）、K053260（**已完成**，见 §11.2 表行 39）、K054539（**已完成**，见 §11.2 表行 40）、QSound（**已完成**，见 §11.2 表行 37）、GA20（**已完成**，见 §11.2 表行 38）、ES5503（**已完成**，见 §11.2 表行 51）——音高来自步进/采样率，需要「步进→音分 + 根音」的换算，与 ADPCM-B 的根音问题同型（§11.1）。C140 与 C352 已经把两件共用件放进 `chips/Pitch.h`：`chips::quantisePlaybackRate (rate, rootRate, finePitch)` 把根音做成参数而不是常量，`chips::estimateCycleLength (waveform, loopOffset, loopLength)` 从 ROM 里测出一个周期的长度（自相关取最强局部峰，再按 loop 是整数个周期吸附，识别不出的返回 0）——M4 余下的七项只提供自己的 rate、根音与采样波形即可，不要再各写一份换算或测周期。
 4. 无音高的：PWM、uPD7759、OKIM6258——收益最小，最后做。
 
-**验收**：新增一个芯片要一并给出 ①`ChipDecoderTest.cpp` 的周期→音高、静音判定与包络/长度用例；②`midiCapabilityFor` 的通道数；③至少一首真实曲目的 `vgm_mixer_test` 输出（note-on 数非零）；④本节与 §7.1 表格同步。
+**验收**：新增一个芯片要一并给出 ①`Tests/chips/` 下该芯片族文件的周期→音高、静音判定与包络/长度用例（新族加一个 `XxxTest.cpp`，在 `ChipDecoderTest.cpp` 的 runner 列表登记）；②`midiCapabilityFor` 的通道数；③至少一首真实曲目的 `vgm_mixer_test` 输出（note-on 数非零）；④本节与 §7.1 表格同步。
 
 ---
 

@@ -634,7 +634,27 @@ Source/playback/WaveformSource.cpp
 	Source/backends/libvgm/K054539Samples.cpp
 	Source/backends/libvgm/MultiPcmSamples.cpp
 	Source/backends/libvgm/ChipMemoryAssembly.cpp
+	# Chip decoder tests: one translation unit per chip family under Tests/chips/; the entry
+	# point (main + the family runner list) is Tests/ChipDecoderTest.cpp. Separate sources mean
+	# changing one chip family does not recompile the others.
 	Tests/ChipDecoderTest.cpp
+	Tests/chips/C140Test.cpp
+	Tests/chips/C352Test.cpp
+	Tests/chips/CrossTest.cpp
+	Tests/chips/ExportTest.cpp
+	Tests/chips/GbTest.cpp
+	Tests/chips/K053260Test.cpp
+	Tests/chips/K054539Test.cpp
+	Tests/chips/NesTest.cpp
+	Tests/chips/OplTest.cpp
+	Tests/chips/OpmTest.cpp
+	Tests/chips/OpnTest.cpp
+	Tests/chips/OpxTest.cpp
+	Tests/chips/PsgTest.cpp
+	Tests/chips/QSoundTest.cpp
+	Tests/chips/SampledMiscTest.cpp
+	Tests/chips/SampledPcmTest.cpp
+	Tests/chips/SegaPcmTest.cpp
 	Source/chips/GbcApuDecoder.cpp
 	Source/chips/HuC6280Decoder.cpp
 	Source/chips/K051649Decoder.cpp
