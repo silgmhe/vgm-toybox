@@ -1096,12 +1096,15 @@ int main (int argc, char* argv[])
 		size_t behind = 0;
 	};
 
-	const auto reportOnSeek = [&engine] (double target)
+	// A seek can only land on the file's own time grid: S98 v1 ticks are 10 ms, so a target
+	// between ticks is up to half a tick away (the 46 s seek lands at 46.030, not 46.035).
+	// Only S98 gets the one-tick allowance; VGM's 1/44100 s grid keeps the old 2 ms tolerance so
+	// this test still catches a VGM seek regression between 2 and 12 ms.
+	const double kOnTarget
+		= inputFile.getFileExtension().toLowerCase() == ".s98" ? 0.012 : 0.002;
+
+	const auto reportOnSeek = [&engine, kOnTarget] (double target)
 	{
-		// A seek can only land on the file's own time grid: S98 v1 ticks are 10 ms, so a target
-		// between ticks is up to half a tick away (the 46 s seek lands at 46.030, not 46.035).
-		// The tolerance covers one tick; a seek that does not move still fails by seconds.
-		constexpr double kOnTarget = 0.012;
 
 		SeekReport report;
 
