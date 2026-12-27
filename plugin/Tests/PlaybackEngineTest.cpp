@@ -2272,7 +2272,27 @@ int main (int argc, char* argv[])
 
 		const juce::String asset = inputFile.getFileName();
 
-		if (asset == "ym2608.vgm")
+		if (asset == "s98_opna.s98")
+		{
+			// S98's OPNA sample is not a VGM block: the generator uploads it through port 1
+			// register 0x08 and keys it from the Delta-T RAM. Both the FM note and the uploaded
+			// Delta-T note have to survive the S98 loader and its 100 Hz tick grid, and the
+			// sample has to reach the export list (a separate parser reads the same SongIr).
+			expectNote ("s98_opna.s98", { "YM2608", "FM 1", 0, 0.00, 70 });
+			expectNote ("s98_opna.s98", { "YM2608", "ADPCM-B", 0, 0.20, 70 });
+
+			bool deltaTSample = false;
+			for (const auto& sample : engine.currentSamples ())
+			{
+				if (sample.name.rfind ("opndeltat_", 0) == 0 && ! sample.values.empty ())
+				{
+					deltaTSample = true;
+				}
+			}
+
+			check (deltaTSample, "the S98 uploaded Delta-T sample reaches the export list");
+		}
+		else if (asset == "ym2608.vgm")
 		{
 			// The three SSG voices, decoded from registers 0x00..0x0A on the chip's port 0: A3, C4
 			// and E4 from the periods the generator writes, with the SSG clocked at half the chip's.

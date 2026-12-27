@@ -1008,6 +1008,15 @@ if(EXISTS "${_toybox_loop_song}")
 	set_tests_properties(engine.loop PROPERTIES LABELS "integration" TIMEOUT 120)
 endif()
 
+# S98 (OPNA): no VGM data blocks at all. The Delta-T sample is uploaded through port 1 register
+# 0x08 into the chip's 256 KB RAM and keyed from there, an FM note plays over it, and the file
+# loops - so the test covers the S98 loader, the upload model, the time-base fix and the loop.
+set(_toybox_s98_song "${CMAKE_CURRENT_SOURCE_DIR}/Tests/assets/s98_opna.s98")
+if(EXISTS "${_toybox_s98_song}")
+	toybox_console_test(engine.s98 vgm_mixer_test "${_toybox_s98_song}" 2)
+	set_tests_properties(engine.s98 PROPERTIES LABELS "integration" TIMEOUT 120)
+endif()
+
 # The X1-010 (M2): a chip whose sample data lives in ROM, so the core stays silent until a ROM data
 # block allocates it - a register-only asset would prove the decoder but not that its notes land on
 # an audible track. x1.vgm uploads a wavetable and an envelope through 0xC8 writes, the same command
