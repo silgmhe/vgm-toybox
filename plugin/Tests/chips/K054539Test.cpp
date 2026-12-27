@@ -291,6 +291,18 @@ namespace
 
 		check (notes.size() == 1 && absoluteNote (notes[0]) == 60 && notes[0].isDrum,
 			   "a smooth attack is a drum hit, not the 2.6 kHz its smoothness suggests");
+
+		// The 80 ms drum gate follows the stream's time base rather than a fixed 3528 ticks: at
+		// S98 v1's 100 Hz it is 8 ticks after the key-on at tick 10, not 35 seconds.
+		toybox::chips::K054539Decoder fast;
+		fast.reset (toybox::chips::ChipConfig { 18432000, 100.0 });
+		fast.setRom (rom);
+		const auto performance = toybox::chips::extractPerformance (fast, stream.writes, 400, 100.0);
+		check (performance.notes.size () == 1 && performance.notes[0].isDrum,
+			   "the drum is still a drum on a 100 Hz grid");
+		check (performance.notes.size () == 1 && performance.notes[0].startSample == 10
+			   && performance.notes[0].endSample == 18,
+			   "and its 80 ms drum gate is 8 ticks at 100 Hz");
 	}
 
 	/** Retriggering a voice at the same pitch is a new note: the gate never dropped and the pitch

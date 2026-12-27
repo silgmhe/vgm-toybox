@@ -72,9 +72,9 @@ namespace
 	constexpr std::size_t kMaxMarkerScan = 1 << 18;
 	constexpr std::size_t kMeasurementUnits = 8192;
 
-	// 80 ms at 44.1 kHz: the trigger window the OPN's ADPCM-A, the YMZ280B and the YMF271 use for a
-	// sample with no pitch.
-	constexpr uint32_t kDrumGate = 3528;
+	// 80 ms in time, converted through the configured time base like the OPN/OPL gates: the
+	// trigger window the OPN's ADPCM-A, the YMZ280B and the YMF271 use for a sample with no pitch.
+	constexpr double kDrumGateSeconds = 0.080;
 
 	/** One note table per voice: the pitch register is a rate, and the sample each voice plays has
 		its own cycle length. `melodic` says whether the length turned into a pitch somebody wrote;
@@ -165,7 +165,7 @@ struct K054539Decoder::Impl
 	Voice voices[numChannels];
 	uint32_t now = 0;
 	double clock = (double) kDefaultClock;
-	double streamRate = 44100.0;
+	double streamRate = kDefaultTimeBaseHz;
 	std::vector<uint8_t> rom;
 	uint32_t romMask = 0;
 	uint8_t mode = 0;				// 0x22F: bit 0 gates all sound, as in the core
@@ -176,6 +176,11 @@ struct K054539Decoder::Impl
 		the loop registers, because looping repeats bytes a row already shows. */
 	std::map<std::pair<uint32_t, uint8_t>, std::shared_ptr<const std::vector<float>>> waveCache;
 	std::vector<std::unique_ptr<K054539NoteTable>> tables;
+
+	uint32_t ticksForSeconds (double seconds) const
+	{
+		return (uint32_t) std::max (1.0, (double) std::lround (seconds * streamRate));
+	}
 
 	uint8_t romByte (uint32_t address) const
 	{
@@ -378,7 +383,9 @@ struct K054539Decoder::Impl
 		// test_file/K054539 run to the end of their ROM block), and two hits of the same drum would
 		// then overlap into one long note. The 80 ms window is the convention the OPN's ADPCM-A,
 		// the YMZ280B and the YMF271 already use.
-		voice.gateEnd = sampleTime + (voice.melodic || rom.empty() ? durationOf (voice) : kDrumGate);
+		voice.gateEnd = sampleTime
+						+ (voice.melodic || rom.empty() ? durationOf (voice)
+														: ticksForSeconds (kDrumGateSeconds));
 	}
 
 	/** The volume register is an attenuation: 0 is full scale and 0x40 is -36 dB, so the level is
@@ -425,7 +432,7 @@ void K054539Decoder::reset (const ChipConfig& config)
 
 	impl = std::make_unique<Impl>();
 	impl->clock = (clock > 100000) ? (double) clock : (double) kDefaultClock;
-	impl->streamRate = (sampleRate > 0.0) ? sampleRate : 44100.0;
+	impl->streamRate = (sampleRate > 0.0) ? sampleRate : kDefaultTimeBaseHz;
 	impl->rom = std::move (rom);
 	impl->romMask = romMask;
 	impl->tables.reserve ((std::size_t) numChannels);
