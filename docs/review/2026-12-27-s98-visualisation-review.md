@@ -7,6 +7,9 @@
 > 结论：**架构方向是对的，分层和单一数据源都做对了；功能代码本身没有发现会破坏播放/可视化的缺陷。**
 > 问题集中在三类：**验证的诚实性**（两条边界测试其实没测到它声称的分支）、**VGM 侧行为变更缺少回归证据**、
 > **文档与代码改名/交付状态脱节**；其余是注释位置、缩进、默认值重复等可读性/债项。
+>
+> **已按本文件修复**：`77877e3..0b7d4d1` + 本记录；修复后 `vgm_chip_test` 1173 OK / 0 FAIL、`ctest` 56/56，
+> 并在真实 VGM OPNA 曲目 `test_file/YM2608/10 Hey [Myrtle].vgz` 上跑通 `vgm_mixer_test`。逐条见 §七。
 
 ## 一、审查范围与方法
 
@@ -49,21 +52,21 @@
 
 | 编号 | 内容 | 严重度 | 状态 |
 |---|---|---|---|
-| P1-1 | 两条 S98 损坏输入测试因提前撞上 `dataOffset > size` 而没测到 v2 终止符 / v3 设备数分支 | 高 | 未修 |
-| P1-2 | VGM OPNA Delta-T 行为变更（默认 shift 2）与 ROM 块收集路径没有 VGM 侧回归测试 | 高 | 未修 |
-| P1-3 | 交付后文档仍停留在“未写代码/未开始/旧类名/旧签名” | 高 | 未修 |
-| P2-1 | 两条测试函数文档注释被新用例隔开，悬在别的函数上方 | 中 | 未修 |
-| P2-2 | `OpnDecoder.cpp:438-441` 辅助函数多一层缩进 | 中 | 未修 |
-| P2-3 | `S98Test.cpp` 所有测试函数在全局命名空间，与其他芯片族文件约定不一致 | 中 | 未修 |
-| P2-4 | 时基缺失的 44100 回退散在 5 处；默认参数会吞掉未来 format 的漏传 | 中 | 未修 |
-| P2-5 | 采样收集器在“有 ROM 块又走端口上传”时与解码器分叉 | 中 | 未修 |
-| P2-6 | seek 容差从 2 ms 放宽到 12 ms 作用于所有格式，VGM 断言被顺带放宽 | 中 | 未修 |
-| P2-7 | M4 标记“完成”，但其验收里的 rhythm 批量导出在文档里同时写“仍空白” | 中 | 未修 |
-| P3-1 | `DeltaTMemory` 有未使用成员/方法，地址公式重复，复位未镜像 core 的 `portstate` | 低 | 未修 |
-| P3-2 | `S98SongLoader.h` 的“测试保证与 libvgm 表不漂移”表述过高；错误信息无偏移量 | 低 | 未修 |
-| P3-3 | 格式 loader 测试放在 `Tests/chips/` 且依赖 `backends/libvgm` 收集器；缺少 v1 非默认 tickMult 等小用例 | 低 | 未修 |
-| P3-4 | `storeAdpcmBMemory` 注释把“文件范围”写成“硬件能力” | 低 | 未修 |
-| P3-5 | `K054539Decoder.cpp:77` 仍有固定 3528 tick 门长（既有债，未来 CPU 时基格式会踩） | 低 | 记录 |
+| P1-1 | 两条 S98 损坏输入测试因提前撞上 `dataOffset > size` 而没测到 v2 终止符 / v3 设备数分支 | 高 | ✅ `51a200a` |
+| P1-2 | VGM OPNA Delta-T 行为变更（默认 shift 2）与 ROM 块收集路径没有 VGM 侧回归测试 | 高 | ✅ `51a200a`（块路径断言 + 真实 VGM 冒烟） |
+| P1-3 | 交付后文档仍停留在“未写代码/未开始/旧类名/旧签名” | 高 | ✅ `0b7d4d1`、`3990c51` |
+| P2-1 | 两条测试函数文档注释被新用例隔开，悬在别的函数上方 | 中 | ✅ `e00773e` |
+| P2-2 | `OpnDecoder.cpp:438-441` 辅助函数多一层缩进 | 中 | ✅ `e00773e` |
+| P2-3 | `S98Test.cpp` 所有测试函数在全局命名空间，与其他芯片族文件约定不一致 | 中 | ✅ `51a200a` |
+| P2-4 | 时基缺失的 44100 回退散在 5 处；默认参数会吞掉未来 format 的漏传 | 中 | ✅ `3990c51` |
+| P2-5 | 采样收集器在“有 ROM 块又走端口上传”时与解码器分叉 | 中 | ✅ `77877e3`（含混合输入断言） |
+| P2-6 | seek 容差从 2 ms 放宽到 12 ms 作用于所有格式，VGM 断言被顺带放宽 | 中 | ✅ `2034e6b` |
+| P2-7 | M4 标记“完成”，但其验收里的 rhythm 批量导出在文档里同时写“仍空白” | 中 | ✅ `0b7d4d1`（改标“完成（导出范围受限）”） |
+| P3-1 | `DeltaTMemory` 有未使用成员/方法，地址公式重复，复位未镜像 core 的 `portstate` | 低 | ✅ `3e40418` |
+| P3-2 | `S98SongLoader.h` 的“测试保证与 libvgm 表不漂移”表述过高；错误信息无偏移量 | 低 | 部分：措辞已改（`e00773e`）；`error` 仍被 `SongIrLoader` 丢弃（无消费者），保留记录 |
+| P3-3 | 格式 loader 测试放在 `Tests/chips/` 且依赖 `backends/libvgm` 收集器；缺少 v1 非默认 tickMult 等小用例 | 低 | 部分：小用例已补（`51a200a`）；目录迁移留到格式测试变多时 |
+| P3-4 | `storeAdpcmBMemory` 注释把“文件范围”写成“硬件能力” | 低 | ✅ `e00773e` |
+| P3-5 | `K054539Decoder.cpp:77` 仍有固定 3528 tick 门长（既有债，未来 CPU 时基格式会踩） | 低 | ✅ `4209afa` + `IChipDecoder` 不变量（`3990c51`） |
 
 ### P1-1 两条损坏输入测试通过的原因不是它断言的原因
 
@@ -310,3 +313,28 @@ CPU 时基格式（SPC/GSF）若引入这颗芯片或复用该解码器，同一
 3. P2-1/P2-2/P2-3（注释归位、缩进、S98Test 匿名命名空间）——一次小提交，不改行为。
 4. P2-6（seek 容差按格式/时基）+ P2-5（收集器把端口上传应用到同一镜像）。
 5. P2-4（收口 44100 回退与必填参数；同步测试调用点）+ P3 项按需。
+
+## 七、修复记录
+
+| 提交 | 内容 | 验证 |
+|---|---|---|
+| `77877e3` | `OpnDeltaTSamples` 在选中 ROM 块镜像后对端口 `0x08` 写做 copy-on-write，导出与解码器看到同一份字节 | 新增混合输入用例；`vgm_chip_test` 通过 |
+| `51a200a` | 修好 v2/v3 损坏输入用例的构造（先过 `dataOffset <= size` 才轮到表检查）；测试函数移入匿名命名空间；补 v1 保留 tickMult、多字节 varint、v3 未知设备与实例号；补 `collectOpnDeltaTSamples` 的 OPNA `0x81` 默认 shift 2 / `control2=0x01` shift 5、OPNB `0x83` shift 8 与混合上传用例 | `vgm_chip_test` 1171 OK / 0 FAIL |
+| `3990c51` | 新增 `chips::kDefaultTimeBaseHz` 单一回退；`extractPerformance`/`extractNotes` 的 `timeBaseHz` 改为必填并更新 46 处测试调用与 `runChip`；`IChipDecoder` 写明时基不变量；`SongIr::tickRate`、`ISongLoader` 注释更新 | 编译所有测试目标通过；`vgm_chip_test` 通过 |
+| `2034e6b` | seek 容差只对 `.s98` 用 12 ms，其余格式恢复 2 ms | `ctest` 含 `engine.s98` 通过 |
+| `e00773e` | OpnTest/OplTest 文档注释归位；`OpnDecoder::Impl::ticksForSeconds` 缩进修正；`storeAdpcmBMemory` 注释与 `S98SongLoader.h` 测试说明收紧 | 注释/格式改动，测试通过 |
+| `3e40418` | `DeltaTMemory` 删除未用的 `limit`/`address()`，start/end 解码收进 `refreshAddresses()`，reset 镜像 OPNB `portstate = 0x20`，注明范围钳制归镜像所有者 | `vgm_chip_test` 通过 |
+| `4209afa` | `K054539` 鼓触发门从固定 3528 tick 改为 80 ms 经 `streamRate` 换算；`K054539Test` 增加 100 Hz 断言（key-on tick 10 → end tick 18） | `vgm_chip_test` 1173 OK / 0 FAIL |
+| `0b7d4d1` | 调研文档标为已交付、补 §8 决策结论、M4 改为“完成（导出范围受限）”；`libvgm-visualisation.md` 全面改为 `SongReplayer`；`chip-decoder-modularization.md` 的 loader 说明更新；CODEBUDDY 增加 `Source/formats/` | 文档检查；检索活文档无 `VgmReplayer`/`Builder::parse` 残留（调研文档顶部说明历史命名） |
+
+**最终验证（本机）**
+
+- `ninja -C build console_tests`：全部测试目标编译通过。
+- `vgm_chip_test`：1173 OK / 0 FAIL / exit 0。
+- `ctest --test-dir build --output-on-failure -j 4`：56/56 通过。
+- 真实 VGM OPNA：`vgm_mixer_test "test_file/YM2608/10 Hey [Myrtle].vgz" 2` → `Result : all checks passed`，ADPCM-B 轨 12 notes；生成物已清理。
+
+**保留为记录、未改**
+
+- P3-2 的 `SongIrLoader` 丢弃 `error` 文本：当前没有 UI 消费者，扩充接口需随“分析失败提示”功能一起设计。
+- P3-3 的目录迁移（`Tests/chips/` → `Tests/formats/`）：等 DRO/GYM/SPC/GSF 的 loader 测试出现再一次性调整，避免现在改名增加无谓 diff。
