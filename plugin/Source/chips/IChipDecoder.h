@@ -64,7 +64,13 @@ struct ChipMemory
 
 	Call order per device: reset(), then writes in stream order interleaved with advance(). The
 	decoder must be usable with a clock it does not recognise: fall back to a sensible default
-	rather than failing, because a missing clock in the header is common. */
+	rather than failing, because a missing clock in the header is common.
+
+	**Timestamps are in `ChipConfig::timeBaseHz`, never audio samples.** A decoder may not treat a
+	tick as 1/44100 s or hard-code a gate length in ticks; durations written as seconds convert
+	through the configured time base (as OPN/OPL do), because a loader may declare 100 Hz ticks
+	(S98) or a CPU-rate clock (SPC/GSF). Only a decoder's own sample boundary can be converted
+	against the device clock. */
 class IChipDecoder
 {
 public:

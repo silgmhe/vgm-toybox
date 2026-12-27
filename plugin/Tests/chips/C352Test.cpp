@@ -33,7 +33,7 @@ namespace
 			decoder.setRom (rom);
 		}
 
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** One C352 register write: the VGM's 0xE1 carries a 16-bit big-endian offset and a 16-bit

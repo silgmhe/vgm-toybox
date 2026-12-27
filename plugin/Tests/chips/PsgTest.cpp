@@ -24,7 +24,7 @@ namespace
 	{
 		toybox::chips::HuC6280Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 3579545, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** Register 0x00 selects the channel, 0x02/0x03 hold its 12-bit divider, 0x04 enables it. */
@@ -331,7 +331,7 @@ namespace
 	{
 		toybox::chips::K051649Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 3579545, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** Every SCC access is a latch (even offset) and then a value (the offset after it). */
@@ -422,7 +422,7 @@ namespace
 	{
 		toybox::chips::Saa1099Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 8000000, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	void testSaaSquareNote (void)
@@ -530,7 +530,7 @@ namespace
 	{
 		toybox::chips::PokeyDecoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 1789772, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	void testPokeySquareNote (void)
@@ -613,7 +613,7 @@ namespace
 	{
 		toybox::chips::WswanDecoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { clock, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	void testWswanWaveNote (void)
@@ -881,7 +881,7 @@ namespace
 	{
 		toybox::chips::Sn76489Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { clock, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** Channel 0, divider 254: 3579545 / (32 * 254) = 440 Hz. */
@@ -961,7 +961,7 @@ namespace
 	{
 		toybox::chips::Ay8910Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { clock, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** Channel A, divider 254: 1789773 / (16 * 254) = 440 Hz. */

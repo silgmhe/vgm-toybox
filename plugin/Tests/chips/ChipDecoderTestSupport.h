@@ -98,6 +98,6 @@ namespace toybox::chip_test
 	{
 		Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { clock, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 }

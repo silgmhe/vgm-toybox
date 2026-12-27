@@ -24,7 +24,7 @@ namespace
 		toybox::chips::Okim6295Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 1000000, 44100.0 });
 		decoder.setRom (rom);
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** A 4 KB ROM whose sample 0 runs 0x0200..0x02FF, with `byte` in every position: the sample
@@ -278,7 +278,7 @@ namespace
 		toybox::chips::Es5503Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { clock, 44100.0 });
 		decoder.setRam (ram);
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** `0xD5 <port> <register> <value>` - the register space is the chip's own. */

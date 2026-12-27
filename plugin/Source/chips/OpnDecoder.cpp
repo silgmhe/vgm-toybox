@@ -433,7 +433,7 @@ struct OpnDecoder::Impl
 	}
 	uint32_t now = 0;
 	double clock = 8000000.0;
-	double streamRate = 44100.0;
+	double streamRate = kDefaultTimeBaseHz;
 
 		uint32_t ticksForSeconds (double seconds) const
 		{
@@ -878,7 +878,7 @@ void OpnDecoder::reset (const ChipConfig& config)
 	impl->adpcmBRom = std::move (rom);
 	impl->adpcmBMask = mask;
 	impl->clock = clock > 0 ? (double) clock : 8000000.0;
-	impl->streamRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+	impl->streamRate = sampleRate > 0.0 ? sampleRate : kDefaultTimeBaseHz;
 	impl->configure();
 	impl->deltaT.reset (requested == Variant::ym2610 || requested == Variant::ym2610b,
 						addressShiftFor (requested));

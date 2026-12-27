@@ -99,7 +99,7 @@ ExtractedPerformance extractPerformance (IChipDecoder& decoder,
 	};
 
 	const uint32_t lastSample = std::max (totalSamples, 1u);
-	const double baseRate = (timeBaseHz > 0.0) ? timeBaseHz : 44100.0;
+	const double baseRate = (timeBaseHz > 0.0) ? timeBaseHz : kDefaultTimeBaseHz;
 	const uint32_t pollStep
 		= (uint32_t) std::max (1.0, (double) std::lround (baseRate * kPollSeconds));
 

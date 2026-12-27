@@ -29,7 +29,7 @@ namespace
 			decoder.setRom (rom);
 		}
 
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	void k053260Write (Stream& stream, uint32_t time, uint8_t offset, uint8_t value)

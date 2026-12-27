@@ -22,7 +22,7 @@ namespace
 	{
 		toybox::chips::Ymf271Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** One FM register write: the address byte is register << 4 | group. */
@@ -218,7 +218,7 @@ namespace
 		toybox::chips::Ymf271Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
 		decoder.setRom (std::move (rom));
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** **The sample's own pitch, not a marker.** A 32-byte cycle read at 44 100 bytes a second
@@ -261,7 +261,7 @@ namespace
 		check (decoder.channelKind (0) == toybox::chips::ChannelKind::ymf271Pcm,
 			   "so the row is a sampled voice, not a drum");
 
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 12000);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 12000, 44100.0);
 		check (notes.size() == 1, "one key-on is one note");
 		if (! notes.empty())
 		{
@@ -331,7 +331,7 @@ namespace
 		check (state.sampleRate > 29399.0f && state.sampleRate < 29401.0f,
 			   "and the rate is two thirds of the byte rate");
 
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 4000);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 4000, 44100.0);
 		check (! notes.empty (), "the sample makes a note");
 		if (! notes.empty ())
 		{

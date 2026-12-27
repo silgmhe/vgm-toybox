@@ -364,7 +364,7 @@ namespace
 
 		toybox::chips::OplDecoder decoder (toybox::chips::OplDecoder::Variant::opl2);
 		decoder.reset (toybox::chips::ChipConfig { 3579545, 44100.0 });
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		check (notes.size() == 1, "one OPL2 key-on in, one note out");
 		if (notes.empty())
@@ -388,7 +388,7 @@ namespace
 
 		toybox::chips::OplDecoder decoder (toybox::chips::OplDecoder::Variant::opll);
 		decoder.reset (toybox::chips::ChipConfig { 3579545, 44100.0 });
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		check (notes.size() == 1 && absoluteNote (notes[0]) == 69,
 			   "OPLL FNUM 0x122 block 4 decodes to A4");
@@ -407,7 +407,7 @@ namespace
 
 		toybox::chips::OplDecoder decoder (toybox::chips::OplDecoder::Variant::opl3);
 		decoder.reset (toybox::chips::ChipConfig { 14318180, 44100.0 });
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		check (notes.size() == 1 && notes[0].logicalChannel == 9,
 			   "the OPL3 second port plays channel 9");
@@ -425,7 +425,7 @@ namespace
 
 		toybox::chips::OplDecoder decoder (toybox::chips::OplDecoder::Variant::opl2);
 		decoder.reset (toybox::chips::ChipConfig { 3579545, 44100.0 });
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		check (notes.size() == 1 && notes[0].logicalChannel == 9,
 			   "an OPL2 rhythm bit is one hit on channel 9");

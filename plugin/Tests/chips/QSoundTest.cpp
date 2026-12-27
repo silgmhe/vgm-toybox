@@ -30,7 +30,7 @@ namespace
 			decoder.setRom (rom);
 		}
 
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** QSound writes are a 16-bit value first, then the offset (`0xC4 vh vl ofs`). */

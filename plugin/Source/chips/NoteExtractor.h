@@ -23,18 +23,19 @@ struct ExtractedPerformance
 	one. Nothing here knows about NES, FM or PSG - a decoder only has to answer channelState().
 
 	@param totalSamples the end of the stream, used to close notes still sounding
-	@param timeBaseHz the unit of write timestamps and `totalSamples` (ChipConfig::timeBaseHz). The
-		polling grid is derived from it so a 100 Hz S98 stream is not polled every 640 ms; the
-		default is the historical VGM/Sound-for-playback base and leaves that grid at 64 ticks. */
+	@param timeBaseHz the unit of write timestamps and `totalSamples` (ChipConfig::timeBaseHz).
+		**Required**: the polling grid is derived from it, so a 100 Hz S98 stream is not polled
+		every 640 ms; an omitted argument silently falling back to 44.1 kHz would reintroduce
+		the bug for every CPU-rate format. */
 ExtractedPerformance extractPerformance (IChipDecoder& decoder,
 										 const std::vector<RegisterWrite>& writes,
 										 uint32_t totalSamples,
-										 double timeBaseHz = 44100.0);
+										 double timeBaseHz);
 
 /** The notes alone, for callers that do not reproduce vibrato. */
 std::vector<NoteEvent> extractNotes (IChipDecoder& decoder,
 									 const std::vector<RegisterWrite>& writes,
 									 uint32_t totalSamples,
-									 double timeBaseHz = 44100.0);
+									 double timeBaseHz);
 
 } // namespace toybox::chips

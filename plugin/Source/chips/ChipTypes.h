@@ -107,7 +107,15 @@ struct RegisterWrite
 	bool isMemory = false;
 };
 
-/** What a decoder needs to know to start: the chip's clock, and the unit of the timestamps it will be told.
+	/** **The one fallback time base** (the historical VGM sample rate).
+
+	A loader declares the unit of its timestamps in `SongIr::tickRate`; this number is only for
+	callers that were built before that contract or for a malformed format with no usable rate.
+	Keeping it in one place stops the "missing means 44.1 kHz" assumption from being copied into
+	the next CPU-rate format - S98's 100 Hz ticks and SPC/GSF's processor clocks are not samples. */
+	inline constexpr double kDefaultTimeBaseHz = 44100.0;
+
+	/** What a decoder needs to know to start: the chip's clock, and the unit of the timestamps it will be told.
 
 	This is the cure for the leak the review found in IChipDecoder::reset: the signature used to be
 	(clock, sampleRate), with a comment saying the clock came "from the VGM header" - a file format
@@ -116,7 +124,7 @@ struct RegisterWrite
 	struct ChipConfig
 	{
 		uint32_t clockHz = 0;			// 0 = unknown: the decoder falls back to its default
-		double timeBaseHz = 44100.0;	// the unit of RegisterWrite::sampleTime
+		double timeBaseHz = kDefaultTimeBaseHz;	// the unit of RegisterWrite::sampleTime
 		uint32_t flags = 0;		// board / variant selection
 
 		/** The rate the emulated device reports for itself, when one is running.

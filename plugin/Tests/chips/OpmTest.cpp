@@ -21,7 +21,7 @@ namespace
 
 		toybox::chips::OpmDecoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 3579545, 44100.0 });
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		check (notes.size() == 1, "one OPM key-on in, one note out");
 		if (notes.empty())
@@ -44,7 +44,7 @@ namespace
 
 		toybox::chips::OpmDecoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 7159090, 44100.0 });
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 22050);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 22050, 44100.0);
 
 		check (notes.size() == 1 && absoluteNote (notes[0]) == 81,
 			   "a doubled OPM clock lifts the same KC by an octave");

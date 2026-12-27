@@ -29,7 +29,7 @@ namespace
 			decoder.setRom (rom);
 		}
 
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** A ROM holding one sine wave of `period` bytes - sixteen cycles of it - at 0x1000. */
@@ -400,7 +400,7 @@ namespace
 		toybox::chips::C140Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 8000000, 44100.0 });
 		decoder.setRom (rom, toybox::chips::C140Decoder::Banking::linear);
-		const auto linear = toybox::chips::extractNotes (decoder, stream.writes, 20000);
+		const auto linear = toybox::chips::extractNotes (decoder, stream.writes, 20000, 44100.0);
 		check (linear.size() == 1 && absoluteNote (linear[0]) == 61 && linear[0].rootCents == 0,
 			   "an unfolded address past the ROM leaves no root, so only L1 remains");
 	}

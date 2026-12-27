@@ -30,7 +30,7 @@ namespace
 			decoder.setRom (rom);
 		}
 
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** The chip is addressed with sixteen bits (0xD3), so the high byte of the offset travels in

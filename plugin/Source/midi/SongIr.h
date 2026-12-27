@@ -142,7 +142,9 @@ struct RomBlock
 	`formats/*` writes this and knows nothing about MIDI. */
 struct SongIr
 {
-	double tickRate = 44100.0;
+	/** A loader must write this explicitly (ticks per second); it is never inferred from the file
+		extension. `chips::kDefaultTimeBaseHz` is the fallback for hand-built IRs and old inputs. */
+	double tickRate = chips::kDefaultTimeBaseHz;
 	std::vector<ChipSlot> chips;
 	std::vector<chips::RegisterWrite> writes;
 	std::vector<RomBlock> roms;
@@ -175,8 +177,9 @@ struct SongIr
 
 /** A format's entry point: bytes in, IR out.
 
-	One implementation per format (`VgmSongLoader` today, an NSF loader later). A loader may not know
-	what a note is, and may not include a MIDI header. */
+	One implementation per format (`formats/vgm`, `formats/s98`, and later a loader for every format
+	whose command stream the project can read). A loader may not know what a note is, and may not
+	include a MIDI header. */
 class ISongLoader
 {
 public:

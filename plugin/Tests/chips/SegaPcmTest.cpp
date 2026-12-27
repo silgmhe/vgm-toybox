@@ -23,7 +23,7 @@ namespace
 		toybox::chips::Ga20Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 3579545, 44100.0 });
 		decoder.setRom (rom);
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** `0xBF <register> <value>`, register = channel * 8 + n. */
@@ -373,7 +373,7 @@ namespace
 		toybox::chips::SegaPcmDecoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { clock, 44100.0 });
 		decoder.setRom (rom);
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** `0xC0 <offset low> <offset high> <value>`, a byte of the chip's register RAM. */

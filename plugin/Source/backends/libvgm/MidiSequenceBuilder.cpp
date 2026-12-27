@@ -135,7 +135,7 @@ namespace
 			// no longer knows a single VGM command number, which is what lets a second format reuse it.
 
 			// the song declares its own time base; everything below converts once, here
-			tickRate = ir.tickRate > 0.0 ? ir.tickRate : 44100.0;
+			tickRate = ir.tickRate > 0.0 ? ir.tickRate : chips::kDefaultTimeBaseHz;
 
 			for (const auto& write : ir.writes)
 			{

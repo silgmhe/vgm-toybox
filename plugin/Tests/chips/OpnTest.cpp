@@ -105,7 +105,7 @@ namespace
 
 		toybox::chips::OpnDecoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { kYmClock, 44100.0 });
-		const auto performance = toybox::chips::extractPerformance (decoder, stream.writes, 66150);
+		const auto performance = toybox::chips::extractPerformance (decoder, stream.writes, 66150, 44100.0);
 
 		check (performance.notes.size() == 1, "a small f-number change does not re-trigger the note");
 		check (performance.bends.size() >= 2, "the pitch change arrives as a bend");
@@ -226,7 +226,7 @@ namespace
 
 		toybox::chips::OpnDecoder decoder (toybox::chips::OpnDecoder::Variant::ym2203);
 		decoder.reset (toybox::chips::ChipConfig { kYmClock, 44100.0 });
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 22050);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 22050, 44100.0);
 
 		check (notes.size() == 1 && notes[0].logicalChannel == 2,
 			   "a YM2203 key-on stays inside its three channels");
@@ -487,7 +487,7 @@ namespace
 
 		toybox::chips::OpnDecoder decoder (toybox::chips::OpnDecoder::Variant::ym2608);
 		decoder.reset (toybox::chips::ChipConfig { 7987200, 44100.0 });
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		std::size_t adpcmA = 0;
 		std::size_t adpcmB = 0;
@@ -540,7 +540,7 @@ namespace
 		decoder.reset (toybox::chips::ChipConfig { 8000000, 44100.0 });
 		decoder.setAdpcmBRom (makeAdpcmBTone (0x4000, 0x1000));
 
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		check (notes.size() == 1, "an ADPCM-B start with a tonal sample is one note");
 		if (notes.empty())
@@ -572,7 +572,7 @@ namespace
 		decoder.reset (toybox::chips::ChipConfig { 8000000, 44100.0 });
 		decoder.setAdpcmBRom (makeAdpcmBTone (0x4000, 0x1000));
 
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		check (notes.size() == 1 && absoluteNote (notes[0]) == 81,
 			   "twice DELTA-N is an octave up: A5 from the same sample");
@@ -603,7 +603,7 @@ namespace
 		decoder.reset (toybox::chips::ChipConfig { 8000000, 44100.0 });
 		decoder.setAdpcmBRom (makeAdpcmBTone (0x4000, 0x1000));
 
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		check (notes.size() == 1, "an ADPCM-B voice at a real DELTA-N still produces a note");
 		if (notes.empty())
@@ -634,7 +634,7 @@ namespace
 		decoder.reset (toybox::chips::ChipConfig { 8000000, 44100.0 });
 		decoder.setAdpcmBRom (makeAdpcmBTone (0x4000, 0x1000));
 
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		check (notes.size() == 1 && distance (notes[0].endSample, 20000) <= 64,
 			   "level 0 ends the ADPCM-B note");
@@ -665,7 +665,7 @@ namespace
 		decoder.reset (toybox::chips::ChipConfig { 8000000, 44100.0 });
 		decoder.setAdpcmBRom (rom);
 
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		// DELTA-N is a pitch register, so a set with no measurable period still has a note - it only
 		// loses the root correction that would place the octave (the reference implementation maps
@@ -695,7 +695,7 @@ namespace
 		decoder.reset (toybox::chips::ChipConfig { 7987200, 44100.0 });
 		decoder.setAdpcmBRom (makeAdpcmBTone (0x4000, 0x1000));
 
-		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100);
+		const auto notes = toybox::chips::extractNotes (decoder, stream.writes, 44100, 44100.0);
 
 		check (notes.size() == 1 && absoluteNote (notes[0]) == 69,
 			   "the OPNA reaches the same sample 32 bytes at a time: still A4 at its clock");
@@ -902,11 +902,11 @@ namespace
 
 		toybox::chips::OpnDecoder fourChannel (toybox::chips::OpnDecoder::Variant::ym2610);
 		fourChannel.reset (toybox::chips::ChipConfig { 8000000, 44100.0 });
-		const auto four = toybox::chips::extractNotes (fourChannel, stream.writes, 22050);
+		const auto four = toybox::chips::extractNotes (fourChannel, stream.writes, 22050, 44100.0);
 
 		toybox::chips::OpnDecoder sixChannel (toybox::chips::OpnDecoder::Variant::ym2610b);
 		sixChannel.reset (toybox::chips::ChipConfig { 8000000, 44100.0 });
-		const auto six = toybox::chips::extractNotes (sixChannel, stream.writes, 22050);
+		const auto six = toybox::chips::extractNotes (sixChannel, stream.writes, 22050, 44100.0);
 
 		// **libvgm emulates the YM2610B for both ids.** The plain part wires four FM voices, but the
 		// core models the six-voice revision and this music was written for it, so the decoder keeps

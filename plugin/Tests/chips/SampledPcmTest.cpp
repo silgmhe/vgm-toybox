@@ -110,7 +110,7 @@ namespace
 	{
 		toybox::chips::Rf5c68Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 12500000, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** Bit 0 of the channel mask cleared enables channel 0; the sample has no pitch, so the
@@ -167,7 +167,7 @@ namespace
 	{
 		toybox::chips::X1_010Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 16000000, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** Waveform mode: pitch is a 6.10 value over a 128-byte table, so one cycle is
@@ -255,7 +255,7 @@ namespace
 	{
 		toybox::chips::Ymz280bDecoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 16934400, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	/** VGM's 0x5D carries the register number in `aa` and the value in `dd` - the shape a real
@@ -339,7 +339,7 @@ namespace
 		toybox::chips::K005289Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 4000000, 44100.0 });
 
-		const auto performance = toybox::chips::extractPerformance (decoder, writes, 44100);
+		const auto performance = toybox::chips::extractPerformance (decoder, writes, 44100, 44100.0);
 		const auto& notes = performance.notes;
 
 		check (notes.size() == 1, "a K005289 TG write is one note");
@@ -434,7 +434,7 @@ namespace
 		toybox::chips::Msm5232Decoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 2119040, 44100.0 });
 
-		const auto performance = toybox::chips::extractPerformance (decoder, writes, 44100);
+		const auto performance = toybox::chips::extractPerformance (decoder, writes, 44100, 44100.0);
 		const auto& notes = performance.notes;
 
 		check (notes.size() == 1, "an MSM5232 key write is one note");
@@ -473,7 +473,7 @@ namespace
 		toybox::chips::VsuDecoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 5370000, 44100.0 });
 
-		const auto performance = toybox::chips::extractPerformance (decoder, writes, 44100);
+		const auto performance = toybox::chips::extractPerformance (decoder, writes, 44100, 44100.0);
 		const auto& notes = performance.notes;
 
 		check (notes.size() == 1, "a VSU key write is one note");

@@ -95,7 +95,7 @@ SongReplayer::SongReplayer (std::shared_ptr<const midi::SongIr> ir,
 
 double SongReplayer::tickRate (void) const
 {
-	return song != nullptr && song->tickRate > 0.0 ? song->tickRate : 44100.0;
+	return song != nullptr && song->tickRate > 0.0 ? song->tickRate : chips::kDefaultTimeBaseHz;
 }
 
 void SongReplayer::adoptNewBuffers (void)

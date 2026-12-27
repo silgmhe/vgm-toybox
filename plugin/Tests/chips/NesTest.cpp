@@ -18,7 +18,7 @@ namespace
 	{
 		toybox::chips::NesApuDecoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 1789773, 44100.0 });
-		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples);
+		return toybox::chips::extractNotes (decoder, stream.writes, totalSamples, 44100.0);
 	}
 
 	void enableApu (Stream& stream, uint32_t time = 0)
@@ -86,7 +86,7 @@ namespace
 
 		toybox::chips::NesApuDecoder decoder;
 		decoder.reset (toybox::chips::ChipConfig { 1789773, 44100.0 });
-		const auto performance = toybox::chips::extractPerformance (decoder, stream.writes, 33075);
+		const auto performance = toybox::chips::extractPerformance (decoder, stream.writes, 33075, 44100.0);
 
 		check (performance.notes.size() == 1, "a vibrato does not re-trigger the note");
 		check (performance.bends.size() >= 2, "a vibrato arrives as a pitch bend");

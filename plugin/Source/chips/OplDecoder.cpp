@@ -301,7 +301,7 @@ struct OplDecoder::Impl
 	uint8_t fourOpPairs = 0;
 	bool newm = false;
 	uint32_t now = 0;
-	double streamRate = 44100.0;
+	double streamRate = kDefaultTimeBaseHz;
 	OplNoteTable table;
 
 	uint32_t ticksForSeconds (double seconds) const
@@ -413,7 +413,7 @@ void OplDecoder::reset (const ChipConfig& config)
 	impl->variant = variant;
 	impl->adpcm = adpcm;
 	impl->clock = clock > 0 ? (double) clock : 3579545.0;
-	impl->streamRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+	impl->streamRate = sampleRate > 0.0 ? sampleRate : kDefaultTimeBaseHz;
 	impl->configure();
 
 	switch (variant)
