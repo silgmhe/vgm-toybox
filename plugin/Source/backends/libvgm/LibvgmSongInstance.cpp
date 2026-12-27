@@ -46,7 +46,7 @@
 
 #include "LibvgmVgz.h"
 #include "MidiSequenceBuilder.h"
-#include "formats/vgm/VgmSongLoader.h"
+#include "SongIrLoader.h"
 #include "midi/ChipPlans.h"
 #include "settings/SettingsStore.h"
 
@@ -222,15 +222,12 @@ bool LibvgmSongInstance::prepare (double hostSampleRate, int newMaxBlockSize, ju
 	// The song is parsed once. The MIDI builder, the display replayer and every sample collector
 	// below read this same object: they used to parse the file separately, which made a second
 	// source of truth and would have parsed S98 three times.
+	//
+	// The player type comes from the libvgm player the probe just loaded, not from the file
+	// extension or a second magic sniff: playback and analysis cannot pick different formats.
+	if (PlayerBase* player = probe->player().GetPlayer())
 	{
-		midi::SongIr parsed;
-		std::string error;
-
-		formats::vgm::VgmSongLoader loader;
-		if (loader.load (playerMemory.data, playerMemory.size, parsed, error))
-		{
-			songIr = std::make_shared<const midi::SongIr> (std::move (parsed));
-		}
+		songIr = loadSongIr (player->GetPlayerType(), playerMemory.data, playerMemory.size);
 	}
 
 	midiSequence = songIr != nullptr
@@ -850,7 +847,7 @@ playback::BackendCapabilities LibvgmSongInstance::getCapabilities (void) const
 	caps.canFade = true;
 	caps.hasLoopPoint = (info.loopPointSeconds >= 0.0);
 	caps.canMuteChips = ! info.chips.empty();
-	caps.canEmitMidi = true;		// the register stream is parsed into a sequence at load
+	caps.canEmitMidi = (midiSequence != nullptr);		// a loader parsed the stream and it produced notes
 	caps.isolation = playback::IsolationMode::multiInstance;
 	caps.rendersAtHostRate = true;		// the players are built at the host rate (and rebuilt when it changes)
 	caps.nativeSampleRate = 0.0;

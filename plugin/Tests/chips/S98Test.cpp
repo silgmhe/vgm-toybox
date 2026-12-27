@@ -1,0 +1,330 @@
+// S98 loader tests: header versions, device table mapping, command timing and the DCSG quirk.
+// No libvgm here - the loader is pure format code, so it runs with the chip tests.
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+#include "ChipDecoderTestSupport.h"
+
+#include "formats/s98/S98CommandReader.h"
+#include "formats/s98/S98SongLoader.h"
+#include "midi/SongIr.h"
+
+namespace
+{
+	using namespace toybox::chip_test;
+	using toybox::midi::ChipKind;
+
+	void put32 (std::vector<uint8_t>& image, std::size_t offset, uint32_t value)
+	{
+		if (image.size() < offset + 4)
+		{
+			image.resize (offset + 4, 0);
+		}
+
+		image[offset + 0] = (uint8_t) (value & 0xFF);
+		image[offset + 1] = (uint8_t) ((value >> 8) & 0xFF);
+		image[offset + 2] = (uint8_t) ((value >> 16) & 0xFF);
+		image[offset + 3] = (uint8_t) ((value >> 24) & 0xFF);
+	}
+
+	void append (std::vector<uint8_t>& bytes, std::initializer_list<uint8_t> more)
+	{
+		bytes.insert (bytes.end(), more.begin(), more.end());
+	}
+
+	/** A header up to the start of the device table: magic, version, timing, tag/data offsets. */
+	std::vector<uint8_t> makeHeader (char version, uint32_t tickMult, uint32_t tickDiv,
+									 uint32_t dataOffset, uint32_t loopOffset = 0, uint32_t tagOffset = 0)
+	{
+		std::vector<uint8_t> image (0x20, 0);
+		image[0] = 'S';
+		image[1] = '9';
+		image[2] = '8';
+		image[3] = (uint8_t) version;
+		put32 (image, 0x04, tickMult);
+		put32 (image, 0x08, tickDiv);
+		put32 (image, 0x10, tagOffset);
+		put32 (image, 0x14, dataOffset);
+		put32 (image, 0x18, loopOffset);
+		return image;
+	}
+
+	void padTo (std::vector<uint8_t>& image, std::size_t offset)
+	{
+		if (image.size() < offset)
+		{
+			image.resize (offset, 0);
+		}
+	}
+
+	void appendDevice (std::vector<uint8_t>& image, uint32_t devType, uint32_t clock, uint32_t pan = 0)
+	{
+		put32 (image, image.size(), devType);
+		put32 (image, image.size(), clock);
+		put32 (image, image.size(), pan);
+		put32 (image, image.size(), 0);
+	}
+
+	bool load (const std::vector<uint8_t>& image, toybox::midi::SongIr& ir)
+	{
+		std::string error;
+		toybox::formats::s98::S98SongLoader loader;
+		return loader.load (image.data(), image.size(), ir, error);
+	}
+}
+
+void testS98DeviceTable (void)
+{
+	using toybox::formats::s98::chipKindForS98Device;
+
+	check (chipKindForS98Device (1) == ChipKind::ay8910, "S98 device 1 is the YM2149 PSG");
+	check (chipKindForS98Device (2) == ChipKind::ym2203, "S98 device 2 is the YM2203");
+	check (chipKindForS98Device (3) == ChipKind::ym2612, "S98 device 3 is the YM2612");
+	check (chipKindForS98Device (4) == ChipKind::ym2608, "S98 device 4 is the YM2608");
+	check (chipKindForS98Device (5) == ChipKind::ym2151, "S98 device 5 is the YM2151");
+	check (chipKindForS98Device (6) == ChipKind::ym2413, "S98 device 6 is the YM2413");
+	check (chipKindForS98Device (7) == ChipKind::ym3526, "S98 device 7 is the YM3526");
+	check (chipKindForS98Device (8) == ChipKind::ym3812, "S98 device 8 is the YM3812");
+	check (chipKindForS98Device (9) == ChipKind::ymf262, "S98 device 9 is the YMF262");
+	check (chipKindForS98Device (15) == ChipKind::ay8910, "S98 device 15 is the AY-3-8910");
+	check (chipKindForS98Device (16) == ChipKind::sn76489, "S98 device 16 is the SN76489");
+
+	check (chipKindForS98Device (0) == ChipKind::unknown, "device 0 is the table terminator, not a chip");
+	check (chipKindForS98Device (10) == ChipKind::unknown, "an unsupported device type maps to unknown");
+	check (chipKindForS98Device (99) == ChipKind::unknown, "and so does a type beyond the table");
+}
+
+void testS98V1DefaultOpnaAndTiming (void)
+{
+	// v1 has no device table: one OPNA at 7987200 Hz, and zero timing fields take the 10/1000
+	// default - 100 Hz, 10 ms a tick.
+	std::vector<uint8_t> image = makeHeader ('1', 0, 0, 0x40, 0x30, 0x30);
+	padTo (image, 0x40);
+	append (image, {
+		0x00, 0x28, 0xF0,			// tick 0: device 0 port 0, YM2608 key-on register
+		0xFF,						// tick 1
+		0xFF,						// tick 2
+		0xFE, 0x05,					// advanced 5 + 2 ticks -> tick 9
+		0x01, 0x00, 0x80,			// tick 9: device 0 port 1
+		0xFD
+	});
+
+	toybox::midi::SongIr ir;
+	check (load (image, ir), "the v1 image loads");
+
+	if (ir.chips.size() != 1 || ir.writes.size() != 2)
+	{
+		check (false, "the v1 image has one OPNA slot and two writes");
+		return;
+	}
+
+	check (ir.chips[0].kind == ChipKind::ym2608, "v1's implicit device is the OPNA");
+	check (ir.chips[0].instance == 0, "and it is instance zero");
+	check (ir.tickRate == 100.0, "zero timing fields become the 10/1000 default (100 Hz)");
+	check (ir.writes[0].sampleTime == 0, "the first write lands on tick 0");
+	check (ir.writes[1].sampleTime == 9, "0xFF and 0xFE both advance the clock");
+	check (ir.writes[0].port == 0 && ir.writes[1].port == 1, "the command's low bit is the port");
+	check (ir.writes[1].reg == 0x00 && ir.writes[1].value == 0x80, "register and value survive");
+	check (ir.writes[0].streamOrder < ir.writes[1].streamOrder, "writes keep stream order");
+	check (ir.totalTicks == 9, "totalTicks is the clock at the end marker");
+	check (ir.roms.empty() && ir.ramCopies.empty() && ir.dacSeeks.empty(),
+		   "S98 has no data blocks, RAM copies or DAC seeks");
+}
+
+void testS98V2DeviceTableAndInstances (void)
+{
+	// v2's table is terminated by type 0. Types 1 and 15 both map to AY8910 and share its instance
+	// counter, just as libvgm counts instances by the mapped device id.
+	std::vector<uint8_t> image = makeHeader ('2', 1, 60, 0x80);	// 60 Hz, a non-default ratio
+	appendDevice (image, 1, 1789773);
+	appendDevice (image, 15, 2000000);
+	appendDevice (image, 3, 7670453);
+	appendDevice (image, 0, 0);		// terminator
+	image.resize (0x80, 0);
+
+	append (image, {
+		0x00, 0x08, 0x0F,			// device 0 (YM2149) -> AY slot 0, instance 0
+		0x02, 0x08, 0x0E,			// device 1 (AY-8910) -> AY slot 1, instance 1
+		0x04, 0xA4, 0x22,			// device 2 (YM2612) -> slot 2, instance 0
+		0xFD
+	});
+
+	toybox::midi::SongIr ir;
+	check (load (image, ir), "the v2 image loads");
+
+	if (ir.chips.size() != 3 || ir.writes.size() != 3)
+	{
+		check (false, "the v2 image has three mapped chips and three writes");
+		return;
+	}
+
+	check (ir.tickRate == 60.0, "v2's explicit tickMult/tickDiv become the time base");
+	check (ir.chips[0].kind == ChipKind::ay8910 && ir.chips[0].instance == 0, "device 0 is the first AY");
+	check (ir.chips[1].kind == ChipKind::ay8910 && ir.chips[1].instance == 1,
+		   "device 1 is the second AY, sharing the mapped kind's counter");
+	check (ir.chips[2].kind == ChipKind::ym2612 && ir.chips[2].instance == 0, "device 2 is the OPN2");
+	check (ir.writes[0].deviceId == 0 && ir.writes[1].deviceId == 1 && ir.writes[2].deviceId == 2,
+		   "each write names its own slot");
+	check (ir.writes[2].reg == 0xA4 && ir.writes[2].value == 0x22, "the OPN2 write keeps its bytes");
+	check (ir.writes[0].sampleTime == 0, "all three writes share tick zero");
+}
+
+void testS98V3TableAndDcsgWrites (void)
+{
+	// v3 gives the device count at 0x1C; an unknown device is skipped without consuming a slot.
+	// DCSG (device 1 here is SN76489 type 16) carries its latch byte in `data`, and address 1 is
+	// the Game Gear stereo switch, which is dropped like VGM's 0x4F.
+	std::vector<uint8_t> image = makeHeader ('3', 1, 44100, 0xA0);
+	put32 (image, 0x1C, 2);
+	appendDevice (image, 10, 1000000);		// unsupported type: skipped
+	appendDevice (image, 16, 3579545);		// SN76489 -> the only slot
+	image.resize (0xA0, 0);
+
+	append (image, {
+		0x00, 0x01, 0x02,			// device 0 (unknown): ignored
+		0x02, 0x00, 0x9F,			// device 1: latch byte 0x9F in data, address 0
+		0x02, 0x01, 0x55,			// device 1: address 1 is GG stereo -> dropped
+		0x03, 0x00, 0x8F,			// device 1 port 1: still an ordinary DCSG byte
+		0xFD
+	});
+
+	toybox::midi::SongIr ir;
+	check (load (image, ir), "the v3 image loads");
+
+	if (ir.chips.size() != 1 || ir.writes.size() != 2)
+	{
+		check (false, "the unknown device takes no slot and the GG stereo write is dropped");
+		return;
+	}
+
+	check (ir.tickRate == 44100.0, "v3's 1/44100 tick ratio is the time base");
+	check (ir.chips[0].kind == ChipKind::sn76489, "device 1 maps to the SN76489");
+	check (ir.writes[0].deviceId == 0, "the ignored device's write is not redirected to slot 0");
+	check (ir.writes[0].reg == 0x9F && ir.writes[0].value == 0x9F,
+		   "a DCSG write stores the data byte as both reg and value (Sn76489Decoder reads reg)");
+	check (ir.writes[0].port == 0, "DCSG writes do not use a port");
+	check (ir.writes[1].reg == 0x8F && ir.writes[1].value == 0x8F,
+		   "and the port bit does not turn a DCSG write into something else");
+}
+
+void testS98V0DefaultsAndReaderDirect (void)
+{
+	std::vector<uint8_t> image = makeHeader ('0', 999, 999, 0x40);
+	padTo (image, 0x40);
+	append (image, { 0xFD });
+
+	toybox::midi::SongIr ir;
+	check (load (image, ir), "a v0 image loads");
+
+	check (ir.chips.size() == 1 && ir.chips[0].kind == ChipKind::ym2608, "v0 defaults to one OPNA");
+	check (ir.tickRate == 100.0, "v0 clears both timing fields and takes the default");
+
+	toybox::formats::s98::S98CommandReader reader (image.data(), image.size());
+	check (reader.isValid(), "the reader accepts the same image");
+	check (reader.version() == 0, "and reports version 0");
+	check (reader.tickMult() == 10 && reader.tickDiv() == 1000, "with the effective timing defaults");
+	check (reader.timeTicks() == 0, "and a clock that has not moved");
+
+	toybox::formats::s98::S98Command command;
+	check (reader.next (command) && command.kind == toybox::formats::s98::S98Command::Kind::end,
+		   "0xFD is reported as the end marker");
+	check (! reader.next (command), "and nothing follows it");
+}
+
+void testS98RejectsDamagedImages (void)
+{
+	using toybox::formats::s98::S98SongLoader;
+
+	const auto rejects = [&] (const std::vector<uint8_t>& image, const char* message)
+	{
+		toybox::midi::SongIr ir;
+		std::string error;
+		S98SongLoader loader;
+		check (! loader.load (image.data(), image.size(), ir, error), message);
+		check (! error.empty(), "and the loader names the failure");
+	};
+
+	rejects ({ 'S', '9', '8' }, "a short image is rejected");
+	rejects ({ 'V', 'g', 'm', ' ', 0, 0, 0, 0 }, "a non-S98 signature is rejected");
+
+	{
+		std::vector<uint8_t> badVersion = makeHeader ('4', 10, 1000, 0x40);
+		padTo (badVersion, 0x40);
+		append (badVersion, { 0xFD });
+		rejects (badVersion, "an unsupported version is rejected");
+	}
+
+	{
+		std::vector<uint8_t> badOffset = makeHeader ('1', 0, 0, 0x10);
+		rejects (badOffset, "a data offset inside the header is rejected");
+	}
+
+	{
+		std::vector<uint8_t> pastEnd = makeHeader ('1', 0, 0, 0x100);
+		pastEnd.resize (0x40, 0);
+		rejects (pastEnd, "a data offset past the image is rejected");
+	}
+
+	{
+		std::vector<uint8_t> noTerminator = makeHeader ('2', 10, 1000, 0x40);
+		appendDevice (noTerminator, 4, 7987200);
+		rejects (noTerminator, "a v2 device table without its terminator is rejected");
+	}
+
+	{
+		std::vector<uint8_t> tooMany = makeHeader ('3', 10, 1000, 0x50);
+		put32 (tooMany, 0x1C, 4);		// four entries need 0x20 + 0x40 > dataOfs
+		rejects (tooMany, "a v3 device count that overruns the header is rejected");
+	}
+
+	{
+		std::vector<uint8_t> truncatedWrite = makeHeader ('1', 0, 0, 0x40);
+		padTo (truncatedWrite, 0x40);
+		append (truncatedWrite, { 0x00, 0x28 });	// a write with its value missing
+		rejects (truncatedWrite, "a write cut off by EOF is rejected");
+	}
+
+	{
+		std::vector<uint8_t> truncatedVarint = makeHeader ('1', 0, 0, 0x40);
+		padTo (truncatedVarint, 0x40);
+		append (truncatedVarint, { 0xFE, 0x81 });	// continuation bit set, no next byte
+		rejects (truncatedVarint, "a 0xFE wait cut off inside its varint is rejected");
+	}
+
+	{
+		std::vector<uint8_t> overflowVarint = makeHeader ('1', 0, 0, 0x40);
+		padTo (overflowVarint, 0x40);
+		append (overflowVarint, { 0xFE, 0x80, 0x80, 0x80, 0x80, 0x10 });
+		rejects (overflowVarint, "a varint wider than 32 bits is rejected");
+	}
+}
+
+void testS98AcceptsEofWithoutEndMarker (void)
+{
+	// libvgm's DoCommand treats EOF as an early end with a warning; the loader accepts what the
+	// player would play rather than rejecting a file that plays.
+	std::vector<uint8_t> image = makeHeader ('1', 0, 0, 0x40);
+	padTo (image, 0x40);
+	append (image, { 0xFF, 0x00, 0x28, 0xF0 });
+
+	toybox::midi::SongIr ir;
+	check (load (image, ir), "an S98 ending at a command boundary without 0xFD still loads");
+	check (ir.writes.size() == 1 && ir.writes[0].sampleTime == 1, "the write before EOF survives");
+	check (ir.totalTicks == 1, "and the clock stops at the last wait");
+}
+
+void runS98Tests (void)
+{
+	testS98DeviceTable ();
+	testS98V1DefaultOpnaAndTiming ();
+	testS98V2DeviceTableAndInstances ();
+	testS98V3TableAndDcsgWrites ();
+	testS98V0DefaultsAndReaderDirect ();
+	testS98RejectsDamagedImages ();
+	testS98AcceptsEofWithoutEndMarker ();
+}

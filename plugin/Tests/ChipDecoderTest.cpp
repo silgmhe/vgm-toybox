@@ -34,6 +34,7 @@ void runK054539Tests (void);
 void runQSoundTests (void);
 void runSegaPcmTests (void);
 void runSampledMiscTests (void);
+void runS98Tests (void);
 
 int main (void)
 {
@@ -61,6 +62,7 @@ int main (void)
 	runQSoundTests ();
 	runSegaPcmTests ();
 	runSampledMiscTests ();
+	runS98Tests ();
 
 	std::printf ("Result    : %s\n",
 				 toybox::chip_test::failures () == 0 ? "PASS" : "FAILURES");

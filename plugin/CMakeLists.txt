@@ -259,10 +259,13 @@ target_sources(VGMToybox PRIVATE
 	Source/backends/libvgm/ChipMemoryAssembly.cpp
 	Source/backends/libvgm/ChipWriteRouter.cpp
 	Source/backends/libvgm/MidiSequenceBuilder.cpp
+	Source/backends/libvgm/SongIrLoader.cpp
 	Source/formats/vgm/VgmCommandReader.cpp
 	Source/backends/libvgm/SongReplayer.cpp
 	Source/backends/libvgm/Yrw801Rom.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
+	Source/formats/s98/S98CommandReader.cpp
+	Source/formats/s98/S98SongLoader.cpp
 	Source/backends/libvgm/LibvgmSongInstance.cpp
 	Source/backends/libvgm/LibvgmTrackPlayer.cpp
 	Source/backends/libvgm/NesDpcmBank.cpp
@@ -503,10 +506,13 @@ add_executable(vgm_mixer_test EXCLUDE_FROM_ALL
 	Source/backends/libvgm/ChipMemoryAssembly.cpp
 	Source/backends/libvgm/ChipWriteRouter.cpp
 	Source/backends/libvgm/MidiSequenceBuilder.cpp
+	Source/backends/libvgm/SongIrLoader.cpp
 	Source/formats/vgm/VgmCommandReader.cpp
 	Source/backends/libvgm/SongReplayer.cpp
 	Source/backends/libvgm/Yrw801Rom.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
+	Source/formats/s98/S98CommandReader.cpp
+	Source/formats/s98/S98SongLoader.cpp
 	Source/backends/libvgm/LibvgmSongInstance.cpp
 	Source/backends/libvgm/LibvgmTrackPlayer.cpp
 	Source/backends/libvgm/NesDpcmBank.cpp
@@ -605,6 +611,8 @@ Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
 	Source/formats/vgm/VgmCommandReader.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
+	Source/formats/s98/S98CommandReader.cpp
+	Source/formats/s98/S98SongLoader.cpp
 	Source/chips/NesDpcmSample.cpp
 	Source/backends/libvgm/GameBoySamples.cpp
         Source/backends/libvgm/WonderswanSamples.cpp
@@ -652,6 +660,7 @@ Source/playback/WaveformSource.cpp
 	Tests/chips/OpxTest.cpp
 	Tests/chips/PsgTest.cpp
 	Tests/chips/QSoundTest.cpp
+	Tests/chips/S98Test.cpp
 	Tests/chips/SampledMiscTest.cpp
 	Tests/chips/SampledPcmTest.cpp
 	Tests/chips/SegaPcmTest.cpp
