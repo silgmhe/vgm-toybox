@@ -3,7 +3,7 @@
 > 日期：2026-12-27
 > 分支：`feature/s98-visualisation`（基于 `master` `b45bc82`）
 > 范围：`libvgm` 后端已支持的 `.s98` 格式；目标与 VGM/VGZ 同等的可视化、MIDI、波形/采样导出能力
-> 状态：调研与架构提案，未写代码；需要决策的问题见 §8
+> 状态：**已交付**（2026-12-27，`a15fbeb..0505902`；M1–M4 完成、M5 部分）。§1–§6/§9 保留调研当时的行号与命名作为依据；其中 `VgmReplayer` 已改名 `SongReplayer`、`VgmCommandReader` 已移到 `formats/vgm/`、`Builder::parse` 已变为 `Builder::build(const SongIr&)`。§8 的决策均已有结论（列表后附“实际落地”）。
 
 ## 0. 结论先行
 
@@ -280,7 +280,7 @@ std::unique_ptr<playback::MidiSequence> buildMidiSequence (
   1. `refactor(midi): build the MIDI sequence from SongIr`（只改签名和调用方、删重复解析；用现有 VGM 测试证明输出一致）；
   2. `feat(s98): ...` 加 loader 和表项。
   这符合规则 §9（重构不夹带行为变更）。
-- 解析失败时 `canEmitMidi` 仍按旧值返回 `true`（`LibvgmSongInstance.cpp:851`），这是 A7 的既有问题；建议在 M1 之后让 `canEmitMidi = (midiSequence != nullptr) || 未解析`? 需核对调用方是否依赖该字段决定 UI 展示；列入决策 6（是否顺手修 DRO/GYM 的虚假承诺）。
+- 解析失败时 `canEmitMidi` 当时仍按旧值返回 `true`（`LibvgmSongInstance.cpp:851`），这是 A7 的既有问题；已在决策 6 中改为 `midiSequence != nullptr`（无解析结果就不承诺 MIDI）。
 - `probe` 的 `setReplaySource` 在 `prepare` 末尾已经有了（`:442`）；新顺序不改变它。
 
 ### 4.4 时序基底修正（必须项）
@@ -359,14 +359,14 @@ std::unique_ptr<playback::MidiSequence> buildMidiSequence (
 | `plugin/Tests/assets/make_s98_*.ps1` + `.s98` | 新增 | 生成最小 S98 资产（v1 OPNA+loop、v2 多设备、OPNA ADPCM-B 数据流、YM2612/OPM/OPL3/AY/SN 等）供 CI；不要依赖被 ignore 的 `test_file/s98` |
 | 活文档 | 更新 | `docs/desgin/midi-output-design.md` 的"第一版不做 S98/DRO/GYM"和 §5.1 的 tap 讨论需改为已实现路径；`docs/desgin/playback-backend-design.md` 的 `formats` 目录可补 S98；`docs/desgin/2026-12-08-ymf271...` 无关 |
 
-## 7. 里程碑（建议顺序，均未开始；基线：`master` `b45bc82`，`ctest` 55/55、`vgm_chip_test` 1051 条 OK）
+## 7. 里程碑（调研队列；基线：`master` `b45bc82`，`ctest` 55/55、`vgm_chip_test` 1051 条 OK）
 
 | 阶段 | 内容 | 可数验收 | 状态 |
 |---|---|---|---|
 | M1 | 纯重构：`MidiSequenceBuilder` 接受 `SongIr`、`VgmCommandReader` 移入 `formats/vgm`、`VgmReplayer` 改名（可拆提交）；VGM 全量回归 | 现有芯片断言 + ctest 不变，VGM MIDI/显示输出不变 | **完成**（`a15fbeb`） |
 | M2 | 时序修正：`NoteExtractor` 时基参数、OPN/OPL 门长换算；补 100 Hz 单测 | 新增时序断言；44100 下旧断言全过；100 Hz 下 gate 在正确 tick 关闭 | **完成**（`d98ebfb`） |
 | M3 | S98 loader + `SongIrLoader` 表 + `LibvgmSongInstance` 接通 | loader 单测覆盖 v0-v3、11 种设备、DCSG、等待/varint、边界；`vgm_chip_test` 新用例全过；S98 资产有 MIDI/`captureState`；ctest 全绿 | **完成**（`3e9afb4` + `d98ebfb`；`canEmitMidi` 改为实际序列是否存在） |
-| M4 | OPNA ADPCM-B 数据端口内存重建（决策 1 通过后）：显示波形/音高/导出；并确认 rhythm 的批量采样导出路径 | S98 OPNA 上传流中 ADPCM-B 行 `wave != null`、`sampleRate > 0`，导出生成可播放 WAV；VGM OPNA 回归不变 | **完成**（`b9efeed`：`OpnDeltaTMemory.h` 共享模型；上传字节进入面板波形与批量导出列表；rhythm ROM 与 DeltaT RAM 分离） |
+| M4 | OPNA ADPCM-B 数据端口内存重建（决策 1 通过后）：显示波形/音高/导出；并确认 rhythm 的批量采样导出路径 | S98 OPNA 上传流中 ADPCM-B 行 `wave != null`、`sampleRate > 0`，导出生成可播放 WAV；VGM OPNA 回归不变 | **完成（导出范围受限）**（`b9efeed`：`OpnDeltaTMemory.h` 共享模型；上传字节进入面板波形与批量导出列表；rhythm ROM 与 DeltaT RAM 分离。rhythm/ADPCM-A 的批量导出仍只走 ROM 块路径，S98 的 rhythm 只有面板波形可用） |
 | M5 | 真实语料冒烟（`test_file/s98` 22 首）与资产 CI；可选 DRO/GYM loader 占位说明 | 生成的 `s98_opna.s98` 进 CI；真实语料可出 MIDI、16 轨、无崩溃 | **部分完成**（`0505902`：`engine.s98` 进 ctest，56/56；`test_file/s98/music01.s98` 手工跑通完整 `vgm_mixer_test`，其余 21 首未逐首跑；DRO/GYM 留空，设计表已留位） |
 
 ### 实际落地与调研提案的差异（2026-12-27）
@@ -378,20 +378,22 @@ std::unique_ptr<playback::MidiSequence> buildMidiSequence (
 - 集成测试里的一条既有 seek 断言容差从 2 ms 调到 12 ms：S98 v1 的 10 ms tick 网格使 46.035 s 只能落到 46.030 s，原容差小于一 tick；卡死/未移动仍会以数秒差距失败。
 - 已知仍空白：DRO/GYM 的可视化（`SongIrLoader` 无表项，返回 null）；S98 的 rhythm/ADPCM-A 批量采样导出未单独实现（面板波形来自 `attachRhythmRom`，已自动可用）；OPNA 的 ADPCM-B 批量导出按本文件实现。
 
-## 8. 需要讨论和决策的问题
+## 8. 当时需要讨论和决策的问题（均已拍板）
 
-1. **ADPCM-B 数据端口的上传内存要不要纳入本轮？（最关键）**
+> 每条开头的【】为结论；实施证据见上表与“实际落地”段。原建议文字保留作背景。
+
+1. **ADPCM-B 数据端口的上传内存要不要纳入本轮？（最关键）** 【已采纳：做了 M4】
    真实 `test_file/s98` 22 首全部是 OPNA，且每首都有 36,680 条 `port 1 reg 0x08` 数据写入。不实现的话，MIDI/音轨/FM/SSG/rhythm 都能显示，但 ADPCM-B 采样行**没有波形、不能导出、音高 root 测不出**。实现方式建议：
    - 在 `chips/` 增加一个纯模型（例如 `OpnAdpcmBImage`）照 `ymdeltat.c:333-369` 的 `0x60` 写内存语义维护 256 KB 数据与 `now_addr`，由 `OpnDecoder` 在 `write()` 里喂、`channelState` 读；离线采样收集器复用同一模型（一个来源，避免显示和导出两份实现）。
    - 代价：需要新增约 150-250 行 + 测试；涉及 `OpnDecoder` 的 ADPCM-B 状态机（现在只跟踪寄存器，无内存）。
    - 备选：先只做 M3（MIDI/状态可见），把 M4 明确记为"已知缺口"，等以后有需求再做。**我的建议：做（至少显示层），但它是一个独立里程碑，不和 M3 混在一个提交里。**
-2. **格式选择的位置**：建议由 `LibvgmSongInstance` 读 probe 的 `GetPlayer()->GetPlayerType()`，在 `backends/libvgm/SongIrLoader` 表里分派（播放器和分析器天然一致）。备选是由 `formats` 提供一个基于 magic 的全局 loader 列表（但会与 libvgm 自身的引擎选择形成第二份判断，违反规则 §13）。
-3. **时基方案**：建议保留 S98 原生 `tickRate = tickDiv/tickMult`（通常 100），修 `NoteExtractor` 和 OPN/OPL 的硬编码 tick 常量。备选是在 `S98SongLoader` 里把 tick 乘成 44100 的"规范单位"——它会让现有假设暂时蒙混过关，却把契约违规留在代码里，下一个 CPU 周期率格式（SPC/GSF）还会再撞一次。**推荐前者。**
-4. **`VgmCommandReader` 是否移动到 `formats/vgm/`**：建议移动（纯搬移 + include 更新，单独提交）。若不想动 `backends/libvgm/` 的现有测试 include，也可先只让 `formats/s98` 保持干净、VGM 留原地，但长期边界不整齐。
-5. **`VgmReplayer` 是否改名为 `SongReplayer`**：建议改名（它本来就只消费 `SongIr`）；纯重命名、不改逻辑。若希望减少本轮 diff，可暂不改名。
-6. **`canEmitMidi` 与 DRO/GYM 的既有承诺**：当前 `getCapabilities` 恒为 true（`LibvgmSongInstance.cpp:851`），但 DRO/GYM 实际 `buildMidiSequence` 为 null。建议改为 "解析成功且有事件时为 true"（或至少让 DRO/GYM 不被承诺），以符合"能力对象表达差异"；请确认是否接受改这个行为（会改变 DRO/GYM 的 UI 能力显示，不影响 S98 正确性）。
-7. **测试资产**：CI 不能依赖 `test_file/`（`.gitignore`）。建议按现有 `plugin/Tests/assets/make_*.ps1` 风格新增最小 S98 生成脚本（S98 v1/v2/v3 + OPNA 含 ADPCM-B 上传 + 其他设备类型各一条），放入仓库由 CMake 注册为 `vgm_mixer_test` 的额外资产用例。是否接受新增这些脚本/二进制资产？
-8. **范围边界**：DRO/GYM 本轮不做（表结构留位）；SPC/GSF 不在本轮实现，只确认新架构不阻碍它们。是否确认？
+2. **格式选择的位置**：【已采纳：`SongIrLoader` 表按 libvgm `GetPlayerType()` 分派】建议由 `LibvgmSongInstance` 读 probe 的 `GetPlayer()->GetPlayerType()`，在 `backends/libvgm/SongIrLoader` 表里分派（播放器和分析器天然一致）。备选是由 `formats` 提供一个基于 magic 的全局 loader 列表（但会与 libvgm 自身的引擎选择形成第二份判断，违反规则 §13）。
+3. **时基方案**：【已采纳：保留原生 tickRate】建议保留 S98 原生 `tickRate = tickDiv/tickMult`（通常 100），修 `NoteExtractor` 和 OPN/OPL 的硬编码 tick 常量。备选是在 `S98SongLoader` 里把 tick 乘成 44100 的"规范单位"——它会让现有假设暂时蒙混过关，却把契约违规留在代码里，下一个 CPU 周期率格式（SPC/GSF）还会再撞一次。**推荐前者。**
+4. **`VgmCommandReader` 是否移动到 `formats/vgm/`**：【已采纳：已移入】建议移动（纯搬移 + include 更新，单独提交）。若不想动 `backends/libvgm/` 的现有测试 include，也可先只让 `formats/s98` 保持干净、VGM 留原地，但长期边界不整齐。
+5. **`VgmReplayer` 是否改名为 `SongReplayer`**：【已采纳：已改名】建议改名（它本来就只消费 `SongIr`）；纯重命名、不改逻辑。若希望减少本轮 diff，可暂不改名。
+6. **`canEmitMidi` 与 DRO/GYM 的既有承诺**：【已采纳：改为 `midiSequence != nullptr`】当前 `getCapabilities` 恒为 true（`LibvgmSongInstance.cpp:851`），但 DRO/GYM 实际 `buildMidiSequence` 为 null。建议改为 "解析成功且有事件时为 true"（或至少让 DRO/GYM 不被承诺），以符合"能力对象表达差异"；请确认是否接受改这个行为（会改变 DRO/GYM 的 UI 能力显示，不影响 S98 正确性）。
+7. **测试资产**：【已采纳：`make_s98_song.ps1` + `s98_opna.s98`，CMake `engine.s98`】CI 不能依赖 `test_file/`（`.gitignore`）。建议按现有 `plugin/Tests/assets/make_*.ps1` 风格新增最小 S98 生成脚本（S98 v1/v2/v3 + OPNA 含 ADPCM-B 上传 + 其他设备类型各一条），放入仓库由 CMake 注册为 `vgm_mixer_test` 的额外资产用例。是否接受新增这些脚本/二进制资产？
+8. **范围边界**：【已确认：DRO/GYM 不做，架构留位；SPC/GSF 另做】DRO/GYM 本轮不做（表结构留位）；SPC/GSF 不在本轮实现，只确认新架构不阻碍它们。是否确认？
 
 ## 9. 风险与验证
 

@@ -22,7 +22,7 @@
 
 ```
   SongIr  { chips, writes, romBlocks }        ← VgmSongLoader，MIDI 已在用
-      │  VgmReplayer                            ← 新增①
+      │  SongReplayer                            ← 新增①
       ▼
   IChipDecoder × 30                            ← 现成
       │  channelState(i) = chips::ChannelState
@@ -45,18 +45,18 @@
 | 波形 | **没有** | `wave` |
 | 轨 | 没有 | `trackIndex` |
 
-## 2. 新增①：`VgmReplayer`——跟着播放走的寄存器游标
+## 2. 新增①：`SongReplayer`——跟着播放走的寄存器游标
 
-**位置**：`plugin/Source/backends/libvgm/VgmReplayer.h/.cpp`
+**位置**：`plugin/Source/backends/libvgm/SongReplayer.h/.cpp`
 
 **它做什么**：持有一份 `SongIr`、一组按设备分好的解码器、一个写入游标；`advanceTo(sampleTime)` 把游标推到目标时刻，`channelState(deviceId, channel)` 返回解码器的答案。
 
 ```cpp
-class VgmReplayer
+class SongReplayer
 {
 public:
     /** One song's writes, grouped per device. Built once from the IR. */
-    explicit VgmReplayer (const midi::SongIr& ir);
+    explicit SongReplayer (const midi::SongIr& ir);
 
     /** Moves every decoder forward to `sampleTime` (44100 Hz), feeding the writes it passed. */
     void advanceTo (uint32_t sampleTime);
@@ -95,9 +95,9 @@ private:
 
 ### 2.4 多 player 实例
 
-`LibvgmTrackPlayer` 一个实例一份 `VgmReplayer`，**惰性创建**（第一次 `captureState` 时）。引擎只问 `trackPlayers[0]`，所以实际只建一份。
+`LibvgmTrackPlayer` 一个实例一份 `SongReplayer`，**惰性创建**（第一次 `captureState` 时）。引擎只问 `trackPlayers[0]`，所以实际只建一份。
 
-**分轨隔离不影响它**：静音是 libvgm 在**播放**时做的，而 `VgmReplayer` 读的是**文件**。这一条是选"读文件"而不是"hook 渲染"的额外收益。
+**分轨隔离不影响它**：静音是 libvgm 在**播放**时做的，而 `SongReplayer` 读的是**文件**。这一条是选"读文件"而不是"hook 渲染"的额外收益。
 
 ## 3. 新增②：翻译层
 
@@ -267,8 +267,8 @@ track.channelIndex = channelIndex;    // 联动芯片的通道号接在父芯片
 
 | 单元 | 测试 |
 |---|---|
-| `VgmReplayer::advanceTo()` | 给定 `SongIr`（手工构造），推到一个时刻，断言 `channelState` 的 period/gate |
-| `VgmReplayer::rewind()` | 推进、rewind、再推进到同一时刻，两次状态相同 |
+| `SongReplayer::advanceTo()` | 给定 `SongIr`（手工构造），推到一个时刻，断言 `channelState` 的 period/gate |
+| `SongReplayer::rewind()` | 推进、rewind、再推进到同一时刻，两次状态相同 |
 | `channelFromChip()` | 每个 `ChannelKind` 一条，断言 `waveKind`/`duty`/`volume` |
 | `ChannelKind` → `waveKind` 表 | **按整数值穷举**（`unknown` 之前每一个都必须有答案），不能用手写列表——列表漏一个值不会有任何提示 |
 | FM 参数打包 | `packFm` 往返 |
@@ -973,7 +973,7 @@ v = rom[offset | (addr >> 8)] - 0x80;
 读到的是空区：**行是一条直线，导出 0 个**。第一首碰巧对，所以“有的对有的不对”。
 
 修法是把这一对参数一路带下去：读取器解析头部 → 加载器放进 `ChipSlot::flags`（低位 shift、
-次字节 mask）→ `VgmReplayer` 在 `reset` 时塞进 `ChipConfig::flags` → 解码器与收集器各自读取。
+次字节 mask）→ `SongReplayer` 在 `reset` 时塞进 `ChipConfig::flags` → 解码器与收集器各自读取。
 缺任何一段，取值就退回默认，而默认只对其中一首成立。
 
 **验收**：
@@ -1204,7 +1204,7 @@ NSF 走的是自研后端（`backends/nsf`，核心来自 `libs/nsfplay`），�
 | 步 | 内容 | 能验什么 |
 |---|---|---|
 | **1** | `ChannelKind` → `waveKind` 表 + `channelFromChip()` + 测试 | 单元测试，不接 UI |
-| **2** | `VgmReplayer`（游标、rewind、喂写）+ 测试 | 单元测试，手工构造 IR |
+| **2** | `SongReplayer`（游标、rewind、喂写）+ 测试 | 单元测试，手工构造 IR |
 | **3** | 三个 FM 解码器加四个字段 + 打包 | 单元测试 + MIDI 的 46/46 不变 |
 | **4** | 接到 `LibvgmTrackPlayer::captureState`（含 loop/seek） | **你手工看键盘页** |
 | **5** | 名称、`trackIndex`、Mute/Solo 联动 | **你手工看** |

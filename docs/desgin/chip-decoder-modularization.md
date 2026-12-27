@@ -34,7 +34,7 @@
 约束：
 
 - C++20 + JUCE，`libvgm` 为仓库内 vendored 源码，可打补丁但不作为常规手段。
-- VGM/S98/DRO 等格式的解析可以复用现有的 `Builder::parse` 逻辑，但必须搬到独立文件。
+- VGM/S98/DRO 等格式的解析各自在 `formats/<fmt>` 实现 `ISongLoader`（现有 `formats/vgm`、`formats/s98`），产物都是 `SongIr`；`MidiSequenceBuilder` 只做组装，不再解析文件。
 - MIDI 输出仍是 16 通道，每轨一个逻辑通道。
 
 ## 3. 架构风格
