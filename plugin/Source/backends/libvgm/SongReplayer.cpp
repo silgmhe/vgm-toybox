@@ -58,6 +58,7 @@ namespace
 
 		toybox::chips::ChipMemory memory;
 		memory.bytes = &rhythm;
+		memory.type = toybox::chips::OpnDecoder::kRhythmRomType;
 		decoder.attachMemory (memory);
 	}
 }

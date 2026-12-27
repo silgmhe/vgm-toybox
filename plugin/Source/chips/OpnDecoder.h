@@ -68,6 +68,17 @@ public:
 	*/
 	static constexpr std::size_t kAdpcmBImageBytes = 16u << 20;
 
+	/** **The OPNA's own Delta-T RAM size**: 256 KB, the memory its drivers upload through port 1
+		register 0x08 (`S98Player::Reset` allocates the same size and clears it). Unlike the VGM
+		block image, this is not carried by the file and is filled by the register stream itself. */
+	static constexpr std::size_t kOpnaAdpcmBRamBytes = 0x40000;
+
+	/** **The tag for the OPNA's built-in rhythm ROM.** It is not a VGM data block and has no block
+		type; `SongReplayer` labels the attachment with this so `attachMemory` keeps it out of the
+		Delta-T image. In the core they are separate memories (`fmopn.c`'s `pcmbuf` vs
+		`deltaT.memory`), and mixing them left the 16 KB rhythm kit covering the uploaded samples. */
+	static constexpr uint8_t kRhythmRomType = 0xFE;
+
 	/** The VGM block types an OPN takes its samples from. Named because three readers ask which is
 		which: the requirements below, the replayer that serves them, and the MIDI builder, which builds
 		them per device. */
@@ -109,12 +120,12 @@ public:
 		}
 	}
 
-	/** **How far a Delta-T address register is shifted on this variant.**
+	/** **The base page shift of a Delta-T address register on this variant.**
 
-		The OPNB's start/end registers count 256-byte pages (shift 8); the OPNA's count 32-byte ones
-		(shift 5). The exporter needs the same rule to turn a latched pair into a byte range - a second
-		copy of `8` and `5` there would export a different sample than the panel draws the first time a
-		board's page size is changed. */
+		The OPNB's start/end registers count 256-byte pages (base shift 8); the OPNA's count 32-byte
+		ones (base shift 5). Register 0x01's low two memory-type bits subtract three more shifts for
+		x1 DRAM, which is why `DeltaTMemory` turns the base into the actual shift per write instead
+		of using this number directly. */
 	static constexpr int addressShiftFor (Variant variant)
 	{
 		switch (variant)

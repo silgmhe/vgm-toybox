@@ -10,6 +10,8 @@
 
 #include "ChipDecoderTestSupport.h"
 
+#include "backends/libvgm/OpnDeltaTSamples.h"
+#include "chips/OpnAdpcmB.h"
 #include "formats/s98/S98CommandReader.h"
 #include "formats/s98/S98SongLoader.h"
 #include "midi/SongIr.h"
@@ -304,6 +306,84 @@ void testS98RejectsDamagedImages (void)
 	}
 }
 
+void testS98OpnaDeltaTUploadBecomesASample (void)
+{
+	// An OPNA S98 file uploads its Delta-T sample through port 1 register 0x08 at tick zero, then
+	// keys it with 0xA0. The collector has no 0x81 block to read, so it must rebuild the 256 KB
+	// image from the same register stream - with the x1 DRAM shift 2, not the fixed ROM shift 5.
+	std::vector<uint8_t> image = makeHeader ('1', 0, 0, 0x40);
+	padTo (image, 0x40);
+
+	const auto port1 = [&image] (uint8_t reg, uint8_t value)
+	{
+		append (image, { 0x01, reg, value });		// device 0, port 1
+	};
+
+	port1 (0x00, 0x68);			// external-memory write mode
+	port1 (0x01, 0x00);			// DRAM x1: page shift 2
+	port1 (0x02, 0x01);			// start page 1 -> byte 4
+	port1 (0x03, 0x00);
+	port1 (0x04, 0x04);			// end page 4 -> last byte 19
+	port1 (0x05, 0x00);
+
+	const uint8_t payload[12] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+								  0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC };
+
+	for (const uint8_t byte : payload)
+	{
+		port1 (0x08, byte);
+	}
+
+	port1 (0x09, 0x00);			// DELTA-N 0x4000
+	port1 (0x0A, 0x40);
+	port1 (0x0B, 0xFF);
+	port1 (0x00, 0xA0);			// key on from external memory
+	append (image, { 0xFD });
+
+	toybox::midi::SongIr ir;
+	check (load (image, ir), "the OPNA upload song loads as SongIr");
+	if (ir.chips.size () != 1)
+	{
+		check (false, "the upload song has one OPNA chip");
+		return;
+	}
+
+	const auto samples
+		= toybox::backends::libvgm::collectOpnDeltaTSamples (ir, 7987200);
+
+	check (samples.size () == 1, "the uploaded Delta-T range is exported as one recording");
+	if (samples.empty ())
+	{
+		return;
+	}
+
+	const auto& sample = samples[0];
+	check (! sample.isCycle, "a Delta-T recording is a sample, not a wavetable cycle");
+	check (sample.values.size () == 32, "16 bytes from byte 4 through 19 decode to 32 levels");
+	check (sample.name.find ("opndeltat_") == 0, "its name is the Delta-T sample naming rule");
+
+	const float expectedRate = (float) (0x4000 * 7987200.0 / (144.0 * 65536.0));
+	check (std::abs ((float) sample.rate - expectedRate) < 1.0f,
+		   "the recording rate is the reference DELTA-N rate, not the playback rate");
+
+	std::vector<uint8_t> range (16, 0);
+	for (int i = 0; i < 12; ++i)
+	{
+		range[(std::size_t) i] = payload[i];
+	}
+
+	std::vector<float> expected;
+	toybox::chips::opn::deltaT::decode (range.data (), range.size (), expected);
+
+	bool same = sample.values.size () == expected.size ();
+	for (std::size_t i = 0; same && i < expected.size (); ++i)
+	{
+		same = std::abs (sample.values[i] - expected[i]) < 1e-6f;
+	}
+
+	check (same, "the exported levels match the bytes uploaded through port 0x08");
+}
+
 void testS98AcceptsEofWithoutEndMarker (void)
 {
 	// libvgm's DoCommand treats EOF as an early end with a warning; the loader accepts what the
@@ -326,5 +406,6 @@ void runS98Tests (void)
 	testS98V3TableAndDcsgWrites ();
 	testS98V0DefaultsAndReaderDirect ();
 	testS98RejectsDamagedImages ();
+	testS98OpnaDeltaTUploadBecomesASample ();
 	testS98AcceptsEofWithoutEndMarker ();
 }

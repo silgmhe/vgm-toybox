@@ -9,12 +9,14 @@
 #include <vector>
 
 #include "OpnAdpcmB.h"
+#include "OpnDeltaTMemory.h"
 #include "Pitch.h"
 
 namespace toybox::chips
 {
 namespace
 {
+	using opn::pow2Mask;
 	// A channel with no reliable pitch (DAC, ADPCM) still gets a MIDI note: C4 is a trigger
 	// marker, and the period carries a flag the note table recognises.
 	constexpr int kOneShotNote = 60;
@@ -55,24 +57,6 @@ namespace
 
 	// The nibble decoder and its tables live in `OpnAdpcmB.h`: the panel, the cycle estimate and the
 	// exporter all decode these bytes, and one copy of the tables is the point.
-
-	/** The chip masks its ROM address with the size rounded up to a power of two, the way the
-		QSound does - a ROM that is not a power of two therefore wraps rather than reads zero. */
-	uint32_t pow2Mask (std::size_t size)
-	{
-		if (size == 0)
-		{
-			return 0;
-		}
-
-		uint32_t mask = (uint32_t) (size - 1);
-		mask |= mask >> 1;
-		mask |= mask >> 2;
-		mask |= mask >> 4;
-		mask |= mask >> 8;
-		mask |= mask >> 16;
-		return mask;
-	}
 
 	/** ADPCM-B's pitch is DELTA-N, not a register a driver can ignore: the unit plays
 		`delta * clock / 65536` bytes a second (the core advances `delta * clock / rate / 65536`
@@ -349,6 +333,7 @@ struct OpnDecoder::Impl
 	std::vector<uint8_t> adpcmARom;
 	uint32_t adpcmAMask = 0;
 	AdpcmB adpcmB;
+	opn::DeltaTMemory deltaT;
 	Pulse dac;
 	uint32_t lastDacTrigger = 0;
 	bool dacTriggered = false;
@@ -531,11 +516,11 @@ struct OpnDecoder::Impl
 		}
 	}
 
-	/** The core's ymdeltat portshift: the same 16-bit start/end register addresses 256-byte pages
-		on the YM2610 and 32-byte ones on the OPNA. */
+	/** The core's ymdeltat portshift: base 5 on the OPNA, base 8 on the OPNB, less three for x1
+		DRAM; the memory-type bits of register 0x01 decide which, and `deltaT` owns that rule. */
 	int adpcmBShift (void) const
 	{
-		return addressShiftFor (variant);
+		return deltaT.shift();
 	}
 
 	uint32_t adpcmBAddress (uint16_t reg) const
@@ -671,10 +656,54 @@ struct OpnDecoder::Impl
 
 	}
 
+	/** Places one upload byte in the Delta-T image. The image is the OPNA's own 256 KB RAM, not
+		a VGM block: S98 drivers fill it by writing port 1 register 0x08 after control 0x60/0x68. */
+	void storeAdpcmBMemory (uint32_t byteAddress, uint8_t value)
+	{
+		if (adpcmBRom.empty ())
+		{
+			if (variant != Variant::ym2608)
+			{
+				return;		// only the OPNA has this write-to-RAM path in the files we read
+			}
+
+			adpcmBRom.assign (OpnDecoder::kOpnaAdpcmBRamBytes, 0);
+			adpcmBMask = pow2Mask (adpcmBRom.size ());
+		}
+
+		const uint32_t index = byteAddress & adpcmBMask;
+		if (index >= adpcmBRom.size () || adpcmBRom[index] == value)
+		{
+			return;
+		}
+
+		adpcmBRom[index] = value;
+
+		// A shape or cycle measured from these bytes is stale now. The checks keep the upload
+		// (tens of thousands of bytes at load) from clearing maps that were never filled.
+		if (! adpcmBShapes.empty ())
+		{
+			adpcmBShapes.clear ();
+		}
+		if (! adpcmBCycleCache.empty ())
+		{
+			adpcmBCycleCache.clear ();
+		}
+	}
+
 	/** The ADPCM-B block, at the offsets of the core's ymdeltat: 0x00 control, 0x02/0x03 start,
 		0x04/0x05 end, 0x09/0x0A DELTA-N, 0x0B level. */
 	void writeAdpcmB (uint8_t offset, uint8_t value)
 	{
+		// Address arithmetic and the data-port upload live in DeltaTMemory, shared with the
+		// offline sample collector. This method only keeps the note-decoding view in step.
+		uint32_t memoryAddress = 0;
+		uint8_t memoryByte = 0;
+		if (deltaT.write ((int) offset, value, memoryAddress, memoryByte))
+		{
+			storeAdpcmBMemory (memoryAddress, memoryByte);
+		}
+
 		switch (offset)
 		{
 		// ADPCM-B's own register block - the "Delta-T" voice the YM2608 and YM2610 share. The
@@ -851,6 +880,8 @@ void OpnDecoder::reset (const ChipConfig& config)
 	impl->clock = clock > 0 ? (double) clock : 8000000.0;
 	impl->streamRate = sampleRate > 0.0 ? sampleRate : 44100.0;
 	impl->configure();
+	impl->deltaT.reset (requested == Variant::ym2610 || requested == Variant::ym2610b,
+						addressShiftFor (requested));
 	impl->table.setClock ((double) clock);
 }
 
@@ -858,6 +889,16 @@ void OpnDecoder::attachMemory (const ChipMemory& memory)
 {
 	if (memory.bytes == nullptr)
 	{
+		return;
+	}
+
+	if (memory.type == kRhythmRomType)
+	{
+		// The OPNA's built-in rhythm kit is ADPCM-A only; in the core Delta-T has its own memory
+		// (ymdeltat.c), so this must not become the Delta-T image. Songs that upload Delta-T bytes
+		// through port 0x08 then find the image empty and let `storeAdpcmBMemory` allocate it.
+		impl->adpcmAMask = pow2Mask (memory.bytes->size ());
+		impl->adpcmARom = *memory.bytes;
 		return;
 	}
 

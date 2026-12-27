@@ -10,6 +10,7 @@
 #include "ChipMemoryAssembly.h"
 #include "SampleCollector.h"
 #include "chips/OpnDecoder.h"
+#include "chips/OpnDeltaTMemory.h"
 #include "midi/SongIr.h"
 
 namespace toybox::backends::libvgm
@@ -29,13 +30,6 @@ namespace
 		some `end` registers at the end of an 8 MB image; decoding that into levels costs 128 MB and
 		cannot be what the driver meant. */
 	constexpr double kMaxSampleSeconds = 30.0;
-
-	struct Voice
-	{
-		uint16_t start = 0;
-		uint16_t end = 0;
-		uint16_t delta = 0;
-	};
 
 	/** ADPCM-B's register block, as an offset from the board's own base. The OPNB puts it at
 		`0x10..0x1F` on port 0, the OPNA at `0x00..0x0F` on port 1 - the same split the decoder's
@@ -135,10 +129,26 @@ std::vector<playback::DecodedSample> collectOpnDeltaTSamples (const midi::SongIr
 			}
 		}
 
-		if (rom == nullptr)
+		// S98 has no data blocks: an OPNA's samples arrive through the Delta-T port (0x08) into
+		// the chip's 256 KB RAM. Replay the same register model the decoder uses when the song
+		// brought no block; without it those recordings never reach the export list.
+		std::vector<uint8_t> uploaded;
+		const bool canUpload = variant == chips::OpnDecoder::Variant::ym2608;
+		const std::vector<uint8_t>* image = rom;
+
+		if (image == nullptr && canUpload)
+		{
+			uploaded.assign (chips::OpnDecoder::kOpnaAdpcmBRamBytes, 0);
+			image = &uploaded;
+		}
+
+		if (image == nullptr)
 		{
 			continue;
 		}
+
+		const bool usingUpload = image == &uploaded;
+		const uint32_t imageMask = chips::opn::pow2Mask (image->size ());
 
 		const double clock = slot.clockHz > 0 ? (double) slot.clockHz
 			: (clockHz > 0 ? (double) clockHz : kDefaultClock);
@@ -155,7 +165,12 @@ std::vector<playback::DecodedSample> collectOpnDeltaTSamples (const midi::SongIr
 		// A range is identified by its address and length, not by DELTA-N: the same recording played
 		// at five pitches is one file, and hashing it once is enough.
 		std::map<std::pair<uint32_t, uint32_t>, bool> visited;
-		Voice voice;
+
+		chips::opn::DeltaTMemory deltaT;
+		deltaT.reset (variant == chips::OpnDecoder::Variant::ym2610
+						  || variant == chips::OpnDecoder::Variant::ym2610b,
+					  chips::OpnDecoder::addressShiftFor (variant));
+		bool uploadedAny = false;
 
 		for (const auto& write : ir.writes)
 		{
@@ -171,107 +186,96 @@ std::vector<playback::DecodedSample> collectOpnDeltaTSamples (const midi::SongIr
 				continue;
 			}
 
-			switch (offset)
+			uint32_t memoryAddress = 0;
+			uint8_t memoryByte = 0;
+			const bool storesByte = deltaT.write (offset, (uint8_t) write.value, memoryAddress,
+												  memoryByte);
+
+			if (storesByte && usingUpload)
 			{
-			case 0x02:
-				voice.start = (uint16_t) ((voice.start & 0xFF00u) | write.value);
-				break;
+				const uint32_t index = memoryAddress & imageMask;
 
-			case 0x03:
-				voice.start = (uint16_t) ((voice.start & 0x00FFu) | ((uint16_t) write.value << 8));
-				break;
-
-			case 0x04:
-				voice.end = (uint16_t) ((voice.end & 0xFF00u) | write.value);
-				break;
-
-			case 0x05:
-				voice.end = (uint16_t) ((voice.end & 0x00FFu) | ((uint16_t) write.value << 8));
-				break;
-
-			case 0x09:
-				voice.delta = (uint16_t) ((voice.delta & 0xFF00u) | write.value);
-				break;
-
-			case 0x0A:
-				voice.delta = (uint16_t) ((voice.delta & 0x00FFu) | ((uint16_t) write.value << 8));
-				break;
-
-			case 0x00:
-			{
-				if ((write.value & 0x80u) == 0)
+				if (index < uploaded.size ())
 				{
-					break;			// repeat/reset, not a key-on
+					uploaded[index] = memoryByte;
+					uploadedAny = true;
 				}
-
-				// DELTA-N 0 is silence on the chip, not a sample at zero rate.
-				if (voice.delta == 0)
-				{
-					break;
-				}
-
-				const int shift = chips::OpnDecoder::addressShiftFor (variant);
-				const uint32_t start = (uint32_t) voice.start << shift;
-				const uint32_t last = ((uint32_t) voice.end << shift) + ((1u << shift) - 1u);
-
-				if (last < start || start >= rom->size ())
-				{
-					break;
-				}
-
-				// **`last` is the last byte the chip plays**, so the range includes it. Using the
-				// difference alone dropped a nibble from every range - invisible on a long sample,
-				// and wrong on a one-page one.
-				const std::size_t length =
-					(std::min<std::size_t>) (last - start + 1u, rom->size () - start);
-
-				if (length < 2)
-				{
-					break;
-				}
-
-				const double seconds = 2.0 * (double) length / rate;
-
-				if (seconds > kMaxSampleSeconds)
-				{
-					break;
-				}
-
-				if (! visited.emplace (std::make_pair (start, (uint32_t) length), true).second)
-				{
-					break;
-				}
-
-				uint64_t hash = 1469598103934665603ull;
-				hash = (hash ^ (uint64_t) slotIndex) * 1099511628211ull;
-
-				for (std::size_t i = 0; i < length; ++i)
-				{
-					hash = (hash ^ rom->at (start + i)) * 1099511628211ull;
-				}
-
-				hash ^= (uint64_t) length << 40;
-
-				char name[48] = {};
-
-				if (opnDevices > 1)
-				{
-					std::snprintf (name, sizeof (name), "opndeltat_%06X_%05X_d%u", (unsigned) start,
-								   (unsigned) length, (unsigned) slotIndex);
-				}
-				else
-				{
-					std::snprintf (name, sizeof (name), "opndeltat_%06X_%05X", (unsigned) start,
-								   (unsigned) length);
-				}
-
-				collector.add (hash, name, rom->data () + start, length, SampleFormat::adpcmB4, rate);
-				break;
 			}
 
-			default:
-				break;
+			if (offset != 0x00 || (write.value & 0x80u) == 0)
+			{
+				continue;			// repeat/reset, or not the key-on register
 			}
+
+			const uint16_t deltaN
+				= (uint16_t) (((uint16_t) deltaT.regs[0x0A] << 8) | deltaT.regs[0x09]);
+
+			// DELTA-N 0 is silence on the chip, not a sample at zero rate.
+			if (deltaN == 0)
+			{
+				continue;
+			}
+
+			if (usingUpload && (! uploadedAny || deltaT.end == 0))
+			{
+				continue;			// nothing uploaded yet, or no end range to cut
+			}
+
+			const uint32_t start = deltaT.start;
+			const uint32_t last = deltaT.end;
+
+			if (last < start || start >= image->size ())
+			{
+				continue;
+			}
+
+			// **`last` is the last byte the chip plays**, so the range includes it. Using the
+			// difference alone dropped a nibble from every range - invisible on a long sample,
+			// and wrong on a one-page one.
+			const std::size_t length =
+				(std::min<std::size_t>) (last - start + 1u, image->size () - start);
+
+			if (length < 2)
+			{
+				continue;
+			}
+
+			const double seconds = 2.0 * (double) length / rate;
+
+			if (seconds > kMaxSampleSeconds)
+			{
+				continue;
+			}
+
+			if (! visited.emplace (std::make_pair (start, (uint32_t) length), true).second)
+			{
+				continue;
+			}
+
+			uint64_t hash = 1469598103934665603ull;
+			hash = (hash ^ (uint64_t) slotIndex) * 1099511628211ull;
+
+			for (std::size_t i = 0; i < length; ++i)
+			{
+				hash = (hash ^ image->at (start + i)) * 1099511628211ull;
+			}
+
+			hash ^= (uint64_t) length << 40;
+
+			char name[48] = {};
+
+			if (opnDevices > 1)
+			{
+				std::snprintf (name, sizeof (name), "opndeltat_%06X_%05X_d%u", (unsigned) start,
+							   (unsigned) length, (unsigned) slotIndex);
+			}
+			else
+			{
+				std::snprintf (name, sizeof (name), "opndeltat_%06X_%05X", (unsigned) start,
+							   (unsigned) length);
+			}
+
+			collector.add (hash, name, image->data () + start, length, SampleFormat::adpcmB4, rate);
 		}
 	}
 

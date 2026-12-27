@@ -681,6 +681,7 @@ namespace
 	void testOpnAdpcmBAddressShift (void)
 	{
 		Stream stream;
+		stream.at (0, 1, 0x01, 0x01);			// control2: ROM mode, page shift 5 (not the DRAM default 2)
 		stream.at (0, 1, 0x02, 0x80);			// start 0x80 << 5 = 0x1000
 		stream.at (0, 1, 0x03, 0x00);
 		stream.at (0, 1, 0x04, 0x91);			// end
@@ -702,6 +703,107 @@ namespace
 
 	/** The non-B YM2610 has only channels 1, 2, 4 and 5 wired up; the B revision has all six.
 		The same register stream must therefore sound one note on the first and two on the second. */
+	/** **The OPNA Delta-T memory** is a 256 KB RAM the driver fills through the data port, not a
+		VGM block. S98's OPNA rips use control 0x68, select x1 DRAM (page shift 2), write bytes to
+		port 1 register 0x08, then key on with 0xA0. The rhythm ROM attached by the replayer is a
+		separate ADPCM-A memory and must not cover these uploaded bytes. */
+	void testOpnaDeltaTPortUpload (void)
+	{
+		using namespace toybox::chips;
+
+		Stream upload;
+		upload.at (0, 1, 0x00, 0x68);		// control: external write (REC + MEMDATA)
+		upload.at (0, 1, 0x01, 0x00);		// control2: DRAM x1 -> shift 5 - 3 = 2
+		upload.at (0, 1, 0x02, 0x01);		// start page 1 -> byte 4
+		upload.at (0, 1, 0x03, 0x00);
+		upload.at (0, 1, 0x04, 0x04);		// end page 4 -> (4 << 2) | 3 = 19
+		upload.at (0, 1, 0x05, 0x00);
+
+		const uint8_t payload[12] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+									  0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC };
+
+		for (const uint8_t byte : payload)
+		{
+			upload.at (0, 1, 0x08, byte);
+		}
+
+		upload.at (0, 1, 0x09, 0x00);		// DELTA-N 0x4000
+		upload.at (0, 1, 0x0A, 0x40);
+		upload.at (0, 1, 0x0B, 0xFF);
+		upload.at (0, 1, 0x00, 0xA0);		// start external-memory playback
+
+		std::vector<uint8_t> rhythm (0x2000, 0x5A);
+		ChipMemory rhythmTag;
+		rhythmTag.bytes = &rhythm;
+		rhythmTag.type = OpnDecoder::kRhythmRomType;
+
+		{
+			OpnDecoder decoder (OpnDecoder::Variant::ym2608);
+			decoder.reset (ChipConfig { 7987200, 100.0 });
+			decoder.attachMemory (rhythmTag);
+
+			Stream keyOnly;
+			keyOnly.at (0, 1, 0x02, 0x01);
+			keyOnly.at (0, 1, 0x03, 0x00);
+			keyOnly.at (0, 1, 0x04, 0x04);
+			keyOnly.at (0, 1, 0x05, 0x00);
+			keyOnly.at (0, 1, 0x09, 0x00);
+			keyOnly.at (0, 1, 0x0A, 0x40);
+			keyOnly.at (0, 1, 0x0B, 0xFF);
+			keyOnly.at (0, 1, 0x00, 0xA0);
+
+			for (const auto& write : keyOnly.writes)
+			{
+				decoder.write (write);
+			}
+
+			check (decoder.channelState (12).wave == nullptr,
+				   "the rhythm ROM attached with its own tag does not become a Delta-T sample");
+		}
+
+		OpnDecoder decoder (OpnDecoder::Variant::ym2608);
+		decoder.reset (ChipConfig { 7987200, 100.0 });
+		decoder.attachMemory (rhythmTag);
+
+		for (const auto& write : upload.writes)
+		{
+			decoder.write (write);
+		}
+
+		const auto state = decoder.channelState (12);
+		check (state.present && state.gate, "the uploaded OPNA Delta-T sample keys on");
+		check (state.wave != nullptr, "and its uploaded bytes reach the panel");
+
+		if (state.wave == nullptr)
+		{
+			return;
+		}
+
+		// start 4 .. end 19 is 16 bytes, sixteen levels: twelve uploaded bytes then four zeros.
+		std::vector<uint8_t> range (16, 0);
+		for (int i = 0; i < 12; ++i)
+		{
+			range[(std::size_t) i] = payload[i];
+		}
+
+		std::vector<float> expected;
+		toybox::chips::opn::deltaT::decode (range.data (), range.size (), expected);
+
+		check (state.wave->size () == expected.size (),
+			   "the wave is exactly the latched page range, decoded at two levels a byte");
+		const float expectedRate = (float) (0x4000 * 7987200.0 / (144.0 * 65536.0));
+		check (std::abs (state.sampleRate - expectedRate) < 1.0f,
+			   "and it reports the Delta-T units-per-second rate for the keyed DELTA-N");
+
+		bool same = state.wave->size () == expected.size ();
+		for (std::size_t i = 0; same && i < expected.size (); ++i)
+		{
+			same = std::abs ((*state.wave)[i] - expected[i]) < 1e-6f;
+		}
+
+		check (same, "the decoded levels match the uploaded bytes and the x1 DRAM page shift");
+	}
+
 	/** **The time base is a unit, not an audio rate.** S98 v1 declares 100 Hz, where a fixed
 		64-tick poll step is 640 ms and an 80 ms gate written as 3528 ticks is 35 s. The polling
 		grid and both one-shot gates must follow ChipConfig::timeBaseHz, while 44.1 kHz keeps the
@@ -865,6 +967,7 @@ void runOpnTests (void)
 {
 	testFmNote ();
 	testOpnaRhythmRowIsCutFromItsRom ();
+	testOpnaDeltaTPortUpload ();
 	testTimeBaseDrivesPollingAndGates ();
 	testFmSilentCarrier ();
 	testFmAlgorithmDecidesTheCarrier ();
