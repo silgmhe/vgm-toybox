@@ -144,9 +144,12 @@ namespace
 		double clock = 7670453.0;
 	};
 
-	constexpr uint32_t kAdpcmAGate = 3528;		// 80 ms at 44.1 kHz
-	constexpr uint32_t kDacGate = 2205;			// 50 ms
-	constexpr uint32_t kDacInterval = 2205;		// one DAC marker per 50 ms at most
+	/** Gate lengths in seconds, not ticks: a loader may declare any time base (VGM 44.1 kHz, S98
+		v1 100 Hz), and converting through the decoder's `streamRate` reproduces the old 3528/2205
+		tick values exactly at 44.1 kHz while keeping 80/50 ms right at every other base. */
+	constexpr double kAdpcmAGateSeconds = 0.080;
+	constexpr double kDacGateSeconds = 0.050;
+	constexpr double kDacIntervalSeconds = 0.050;
 
 	/** The six ADPCM-A voices the OPNA and OPNB share. Named once: the tables below, the latch and
 		the channel-state reader all size themselves by it.
@@ -446,6 +449,11 @@ struct OpnDecoder::Impl
 	uint32_t now = 0;
 	double clock = 8000000.0;
 	double streamRate = 44100.0;
+
+		uint32_t ticksForSeconds (double seconds) const
+		{
+			return (uint32_t) std::max (1.0, (double) std::lround (seconds * streamRate));
+		}
 	std::vector<uint8_t> adpcmBRom;
 	uint32_t adpcmBMask = 0;
 	std::map<uint32_t, double> adpcmBCycleCache;
@@ -743,7 +751,7 @@ struct OpnDecoder::Impl
 			const bool on = ! allOff && (data & (1u << channel)) != 0;
 			if (on && ! adpcmA[channel].active)
 			{
-				adpcmA[channel].end = time + kAdpcmAGate;
+				adpcmA[channel].end = time + ticksForSeconds (kAdpcmAGateSeconds);
 			}
 			adpcmA[channel].active = on;
 		}
@@ -781,12 +789,12 @@ struct OpnDecoder::Impl
 			return;
 		}
 
-		if (dacTriggered && time - lastDacTrigger < kDacInterval)
+		if (dacTriggered && time - lastDacTrigger < ticksForSeconds (kDacIntervalSeconds))
 		{
 			return;
 		}
 
-		dac.end = time + kDacGate;
+		dac.end = time + ticksForSeconds (kDacGateSeconds);
 		lastDacTrigger = time;
 		dacTriggered = true;
 	}

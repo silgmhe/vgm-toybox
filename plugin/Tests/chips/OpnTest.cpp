@@ -702,6 +702,83 @@ namespace
 
 	/** The non-B YM2610 has only channels 1, 2, 4 and 5 wired up; the B revision has all six.
 		The same register stream must therefore sound one note on the first and two on the second. */
+	/** **The time base is a unit, not an audio rate.** S98 v1 declares 100 Hz, where a fixed
+		64-tick poll step is 640 ms and an 80 ms gate written as 3528 ticks is 35 s. The polling
+		grid and both one-shot gates must follow ChipConfig::timeBaseHz, while 44.1 kHz keeps the
+		exact old tick counts. */
+	void testTimeBaseDrivesPollingAndGates (void)
+	{
+		using namespace toybox::chips;
+
+		{
+			Stream stream;
+			startFmNote (stream, 0, 0x00, 0x7F, 0x00);
+			stream.at (2, 0x28, 0x00);			// key off 20 ms later, at tick 2
+
+			OpnDecoder decoder;
+			decoder.reset (ChipConfig { kYmClock, 100.0 });
+			const auto performance
+				= extractPerformance (decoder, stream.writes, 10, 100.0);
+
+			check (performance.notes.size() == 1, "a 100 Hz stream still finds its note");
+			if (! performance.notes.empty())
+			{
+				check (performance.notes[0].endSample == 2,
+					   "the polling grid follows 100 Hz, so a key-off at tick 2 is not missed");
+			}
+		}
+
+		{
+			OpnDecoder decoder (OpnDecoder::Variant::ym2608);
+			decoder.reset (ChipConfig { 7987200, 100.0 });
+
+			RegisterWrite rhythm;
+			rhythm.reg = 0x10;
+			rhythm.value = 0x01;
+			decoder.write (rhythm);
+
+			decoder.advance (7);
+			check (decoder.channelState (6).gate, "the 80 ms rhythm gate is open at 70 ms");
+			decoder.advance (8);
+			check (! decoder.channelState (6).gate, "and closes at 80 ms, not after 35 s");
+		}
+
+		{
+			OpnDecoder decoder (OpnDecoder::Variant::ym2608);
+			decoder.reset (ChipConfig { 7987200, 44100.0 });
+
+			RegisterWrite rhythm;
+			rhythm.reg = 0x10;
+			rhythm.value = 0x01;
+			decoder.write (rhythm);
+
+			decoder.advance (3527);
+			check (decoder.channelState (6).gate, "at 44.1 kHz the gate is still the old 3528 ticks");
+			decoder.advance (3528);
+			check (! decoder.channelState (6).gate, "and closes on the same tick as before");
+		}
+
+		{
+			OpnDecoder decoder (OpnDecoder::Variant::ym2612);
+			decoder.reset (ChipConfig { kYmClock, 100.0 });
+
+			RegisterWrite enable;
+			enable.reg = 0x2B;
+			enable.value = 0x80;
+			decoder.write (enable);
+
+			RegisterWrite byte;
+			byte.reg = 0x2A;
+			byte.value = 0x40;
+			decoder.write (byte);
+
+			decoder.advance (4);
+			check (decoder.channelState (6).gate, "the 50 ms DAC gate is open at 40 ms");
+			decoder.advance (5);
+			check (! decoder.channelState (6).gate, "and closes at 50 ms");
+		}
+	}
+
 	void testOpnbFourChannelVariant (void)
 	{
 		Stream stream;
@@ -788,6 +865,7 @@ void runOpnTests (void)
 {
 	testFmNote ();
 	testOpnaRhythmRowIsCutFromItsRom ();
+	testTimeBaseDrivesPollingAndGates ();
 	testFmSilentCarrier ();
 	testFmAlgorithmDecidesTheCarrier ();
 	testFmBlockIsAnOctave ();

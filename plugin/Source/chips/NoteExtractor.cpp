@@ -8,8 +8,10 @@ namespace toybox::chips
 {
 namespace
 {
-	// 64 samples is ~1.5 ms: finer than a MIDI tick and far cheaper than per-sample polling
-	constexpr uint32_t kPollStep = 64;
+	// Polling interval: 64 samples at 44.1 kHz is ~1.45 ms, finer than a MIDI tick and far cheaper
+	// than per-sample polling. It is a time interval, not a tick count: a loader may declare any
+	// time base (S98 v1 is 100 Hz, where 64 ticks would be 640 ms).
+	constexpr double kPollSeconds = 64.0 / 44100.0;
 
 	// A bend smaller than this is inaudible and would only cost MIDI bandwidth: a shallow
 	// vibrato sampled at the poll rate crosses it a few dozen times a second, not hundreds.
@@ -24,7 +26,8 @@ namespace
 
 ExtractedPerformance extractPerformance (IChipDecoder& decoder,
 										 const std::vector<RegisterWrite>& writes,
-										 uint32_t totalSamples)
+										 uint32_t totalSamples,
+										 double timeBaseHz)
 {
 	struct OpenNote
 	{
@@ -96,7 +99,11 @@ ExtractedPerformance extractPerformance (IChipDecoder& decoder,
 	};
 
 	const uint32_t lastSample = std::max (totalSamples, 1u);
-	for (uint32_t time = 0; time <= lastSample; time += kPollStep)
+	const double baseRate = (timeBaseHz > 0.0) ? timeBaseHz : 44100.0;
+	const uint32_t pollStep
+		= (uint32_t) std::max (1.0, (double) std::lround (baseRate * kPollSeconds));
+
+	for (uint32_t time = 0; ; )
 	{
 		while (nextWrite < writes.size() && writes[nextWrite].sampleTime <= time)
 		{
@@ -152,6 +159,14 @@ ExtractedPerformance extractPerformance (IChipDecoder& decoder,
 			closeNote (channel, time);
 			openNote (channel, time, note, finePitch, state.volume, state);
 		}
+
+		const uint64_t nextTime = (uint64_t) time + (uint64_t) pollStep;
+		if (nextTime > (uint64_t) lastSample)
+		{
+			break;
+		}
+
+		time = (uint32_t) nextTime;
 	}
 
 	for (int channel = 0; channel < decoder.channelCount(); ++channel)
@@ -175,9 +190,10 @@ ExtractedPerformance extractPerformance (IChipDecoder& decoder,
 
 std::vector<NoteEvent> extractNotes (IChipDecoder& decoder,
 									 const std::vector<RegisterWrite>& writes,
-									 uint32_t totalSamples)
+									 uint32_t totalSamples,
+									 double timeBaseHz)
 {
-	return extractPerformance (decoder, writes, totalSamples).notes;
+	return extractPerformance (decoder, writes, totalSamples, timeBaseHz).notes;
 }
 
 } // namespace toybox::chips

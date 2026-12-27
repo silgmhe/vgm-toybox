@@ -18,8 +18,9 @@ namespace
 	constexpr int kOneShotNote = 60;
 	constexpr uint32_t kOneShotPeriod = 0x80000000u;
 
-	constexpr uint32_t kRhythmGate = 4410;		// 100 ms at 44.1 kHz
-	constexpr uint32_t kAdpcmGate = 5292;		// 120 ms
+	/** Gate lengths in seconds rather than 44.1 kHz ticks; see OpnDecoder's constants for why. */
+	constexpr double kRhythmGateSeconds = 0.100;
+	constexpr double kAdpcmGateSeconds = 0.120;
 
 	/** A row draws a shape, not a recording: the Y8950's ranges are 4 KB each on this collection
 		(8 192 nibbles), and a driver that points `stop` at the end of the ROM must not turn one row
@@ -300,7 +301,13 @@ struct OplDecoder::Impl
 	uint8_t fourOpPairs = 0;
 	bool newm = false;
 	uint32_t now = 0;
+	double streamRate = 44100.0;
 	OplNoteTable table;
+
+	uint32_t ticksForSeconds (double seconds) const
+	{
+		return (uint32_t) std::max (1.0, (double) std::lround (seconds * streamRate));
+	}
 
 	int channelCount = 14;
 	int rhythmBase = 9;
@@ -361,7 +368,7 @@ struct OplDecoder::Impl
 		{
 			if ((rising & (0x10u >> i)) != 0)
 			{
-				rhythm[i].end = time + kRhythmGate;
+				rhythm[i].end = time + ticksForSeconds (kRhythmGateSeconds);
 			}
 		}
 		rhythmBits = bits;
@@ -388,8 +395,8 @@ OplDecoder::~OplDecoder() = default;
 
 void OplDecoder::reset (const ChipConfig& config)
 {
-	[[maybe_unused]] const uint32_t clock = config.clockHz;
-	[[maybe_unused]] const double sampleRate = config.timeBaseHz;
+	const uint32_t clock = config.clockHz;
+	const double sampleRate = config.timeBaseHz;
 
 	// **The replayer makes decoders with the default constructor**, so the device has to say which
 	// OPL it is the same way the OPN family does: through `ChipConfig::flags`. Bit 0 says the Y8950
@@ -406,6 +413,7 @@ void OplDecoder::reset (const ChipConfig& config)
 	impl->variant = variant;
 	impl->adpcm = adpcm;
 	impl->clock = clock > 0 ? (double) clock : 3579545.0;
+	impl->streamRate = sampleRate > 0.0 ? sampleRate : 44100.0;
 	impl->configure();
 
 	switch (variant)
@@ -475,7 +483,7 @@ void OplDecoder::write (const RegisterWrite& write)
 			{
 				if (impl->deltaT.end <= time)
 				{
-					impl->deltaT.end = time + kAdpcmGate;
+					impl->deltaT.end = time + impl->ticksForSeconds (kAdpcmGateSeconds);
 				}
 
 				if (impl->adpcmCpuMode)
@@ -511,7 +519,7 @@ void OplDecoder::write (const RegisterWrite& write)
 
 			if (impl->deltaT.end <= time)
 			{
-				impl->deltaT.end = time + kAdpcmGate;
+				impl->deltaT.end = time + impl->ticksForSeconds (kAdpcmGateSeconds);
 			}
 
 			break;

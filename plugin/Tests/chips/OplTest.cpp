@@ -439,6 +439,43 @@ namespace
 		channel number puts both on channel 0 and yields a patch that looks entirely reasonable -
 		which is why it would never be noticed from a screenshot.
 	*/
+	/** **The time base is a unit, not an audio rate.** At S98 v1's 100 Hz the OPL rhythm gate
+		must be 10 ticks (100 ms), while 44.1 kHz keeps its old 4410-tick value. */
+	void testTimeBaseDrivesGateLength (void)
+	{
+		using namespace toybox::chips;
+
+		{
+			OplDecoder decoder (OplDecoder::Variant::opl2);
+			decoder.reset (ChipConfig { 3579545, 100.0 });
+
+			RegisterWrite trigger;
+			trigger.reg = 0xBD;
+			trigger.value = 0x30;		// rhythm enable + bass drum
+			decoder.write (trigger);
+
+			decoder.advance (9);
+			check (decoder.channelState (9).gate, "the 100 ms rhythm gate is open at 90 ms");
+			decoder.advance (10);
+			check (! decoder.channelState (9).gate, "and closes at 100 ms");
+		}
+
+		{
+			OplDecoder decoder (OplDecoder::Variant::opl2);
+			decoder.reset (ChipConfig { 3579545, 44100.0 });
+
+			RegisterWrite trigger;
+			trigger.reg = 0xBD;
+			trigger.value = 0x30;
+			decoder.write (trigger);
+
+			decoder.advance (4409);
+			check (decoder.channelState (9).gate, "at 44.1 kHz the gate is still the old 4410 ticks");
+			decoder.advance (4410);
+			check (! decoder.channelState (9).gate, "and closes on the same tick as before");
+		}
+	}
+
 	void testOplPatchRegisters (void)
 	{
 		std::printf ("  the OPL patch registers\n");
@@ -681,5 +718,6 @@ void runOplTests (void)
 	testOpllPitch ();
 	testOpl3SecondBank ();
 	testOplRhythm ();
+	testTimeBaseDrivesGateLength ();
 	testOplPatchRegisters ();
 }

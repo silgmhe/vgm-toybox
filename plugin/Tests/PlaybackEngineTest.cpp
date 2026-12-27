@@ -727,7 +727,8 @@ int main (int argc, char* argv[])
 	// to read, so the sequence comes from running the driver once with the output discarded.
 	{
 		const juce::String extension = inputFile.getFileExtension().toLowerCase();
-		const bool expectsMidi = (extension == ".vgm" || extension == ".vgz" || extension == ".nsf");
+		const bool expectsMidi = (extension == ".vgm" || extension == ".vgz" || extension == ".nsf"
+								  || extension == ".s98");
 
 		std::printf ("    canEmitMidi %s (expected %s for %s)\\n",
 					 engine.canEmitMidi () ? "yes" : "no",
@@ -1097,7 +1098,10 @@ int main (int argc, char* argv[])
 
 	const auto reportOnSeek = [&engine] (double target)
 	{
-		constexpr double kOnTarget = 0.002;
+		// A seek can only land on the file's own time grid: S98 v1 ticks are 10 ms, so a target
+		// between ticks is up to half a tick away (the 46 s seek lands at 46.030, not 46.035).
+		// The tolerance covers one tick; a seek that does not move still fails by seconds.
+		constexpr double kOnTarget = 0.012;
 
 		SeekReport report;
 

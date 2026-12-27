@@ -360,7 +360,7 @@ namespace
 				decoder.reset (chips::ChipConfig { clock, tickRate });
 
 				appendNotes (device->second,
-								  chips::extractPerformance (decoder, entry.second, totalSamples));
+								  chips::extractPerformance (decoder, entry.second, totalSamples, tickRate));
 			}
 
 			nesWrites.clear();
@@ -460,7 +460,7 @@ namespace
 					}
 				}
 
-				auto performance = chips::extractPerformance (decoder, entry.second, totalSamples);
+				auto performance = chips::extractPerformance (decoder, entry.second, totalSamples, tickRate);
 
 				// **The DAC's notes name the sample**, not a pitch: C4 plus the sample's index, the
 				// same number the keyboard row shows and the export puts in a file name. The decoder
@@ -533,7 +533,7 @@ namespace
 				chips::OplDecoder decoder (variant, adpcm);
 				decoder.reset (chips::ChipConfig { clock, tickRate });
 
-				const auto performance = chips::extractPerformance (decoder, entry.second, totalSamples);
+				const auto performance = chips::extractPerformance (decoder, entry.second, totalSamples, tickRate);
 
 				// **The child's notes are numbered from zero; its rows start after the parent's.**
 				// libvgm gives a linked YMF262 the parent's device id on the OPL4, so the track map
@@ -666,7 +666,7 @@ namespace
 											 : 0;
 
 				appendNotes (device->second,
-							 chips::extractPerformance (decoder, entry.second, totalSamples),
+							 chips::extractPerformance (decoder, entry.second, totalSamples, tickRate),
 							 channelOffset);
 			}
 
@@ -773,7 +773,7 @@ namespace
 				decoder.reset (chips::ChipConfig { clock, tickRate });
 
 				appendNotes (device->second,
-								  chips::extractPerformance (decoder, entry.second, totalSamples));
+								  chips::extractPerformance (decoder, entry.second, totalSamples, tickRate));
 			}
 
 			gbWrites.clear();
