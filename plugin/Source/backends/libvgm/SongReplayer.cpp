@@ -1,4 +1,4 @@
-﻿#include "VgmReplayer.h"
+﻿#include "SongReplayer.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -44,7 +44,7 @@ namespace
 		Handed over from here rather than included in `OpnDecoder.cpp`: `vgm_chip_test` compiles that
 		file without libvgm's include path, so pulling this header into it would break the target.
 
-		`2` is the ordinal `VgmReplayer` already puts in `ChipConfig::flags` for a YM2608.
+		`2` is the ordinal `SongReplayer` already puts in `ChipConfig::flags` for a YM2608.
 	*/
 	void attachRhythmRom (toybox::chips::IChipDecoder& decoder, uint8_t slotFlags)
 	{
@@ -65,7 +65,7 @@ namespace
 namespace toybox::backends::libvgm
 {
 
-VgmReplayer::VgmReplayer (std::shared_ptr<const midi::SongIr> ir,
+SongReplayer::SongReplayer (std::shared_ptr<const midi::SongIr> ir,
 						   const std::vector<PLR_DEV_INFO>& devices, RomCache* cache)
 	: song (std::move (ir)), romCache (cache), router (devices)
 {
@@ -92,12 +92,12 @@ VgmReplayer::VgmReplayer (std::shared_ptr<const midi::SongIr> ir,
 	};
 }
 
-double VgmReplayer::tickRate (void) const
+double SongReplayer::tickRate (void) const
 {
 	return song != nullptr && song->tickRate > 0.0 ? song->tickRate : 44100.0;
 }
 
-void VgmReplayer::adoptNewBuffers (void)
+void SongReplayer::adoptNewBuffers (void)
 {
 	for (auto* buffer : router.buffers())
 	{
@@ -311,7 +311,7 @@ void VgmReplayer::adoptNewBuffers (void)
 	}
 }
 
-void VgmReplayer::advanceTo (uint32_t sampleTime)
+void SongReplayer::advanceTo (uint32_t sampleTime)
 {
 	if (song == nullptr)
 	{
@@ -393,7 +393,7 @@ void VgmReplayer::advanceTo (uint32_t sampleTime)
 	}
 }
 
-void VgmReplayer::rewind (void)
+void SongReplayer::rewind (void)
 {
 	// Every decoder goes back to its reset state, and every write that has been routed but not fed
 	// is dropped: leaving them queued would feed the end of the song's writes into a decoder that

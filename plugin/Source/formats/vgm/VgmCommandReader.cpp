@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-namespace toybox::backends::libvgm
+namespace toybox::formats::vgm
 {
 namespace
 {
@@ -625,4 +625,4 @@ bool VgmCommandReader::next (VgmCommand& command)
 	return true;
 }
 
-} // namespace toybox::backends::libvgm
+} // namespace toybox::formats::vgm

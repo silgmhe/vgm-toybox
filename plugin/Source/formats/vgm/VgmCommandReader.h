@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace toybox::backends::libvgm
+namespace toybox::formats::vgm
 {
 
 /** One command of a VGM command stream, already aligned and stripped of its length.
@@ -171,4 +171,4 @@ private:
 	bool hasResume = false;
 };
 
-} // namespace toybox::backends::libvgm
+} // namespace toybox::formats::vgm

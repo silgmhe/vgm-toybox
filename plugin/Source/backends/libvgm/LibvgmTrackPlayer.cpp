@@ -830,7 +830,7 @@ chips::ChannelKind LibvgmTrackPlayer::channelKindFor (playback::DeviceId deviceI
 	{
 		kindsCollected = true;
 
-		VgmReplayer probe (replayIr, replayDevices);
+		SongReplayer probe (replayIr, replayDevices);
 		probe.advanceTo ((uint32_t) (probe.tickRate () * 2.0));
 
 		for (const auto& instance : probe.instances ())
@@ -954,7 +954,7 @@ bool LibvgmTrackPlayer::captureState (playback::ChipStateSnapshot& snapshot) con
 
 	if (replayer == nullptr)
 	{
-		replayer = std::make_unique<VgmReplayer> (replayIr, replayDevices, replayRomCache);
+		replayer = std::make_unique<SongReplayer> (replayIr, replayDevices, replayRomCache);
 	}
 
 	if (pendingRewind.exchange (false, std::memory_order_relaxed))

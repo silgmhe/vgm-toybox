@@ -218,12 +218,28 @@ bool LibvgmSongInstance::prepare (double hostSampleRate, int newMaxBlockSize, ju
 	probe->start();
 
 	enumerate();
-	midiSequence = buildMidiSequence (playerMemory.data, playerMemory.size, deviceInfo, tracks,
-									  toybox::settings::SettingsStore::getInstance().getTransposeBySampleRoot());
+
+	// The song is parsed once. The MIDI builder, the display replayer and every sample collector
+	// below read this same object: they used to parse the file separately, which made a second
+	// source of truth and would have parsed S98 three times.
+	{
+		midi::SongIr parsed;
+		std::string error;
+
+		formats::vgm::VgmSongLoader loader;
+		if (loader.load (playerMemory.data, playerMemory.size, parsed, error))
+		{
+			songIr = std::make_shared<const midi::SongIr> (std::move (parsed));
+		}
+	}
+
+	midiSequence = songIr != nullptr
+		? buildMidiSequence (*songIr, deviceInfo, tracks,
+							 toybox::settings::SettingsStore::getInstance().getTransposeBySampleRoot())
+		: nullptr;
 	if (midiSequence == nullptr)
 	{
-		// The builder only understands VGM today; do not offer a MIDI channel that can never
-		// produce an event for S98/DRO/GYM.
+		// No parse means no notes: do not offer a MIDI channel that can never produce an event.
 		for (auto& track : tracks)
 		{
 			track.midiCapability = playback::MidiCapability::unavailable;
@@ -263,24 +279,10 @@ bool LibvgmSongInstance::prepare (double hostSampleRate, int newMaxBlockSize, ju
 	const bool hasNes = std::any_of (deviceInfo.begin (), deviceInfo.end (),
 									 [] (const PLR_DEV_INFO& device) { return device.type == DEVID_NES_APU; });
 
-	// The same walk the MIDI path makes, kept because the display needs it while the song plays.
-	// Failure leaves it null and the panel draws nothing, which is the same answer that path gives
-	// for a file it cannot read.
+	// The same parsed song the MIDI sequence came from, kept because the display needs it while
+	// the song plays. Failure leaves it null and the panel draws nothing, which is the same answer
+	// the MIDI path gives when no loader could read the file.
 	//
-	// Read before the sample collection below, and that order is load-bearing: the C140 collector
-	// walks the parsed writes, so asking it before this has run finds nothing and reports a song
-	// with no samples - which is exactly what a file whose samples are all C140 looked like.
-	{
-		midi::SongIr parsed;
-		std::string error;
-
-		formats::vgm::VgmSongLoader loader;
-		if (loader.load (playerMemory.data, playerMemory.size, parsed, error))
-		{
-			songIr = std::make_shared<const midi::SongIr> (std::move (parsed));
-		}
-	}
-
 	// One list, because the menu exports one folder: which chip a sample came from is in its name.
 	// Each collector only looks at its own chip's writes, so a file with both gets both.
 	std::vector<playback::DecodedSample> collected;

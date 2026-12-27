@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <string>
 
-#include "VgmCommandReader.h"
+#include "formats/vgm/VgmCommandReader.h"
 #include "chips/NesDpcmSample.h"
 
 namespace toybox::backends::libvgm
@@ -16,6 +16,9 @@ namespace toybox::backends::libvgm
 /** The 2A03's arithmetic, which lives beside the chip decoders and is reachable from either
 	front end. */
 namespace dpcm = toybox::chips::dpcm;
+
+using VgmCommand = toybox::formats::vgm::VgmCommand;
+using VgmCommandReader = toybox::formats::vgm::VgmCommandReader;
 
 namespace
 {

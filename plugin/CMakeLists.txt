@@ -259,8 +259,8 @@ target_sources(VGMToybox PRIVATE
 	Source/backends/libvgm/ChipMemoryAssembly.cpp
 	Source/backends/libvgm/ChipWriteRouter.cpp
 	Source/backends/libvgm/MidiSequenceBuilder.cpp
-	Source/backends/libvgm/VgmCommandReader.cpp
-	Source/backends/libvgm/VgmReplayer.cpp
+	Source/formats/vgm/VgmCommandReader.cpp
+	Source/backends/libvgm/SongReplayer.cpp
 	Source/backends/libvgm/Yrw801Rom.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
 	Source/backends/libvgm/LibvgmSongInstance.cpp
@@ -503,8 +503,8 @@ add_executable(vgm_mixer_test EXCLUDE_FROM_ALL
 	Source/backends/libvgm/ChipMemoryAssembly.cpp
 	Source/backends/libvgm/ChipWriteRouter.cpp
 	Source/backends/libvgm/MidiSequenceBuilder.cpp
-	Source/backends/libvgm/VgmCommandReader.cpp
-	Source/backends/libvgm/VgmReplayer.cpp
+	Source/formats/vgm/VgmCommandReader.cpp
+	Source/backends/libvgm/SongReplayer.cpp
 	Source/backends/libvgm/Yrw801Rom.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
 	Source/backends/libvgm/LibvgmSongInstance.cpp
@@ -603,7 +603,7 @@ Source/playback/WaveExport.cpp
 Source/playback/NoteWaveform.cpp
 Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
-	Source/backends/libvgm/VgmCommandReader.cpp
+	Source/formats/vgm/VgmCommandReader.cpp
 	Source/formats/vgm/VgmSongLoader.cpp
 	Source/chips/NesDpcmSample.cpp
 	Source/backends/libvgm/GameBoySamples.cpp

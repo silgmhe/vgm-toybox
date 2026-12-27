@@ -15,7 +15,7 @@
 #include "playback/SongBackend.h"
 #include "playback/VoiceDriver.h"
 
-#include "VgmReplayer.h"
+#include "SongReplayer.h"
 
 #include "Ym2612DacSampler.h"
 
@@ -206,7 +206,7 @@ private:
 		backend did not supply one, in which case this player assembles its own. */
 	RomCache* replayRomCache = nullptr;
 	std::vector<PLR_DEV_INFO> replayDevices;
-	mutable std::unique_ptr<VgmReplayer> replayer;
+	mutable std::unique_ptr<SongReplayer> replayer;
 
 	/** The type of every channel of every device, built once from a replayer pushed a couple of
 		seconds in (see channelKindFor). Keyed by libvgm's device id. */

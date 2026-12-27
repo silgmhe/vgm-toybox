@@ -37,7 +37,7 @@
 
 #include "playback/PlaybackEngine.h"
 
-#include "backends/libvgm/VgmCommandReader.h"
+#include "formats/vgm/VgmCommandReader.h"
 
 #include "TestSettings.h"
 #include "TestSupport.h"
@@ -1897,14 +1897,14 @@ int main (int argc, char* argv[])
 		image[0x4F] = 0x61; image[0x50] = 0x10; image[0x51] = 0x00;
 		image[0x52] = 0x66;
 
-		toybox::backends::libvgm::VgmCommandReader reader (image.data(), image.size());
-		toybox::backends::libvgm::VgmCommand command;
+		toybox::formats::vgm::VgmCommandReader reader (image.data(), image.size());
+		toybox::formats::vgm::VgmCommand command;
 		std::vector<uint8_t> dacBytes;
 		std::vector<uint32_t> dacTimes;
 		uint32_t lastTime = 0;
 		while (reader.next (command))
 		{
-			const bool isDacWrite = command.kind == toybox::backends::libvgm::VgmCommand::Kind::registerWrite
+			const bool isDacWrite = command.kind == toybox::formats::vgm::VgmCommand::Kind::registerWrite
 									&& command.addr == 0x2A;
 			if (isDacWrite)
 			{
@@ -1948,8 +1948,8 @@ int main (int argc, char* argv[])
 				};
 
 				const uint32_t headerSamples = readU32 (raw + 0x18);
-				toybox::backends::libvgm::VgmCommandReader songReader (raw, bytes.getSize());
-				toybox::backends::libvgm::VgmCommand ignored;
+				toybox::formats::vgm::VgmCommandReader songReader (raw, bytes.getSize());
+				toybox::formats::vgm::VgmCommand ignored;
 				while (songReader.next (ignored))
 				{
 				}

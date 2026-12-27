@@ -10,8 +10,6 @@
 #include "ChipMemoryAssembly.h"
 #include "ChipWriteRouter.h"
 #include "Yrw801Rom.h"
-#include "VgmCommandReader.h"
-#include "formats/vgm/VgmSongLoader.h"
 #include "midi/NoteStream.h"
 #include "midi/SongIr.h"
 
@@ -131,17 +129,10 @@ namespace
 			}
 		}
 
-		std::unique_ptr<playback::MidiSequence> parse (const void* data, std::size_t size)
+		std::unique_ptr<playback::MidiSequence> build (const midi::SongIr& ir)
 		{
 			// The stream is read by the format's loader; everything below is assembly. This function
 			// no longer knows a single VGM command number, which is what lets a second format reuse it.
-			midi::SongIr ir;
-			std::string error;
-			formats::vgm::VgmSongLoader loader;
-			if (! loader.load (data, size, ir, error))
-			{
-				return nullptr;
-			}
 
 			// the song declares its own time base; everything below converts once, here
 			tickRate = ir.tickRate > 0.0 ? ir.tickRate : 44100.0;
@@ -871,16 +862,11 @@ namespace
 }
 
 std::unique_ptr<playback::MidiSequence> buildMidiSequence (
-	const void* data, std::size_t size, const std::vector<PLR_DEV_INFO>& devices,
+	const midi::SongIr& ir, const std::vector<PLR_DEV_INFO>& devices,
 	const std::vector<playback::TrackInfo>& tracks, bool transposeBySampleRoot)
 {
-	if (data == nullptr || size < 0x40)
-	{
-		return nullptr;
-	}
-
 	Builder builder (devices, tracks, transposeBySampleRoot);
-	return builder.parse (static_cast<const uint8_t*> (data), size);
+	return builder.build (ir);
 }
 
 } // namespace toybox::backends::libvgm

@@ -2,14 +2,14 @@
 
 #include <cstdint>
 
-#include "backends/libvgm/VgmCommandReader.h"
+#include "VgmCommandReader.h"
 
 namespace toybox::formats::vgm
 {
 namespace
 {
 	using midi::ChipKind;
-	using backends::libvgm::VgmCommand;
+	using VgmCommand = toybox::formats::vgm::VgmCommand;
 
 	/** The port byte of a VGM command carries two different things depending on the chip: a chip
 		instance (0xA0's dual AY, 0xD1's second OPX, 0xE1's second C352), or the high half of a
@@ -20,7 +20,7 @@ namespace
 
 bool VgmSongLoader::load (const void* data, std::size_t size, midi::SongIr& out, std::string& error)
 {
-	backends::libvgm::VgmCommandReader reader (data, size);
+	VgmCommandReader reader (data, size);
 	if (! reader.isValid())
 	{
 		error = "not a VGM stream";

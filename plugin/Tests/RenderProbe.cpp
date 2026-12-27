@@ -29,7 +29,7 @@
 #include <juce_core/juce_core.h>
 
 #include "backends/libvgm/LibvgmVgz.h"
-#include "backends/libvgm/VgmCommandReader.h"
+#include "formats/vgm/VgmCommandReader.h"
 
 #include "emu/EmuStructs.h"
 #include "emu/SoundDevs.h"
@@ -308,8 +308,8 @@ std::vector<uint8_t> ramImage (const juce::File& file)
 		return {};
 	}
 
-	toybox::backends::libvgm::VgmCommandReader reader (image.data (), image.size ());
-	toybox::backends::libvgm::VgmCommand command;
+	toybox::formats::vgm::VgmCommandReader reader (image.data (), image.size ());
+	toybox::formats::vgm::VgmCommand command;
 
 	while (reader.next (command))
 	{

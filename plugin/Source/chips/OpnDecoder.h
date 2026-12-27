@@ -135,7 +135,7 @@ public:
 
 		`0x82` is the ADPCM-A bank the six voices page through - **on the OPNB, where the song carries
 		it.** An OPNA file has no such block: that chip's six rhythm samples are sixteen kilobytes
-		*inside* the part, and `VgmReplayer` hands them over through `attachMemory` instead. Not done
+		*inside* the part, and `SongReplayer` hands them over through `attachMemory` instead. Not done
 		here because this file is compiled into `vgm_chip_test` without libvgm's include path, so
 		`fmopn_2608rom.h` is out of reach.
 

@@ -68,7 +68,7 @@ private:
 	std::map<uint32_t, Entry> entries;
 };
 
-class VgmReplayer
+class SongReplayer
 {
 public:
 	/** One decoder instance, and the device it is the state of. */
@@ -105,7 +105,7 @@ public:
 	/** `romCache` is optional: without one each player assembles its own images, which is what a
 		single-player song does anyway. Passed in by whoever owns the players, so a sixteen-row mixer
 		shares one copy instead of sixteen. */
-	VgmReplayer (std::shared_ptr<const midi::SongIr> song, const std::vector<PLR_DEV_INFO>& devices,
+	SongReplayer (std::shared_ptr<const midi::SongIr> song, const std::vector<PLR_DEV_INFO>& devices,
 				 RomCache* romCache = nullptr);
 
 	/** Routes and feeds every write up to `sampleTime`, then moves the decoders to it.

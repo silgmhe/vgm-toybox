@@ -53,7 +53,7 @@ public:
 		builds a decoder of its own, with the variant it worked out. The OPL3s lost their second
 		nine-channel bank the same way.
 
-		Same shape as `opnSlotFlag` in `VgmReplayer`, and read back in `reset`.
+		Same shape as `opnSlotFlag` in `SongReplayer`, and read back in `reset`.
 	*/
 	static constexpr uint32_t slotFlag (Variant variant)
 	{
