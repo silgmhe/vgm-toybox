@@ -132,7 +132,14 @@ std::vector<playback::DecodedSample> collectOpnDeltaTSamples (const midi::SongIr
 		// S98 has no data blocks: an OPNA's samples arrive through the Delta-T port (0x08) into
 		// the chip's 256 KB RAM. Replay the same register model the decoder uses when the song
 		// brought no block; without it those recordings never reach the export list.
+		//
+		// **A block image that also receives port writes gets its own copy.** The decoder always
+		// applies a write to the external memory (`storeAdpcmBMemory`), so a song carrying a
+		// block and uploading a byte into it must export the bytes after the write, not the
+		// block's original bytes. The cached per-type image is shared with other slots, hence
+		// copy-on-first-upload rather than mutating it in place.
 		std::vector<uint8_t> uploaded;
+		std::vector<uint8_t> patched;
 		const bool canUpload = variant == chips::OpnDecoder::Variant::ym2608;
 		const std::vector<uint8_t>* image = rom;
 
@@ -191,14 +198,27 @@ std::vector<playback::DecodedSample> collectOpnDeltaTSamples (const midi::SongIr
 			const bool storesByte = deltaT.write (offset, (uint8_t) write.value, memoryAddress,
 												  memoryByte);
 
-			if (storesByte && usingUpload)
+			if (storesByte)
 			{
 				const uint32_t index = memoryAddress & imageMask;
 
-				if (index < uploaded.size ())
+				if (usingUpload)
 				{
-					uploaded[index] = memoryByte;
-					uploadedAny = true;
+					if (index < uploaded.size ())
+					{
+						uploaded[index] = memoryByte;
+						uploadedAny = true;
+					}
+				}
+				else if (index < image->size ())
+				{
+					if (patched.empty ())
+					{
+						patched = *image;
+						image = &patched;
+					}
+
+					patched[index] = memoryByte;
 				}
 			}
 
