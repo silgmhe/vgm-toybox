@@ -39,7 +39,11 @@ inline uint32_t pow2Mask (std::size_t size)
 	through port 0x08, where the default DRAM shift is 2 and a fixed shift 5 reads the wrong bytes.
 
 	`write` returns true with `byteAddress` (the chip's own byte address, not yet masked by the
-	image size) when the write placed a byte in external memory. */
+	image size) when the write placed a byte in external memory. The image-range clamp the core
+	applies in its control write (ymdeltat.c:239-255) is left to the owner of the image: the
+	decoder clamps its waveform window and the collector clamps the exported length. The limit
+	register (`0x0C`/`0x0D`) is stored in `regs` but not decoded because neither consumer wraps
+	playback at it. */
 struct DeltaTMemory
 {
 	uint8_t regs[16] = {};
@@ -53,7 +57,6 @@ struct DeltaTMemory
 	/** Byte address of the current start/end page, already shifted by the port shift. */
 	uint32_t start = 0;
 	uint32_t end = 0;
-	uint32_t limit = 0;
 
 	/** The core's `now_addr`, kept in half-byte units (byte address * 2). */
 	uint32_t nowAddr = 0;
@@ -64,17 +67,14 @@ struct DeltaTMemory
 
 		opnbMode = isOpnb;
 		portShiftBase = (uint8_t) std::max (0, baseShift);
-		// ymdeltat.c: the OPNB starts in ROM mode (control2 = 1), the OPNA in control2 = 0.
+		// ymdeltat.c:423-431: the OPNB starts in ROM mode and external-memory access
+		// (portstate 0x20), the OPNA in control2 = 0 / portstate 0.
+		portState = opnbMode ? 0x20 : 0x00;
 		control2 = opnbMode ? 0x01 : 0x00;
 		refreshShift();
 	}
 
 	int shift (void) const { return (int) portShift; }
-
-	uint32_t address (uint16_t page) const
-	{
-		return (uint32_t) page << portShift;
-	}
 
 	/** Applies one Delta-T register write. The offset is relative to the chip's ADPCM-B block
 		(0x00..0x0F on the OPNA port 1, 0x10..0x1F mapped down on the OPNB port 0). */
@@ -124,33 +124,22 @@ struct DeltaTMemory
 				v = (uint8_t) ((v & ~0x03u) | (control2 & 0x03u));
 			}
 
-			if ((control2 & 0x03u) != (v & 0x03u))
+			const uint8_t previousType = (uint8_t) (control2 & 0x03u);
+			control2 = v;
+
+			if (previousType != (v & 0x03u))
 			{
-				control2 = v;
 				refreshShift();
 				refreshAddresses();
-			}
-			else
-			{
-				control2 = v;
 			}
 			break;
 		}
 
 		case 0x02:
 		case 0x03:
-			start = (((uint32_t) regs[0x03] << 8) | (uint32_t) regs[0x02]) << portShift;
-			break;
-
 		case 0x04:
 		case 0x05:
-			end = ((((uint32_t) regs[0x05] << 8) | (uint32_t) regs[0x04]) << portShift)
-				  | ((1u << portShift) - 1u);
-			break;
-
-		case 0x0C:
-		case 0x0D:
-			limit = (((uint32_t) regs[0x0D] << 8) | (uint32_t) regs[0x0C]) << portShift;
+			refreshAddresses();
 			break;
 
 		case 0x08:
@@ -191,7 +180,6 @@ private:
 		start = (((uint32_t) regs[0x03] << 8) | (uint32_t) regs[0x02]) << portShift;
 		end = ((((uint32_t) regs[0x05] << 8) | (uint32_t) regs[0x04]) << portShift)
 			  | ((1u << portShift) - 1u);
-		limit = (((uint32_t) regs[0x0D] << 8) | (uint32_t) regs[0x0C]) << portShift;
 	}
 };
 
