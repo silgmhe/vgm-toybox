@@ -252,7 +252,7 @@ YM2610 的 SSG 寄存器布局与 YM2149 一致，`Ym2610Decoder` 与未来的 `
 
 | 步骤 | 状态 | 落地内容 |
 |---|---|---|
-| 1. `VgmCommandReader` | 已完成 | `backends/libvgm/VgmCommandReader.{h,cpp}`；`MidiSequenceBuilder` 只看 `VgmCommand` |
+| 1. `VgmCommandReader` | 已完成 | `formats/vgm/VgmCommandReader.{h,cpp}`（2026-12-27 从 `backends/libvgm/` 移入）；`MidiSequenceBuilder` 只看 `VgmCommand`，S98 另有 `formats/s98/S98CommandReader` |
 | 2. `MidiEncoder` | 未开始 | 仍在 `MidiSequenceBuilder` 内 |
 | 3. `NoteExtractor` + `NoteTable` | 已完成（2A03 先行） | `chips/NoteExtractor.{h,cpp}`、`chips/ChipTypes.h` |
 | 4. `Ym2612Decoder` | 已完成首版 | `chips/Ym2612Decoder.{h,cpp}`：算法→载波表、总电平（TL）→力度、DAC 接管通道 6 |

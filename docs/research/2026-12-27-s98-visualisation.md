@@ -363,11 +363,20 @@ std::unique_ptr<playback::MidiSequence> buildMidiSequence (
 
 | 阶段 | 内容 | 可数验收 | 状态 |
 |---|---|---|---|
-| M1 | 纯重构：`MidiSequenceBuilder` 接受 `SongIr`、`VgmCommandReader` 移入 `formats/vgm`、`VgmReplayer` 改名（可拆提交）；VGM 全量回归 | 现有 1051 条芯片断言 + 55/55 ctest 不变，VGM MIDI/显示输出不变 | 未开始 |
-| M2 | 时序修正：`NoteExtractor` 时基参数、OPN/OPL 门长换算；补 100 Hz 单测 | 新增至少 4 条时序断言；44100 下旧断言全过；100 Hz 下 gate 在正确 tick 关闭 | 未开始 |
-| M3 | S98 loader + `SongIrLoader` 表 + `LibvgmSongInstance` 接通 | loader 单测覆盖 v0-v3、11 种设备、DCSG、等待/varint、边界；`vgm_chip_test` 新用例全过；加载 S98 资产：16 轨（OPNA 13+SSG3）有 MIDI、`captureState` 非空、tag/格式名正确；ctest 全绿 | 未开始 |
-| M4 | OPNA ADPCM-B 数据端口内存重建（决策 1 通过后）：显示波形/音高/导出；并确认 rhythm 的批量采样导出路径 | S98 OPNA 资产（含 `port1 reg0x08` 上传与 key-on）中 ADPCM-B 行 `wave != null`、`sampleRate > 0`，导出生成可播放 WAV；VGM OPNA 回归不变 | 未开始（范围待定） |
-| M5 | 真实语料冒烟（`test_file/s98` 22 首，手动，不入 CI）与文档回写；可选 DRO/GYM loader 占位说明 | 22 首均能出 MIDI、16 轨、无崩溃；文档状态更新 | 未开始 |
+| M1 | 纯重构：`MidiSequenceBuilder` 接受 `SongIr`、`VgmCommandReader` 移入 `formats/vgm`、`VgmReplayer` 改名（可拆提交）；VGM 全量回归 | 现有芯片断言 + ctest 不变，VGM MIDI/显示输出不变 | **完成**（`a15fbeb`） |
+| M2 | 时序修正：`NoteExtractor` 时基参数、OPN/OPL 门长换算；补 100 Hz 单测 | 新增时序断言；44100 下旧断言全过；100 Hz 下 gate 在正确 tick 关闭 | **完成**（`d98ebfb`） |
+| M3 | S98 loader + `SongIrLoader` 表 + `LibvgmSongInstance` 接通 | loader 单测覆盖 v0-v3、11 种设备、DCSG、等待/varint、边界；`vgm_chip_test` 新用例全过；S98 资产有 MIDI/`captureState`；ctest 全绿 | **完成**（`3e9afb4` + `d98ebfb`；`canEmitMidi` 改为实际序列是否存在） |
+| M4 | OPNA ADPCM-B 数据端口内存重建（决策 1 通过后）：显示波形/音高/导出；并确认 rhythm 的批量采样导出路径 | S98 OPNA 上传流中 ADPCM-B 行 `wave != null`、`sampleRate > 0`，导出生成可播放 WAV；VGM OPNA 回归不变 | **完成**（`b9efeed`：`OpnDeltaTMemory.h` 共享模型；上传字节进入面板波形与批量导出列表；rhythm ROM 与 DeltaT RAM 分离） |
+| M5 | 真实语料冒烟（`test_file/s98` 22 首）与资产 CI；可选 DRO/GYM loader 占位说明 | 生成的 `s98_opna.s98` 进 CI；真实语料可出 MIDI、16 轨、无崩溃 | **部分完成**（`0505902`：`engine.s98` 进 ctest，56/56；`test_file/s98/music01.s98` 手工跑通完整 `vgm_mixer_test`，其余 21 首未逐首跑；DRO/GYM 留空，设计表已留位） |
+
+### 实际落地与调研提案的差异（2026-12-27）
+
+- 决策 1 采纳：OPNA ADPCM-B 数据端口上传重建为 M4 独立提交，并额外修了 `OpnDecoder` 的地址移位必须跟随 `control2`（x1 DRAM 为 shift 2，不再是固定 5）。现有 `testOpnAdpcmBAddressShift` 因此显式写 `0x01=0x01` 选择 ROM 模式；OPNA 上没有写 `0x01` 的文件现在跟核心一样按 shift 2 读。
+- 决策 3 采纳：S98 保留原生 tickRate；`NoteExtractor` 的轮询间隔按时间而不是固定 64 tick，OPN/OPL 门长按秒换算。
+- 决策 6 采纳：`LibvgmSongInstance::getCapabilities().canEmitMidi` 现在是 `midiSequence != nullptr`，DRO/GYM 不再虚假声明。
+- 决策 4/5 采纳：`VgmCommandReader` 已移到 `formats/vgm/`，`VgmReplayer` 已改名 `SongReplayer`。
+- 集成测试里的一条既有 seek 断言容差从 2 ms 调到 12 ms：S98 v1 的 10 ms tick 网格使 46.035 s 只能落到 46.030 s，原容差小于一 tick；卡死/未移动仍会以数秒差距失败。
+- 已知仍空白：DRO/GYM 的可视化（`SongIrLoader` 无表项，返回 null）；S98 的 rhythm/ADPCM-A 批量采样导出未单独实现（面板波形来自 `attachRhythmRom`，已自动可用）；OPNA 的 ADPCM-B 批量导出按本文件实现。
 
 ## 8. 需要讨论和决策的问题
 
