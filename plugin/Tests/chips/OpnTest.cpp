@@ -701,8 +701,6 @@ namespace
 			   "the OPNA reaches the same sample 32 bytes at a time: still A4 at its clock");
 	}
 
-	/** The non-B YM2610 has only channels 1, 2, 4 and 5 wired up; the B revision has all six.
-		The same register stream must therefore sound one note on the first and two on the second. */
 	/** **The OPNA Delta-T memory** is a 256 KB RAM the driver fills through the data port, not a
 		VGM block. S98's OPNA rips use control 0x68, select x1 DRAM (page shift 2), write bytes to
 		port 1 register 0x08, then key on with 0xA0. The rhythm ROM attached by the replayer is a
@@ -881,6 +879,8 @@ namespace
 		}
 	}
 
+	/** The non-B YM2610 has only channels 1, 2, 4 and 5 wired up; the B revision has all six.
+		The same register stream must therefore sound one note on the first and two on the second. */
 	void testOpnbFourChannelVariant (void)
 	{
 		Stream stream;

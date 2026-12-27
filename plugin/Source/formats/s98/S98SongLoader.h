@@ -10,11 +10,10 @@ namespace toybox::formats::s98
 
 /** Which project chip an S98 device type names, or `unknown` for a type libvgm's player skips.
 
-	The table mirrors `S98_DEV_LIST` in libs/libvgm/player/s98player.cpp:29-52. It lives here
-	rather than being shared with libvgm because libvgm's copy is file-local; the loader tests
-	hold every supported type to this mapping so the two cannot drift apart silently. Both
-	PSG spellings (YM2149 and AY-3-8910) map to the same ChipKind, which is also why their
-	instances share one counter - libvgm counts instances by the mapped device id. */
+	The table mirrors `S98_DEV_LIST` in libs/libvgm/player/s98player.cpp:29-52; both copies are
+	enumerated by the loader tests so a new or renamed S98 device type is noticed here. Both PSG
+	spellings (YM2149 and AY-3-8910) map to the same ChipKind, which is also why their instances
+	share one counter - libvgm counts instances by the mapped device id. */
 midi::ChipKind chipKindForS98Device (uint32_t s98DeviceType);
 
 /** Reads an S98/S98 v2/S98 v3 image into the format-neutral SongIr.

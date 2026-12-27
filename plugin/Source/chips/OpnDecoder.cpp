@@ -435,10 +435,11 @@ struct OpnDecoder::Impl
 	double clock = 8000000.0;
 	double streamRate = kDefaultTimeBaseHz;
 
-		uint32_t ticksForSeconds (double seconds) const
-		{
-			return (uint32_t) std::max (1.0, (double) std::lround (seconds * streamRate));
-		}
+	uint32_t ticksForSeconds (double seconds) const
+	{
+		return (uint32_t) std::max (1.0, (double) std::lround (seconds * streamRate));
+	}
+
 	std::vector<uint8_t> adpcmBRom;
 	uint32_t adpcmBMask = 0;
 	std::map<uint32_t, double> adpcmBCycleCache;
@@ -664,7 +665,7 @@ struct OpnDecoder::Impl
 		{
 			if (variant != Variant::ym2608)
 			{
-				return;		// only the OPNA has this write-to-RAM path in the files we read
+				return;		// only the OPNA has the internal 256 KB RAM; the OPNB has no image here
 			}
 
 			adpcmBRom.assign (OpnDecoder::kOpnaAdpcmBRamBytes, 0);

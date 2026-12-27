@@ -432,13 +432,6 @@ namespace
 		check (notes.size() == 1 && notes[0].isDrum, "the rhythm track is a drum track");
 	}
 
-	/** The OPL's patch registers are addressed by slot, and the slot order is not 0,1,2,3.
-
-		This is the one test that can tell a correct table from a plausible one: 0x20 is slot 0
-		(channel 0's modulator) and 0x21 is slot 2 (channel 1's). Reading the register index as a
-		channel number puts both on channel 0 and yields a patch that looks entirely reasonable -
-		which is why it would never be noticed from a screenshot.
-	*/
 	/** **The time base is a unit, not an audio rate.** At S98 v1's 100 Hz the OPL rhythm gate
 		must be 10 ticks (100 ms), while 44.1 kHz keeps its old 4410-tick value. */
 	void testTimeBaseDrivesGateLength (void)
@@ -476,6 +469,13 @@ namespace
 		}
 	}
 
+	/** The OPL's patch registers are addressed by slot, and the slot order is not 0,1,2,3.
+
+		This is the one test that can tell a correct table from a plausible one: 0x20 is slot 0
+		(channel 0's modulator) and 0x21 is slot 2 (channel 1's). Reading the register index as a
+		channel number puts both on channel 0 and yields a patch that looks entirely reasonable -
+		which is why it would never be noticed from a screenshot.
+	*/
 	void testOplPatchRegisters (void)
 	{
 		std::printf ("  the OPL patch registers\n");
