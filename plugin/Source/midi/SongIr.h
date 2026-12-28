@@ -177,9 +177,9 @@ struct SongIr
 
 /** A format's entry point: bytes in, IR out.
 
-	One implementation per format (`formats/vgm`, `formats/s98`, and later a loader for every format
-	whose command stream the project can read). A loader may not know what a note is, and may not
-	include a MIDI header. */
+	One implementation per format (`formats/vgm`, `formats/s98`, `formats/dro`, and later a loader
+	for every format whose command stream the project can read). A loader may not know what a
+	note is, and may not include a MIDI header. */
 class ISongLoader
 {
 public:

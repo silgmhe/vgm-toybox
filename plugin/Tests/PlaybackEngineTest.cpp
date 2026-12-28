@@ -728,7 +728,7 @@ int main (int argc, char* argv[])
 	{
 		const juce::String extension = inputFile.getFileExtension().toLowerCase();
 		const bool expectsMidi = (extension == ".vgm" || extension == ".vgz" || extension == ".nsf"
-								  || extension == ".s98");
+								  || extension == ".s98" || extension == ".dro");
 
 		std::printf ("    canEmitMidi %s (expected %s for %s)\\n",
 					 engine.canEmitMidi () ? "yes" : "no",
@@ -2294,6 +2294,28 @@ int main (int argc, char* argv[])
 			}
 
 			check (deltaTSample, "the S98 uploaded Delta-T sample reaches the export list");
+		}
+		else if (asset == "dro_opl3.dro")
+		{
+			// DRO v2 whose header says DualOPL2 but whose initialization block writes 0x105 = 1:
+			// libvgm's DROPlayer promotes it to OPL3, so the loader must agree and give the file
+			// the OPL3 18+5 layout. The second note arrives through register bank 1 (selector 1),
+			// and the bass drum is a one-shot on the first rhythm row. DRO has no sample memory,
+			// so the PCM export list must stay empty.
+			check (tracks.size() == 23, "dro_opl3.dro has 18 FM and 5 rhythm rows");
+			expectNote ("dro_opl3.dro", { "YMF262", "FM 1", 0, 0.000, 69 });
+			expectNote ("dro_opl3.dro", { "YMF262", "FM 10", 0, 0.512, 69 });
+			expectNote ("dro_opl3.dro", { "YMF262", "Ch 19", 0, 0.768, 60 });
+			check (engine.currentSamples ().empty (), "DRO has no PCM samples to export");
+		}
+		else if (asset == "dro_dual_opl2.dro")
+		{
+			// DRO v1 with the v0/v1 hardware value 2 (DualOPL2): two YM3812 devices; the second
+			// chip's note starts at 0.500 s, selected by 0x03.
+			check (tracks.size() == 28, "dro_dual_opl2.dro exposes two YM3812s (2 x 14 rows)");
+			expectNote ("dro_dual_opl2.dro", { "YM3812 #1", "FM 1", 0, 0.000, 69 });
+			expectNote ("dro_dual_opl2.dro", { "YM3812 #2", "FM 1", 0, 0.500, 69 });
+			check (engine.currentSamples ().empty (), "DRO has no PCM samples to export");
 		}
 		else if (asset == "ym2608.vgm")
 		{

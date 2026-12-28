@@ -187,6 +187,8 @@ set(TOYBOX_SONG_LOADER_SOURCES
 	Source/formats/vgm/VgmSongLoader.cpp
 	Source/formats/s98/S98CommandReader.cpp
 	Source/formats/s98/S98SongLoader.cpp
+	Source/formats/dro/DroCommandReader.cpp
+	Source/formats/dro/DroSongLoader.cpp
 )
 
 target_sources(VGMToybox PRIVATE
@@ -662,6 +664,7 @@ Source/playback/WaveformSource.cpp
 	Tests/chips/OpxTest.cpp
 	Tests/chips/PsgTest.cpp
 	Tests/chips/QSoundTest.cpp
+	Tests/formats/DroLoaderTest.cpp
 	Tests/formats/S98Test.cpp
 	Tests/chips/SampledMiscTest.cpp
 	Tests/chips/SampledPcmTest.cpp
@@ -1019,6 +1022,21 @@ set(_toybox_s98_song "${CMAKE_CURRENT_SOURCE_DIR}/Tests/assets/s98_opna.s98")
 if(EXISTS "${_toybox_s98_song}")
 	toybox_console_test(engine.s98 vgm_mixer_test "${_toybox_s98_song}" 2)
 	set_tests_properties(engine.s98 PROPERTIES LABELS "integration" TIMEOUT 120)
+endif()
+
+# DRO: the two formats the loader has to agree with DROPlayer on. dro_opl3.dro is v2 with a
+# DualOPL2 header promoted to OPL3 by its initialization block's 0x105 write, port-1 bank and
+# rhythm trigger; dro_dual_opl2.dro is v1 DualOPL2 with both chips carrying a note.
+set(_toybox_dro_opl3_song "${CMAKE_CURRENT_SOURCE_DIR}/Tests/assets/dro_opl3.dro")
+if(EXISTS "${_toybox_dro_opl3_song}")
+	toybox_console_test(engine.dro vgm_mixer_test "${_toybox_dro_opl3_song}" 2)
+	set_tests_properties(engine.dro PROPERTIES LABELS "integration" TIMEOUT 120)
+endif()
+
+set(_toybox_dro_dual_opl2_song "${CMAKE_CURRENT_SOURCE_DIR}/Tests/assets/dro_dual_opl2.dro")
+if(EXISTS "${_toybox_dro_dual_opl2_song}")
+	toybox_console_test(engine.dro-dualopl2 vgm_mixer_test "${_toybox_dro_dual_opl2_song}" 2)
+	set_tests_properties(engine.dro-dualopl2 PROPERTIES LABELS "integration" TIMEOUT 120)
 endif()
 
 # The X1-010 (M2): a chip whose sample data lives in ROM, so the core stays silent until a ROM data

@@ -4,10 +4,10 @@
 // second, the encoder will emit exactly that. Nothing here listens to a chip; every expectation
 // is a number that follows from the register values.
 //
-// The tests are split by chip family under Tests/chips/, one translation unit each: a new chip
-// gets its tests there and one runner call below, without recompiling every other family. The
-// shared plumbing (check, Stream, absoluteNote, distance, runChip) lives in
-// Tests/chips/ChipDecoderTestSupport.h.
+// The tests are split by chip family under Tests/chips/ and by format loader under
+// Tests/formats/, one translation unit each: a new chip or format gets its tests there and one
+// runner call below, without recompiling every other family. The shared plumbing (check, Stream,
+// absoluteNote, distance, runChip) lives in Tests/chips/ChipDecoderTestSupport.h.
 //
 //   cmake --build <build dir> --target vgm_chip_test
 //   <build dir>/plugin/vgm_chip_test
@@ -35,6 +35,7 @@ void runQSoundTests (void);
 void runSegaPcmTests (void);
 void runSampledMiscTests (void);
 void runS98Tests (void);
+void runDroTests (void);
 
 int main (void)
 {
@@ -63,6 +64,7 @@ int main (void)
 	runSegaPcmTests ();
 	runSampledMiscTests ();
 	runS98Tests ();
+	runDroTests ();
 
 	std::printf ("Result    : %s\n",
 				 toybox::chip_test::failures () == 0 ? "PASS" : "FAILURES");
