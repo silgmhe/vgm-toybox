@@ -179,6 +179,16 @@ juce_add_plugin(VGMToybox
 	PLIST_TO_MERGE "${CMAKE_CURRENT_SOURCE_DIR}/Source/Standalone/Info.plist"
 )
 
+# The format readers/loaders shared by the plugin and every console target that parses a song.
+# One list instead of a copy per target: adding a format is one edit here, and a target cannot
+# silently miss the loader its row in SongIrLoader names.
+set(TOYBOX_SONG_LOADER_SOURCES
+	Source/formats/vgm/VgmCommandReader.cpp
+	Source/formats/vgm/VgmSongLoader.cpp
+	Source/formats/s98/S98CommandReader.cpp
+	Source/formats/s98/S98SongLoader.cpp
+)
+
 target_sources(VGMToybox PRIVATE
 	Source/PluginProcessor.cpp
 	Source/PluginEditor.cpp
@@ -260,12 +270,9 @@ target_sources(VGMToybox PRIVATE
 	Source/backends/libvgm/ChipWriteRouter.cpp
 	Source/backends/libvgm/MidiSequenceBuilder.cpp
 	Source/backends/libvgm/SongIrLoader.cpp
-	Source/formats/vgm/VgmCommandReader.cpp
+	${TOYBOX_SONG_LOADER_SOURCES}
 	Source/backends/libvgm/SongReplayer.cpp
 	Source/backends/libvgm/Yrw801Rom.cpp
-	Source/formats/vgm/VgmSongLoader.cpp
-	Source/formats/s98/S98CommandReader.cpp
-	Source/formats/s98/S98SongLoader.cpp
 	Source/backends/libvgm/LibvgmSongInstance.cpp
 	Source/backends/libvgm/LibvgmTrackPlayer.cpp
 	Source/backends/libvgm/NesDpcmBank.cpp
@@ -507,12 +514,9 @@ add_executable(vgm_mixer_test EXCLUDE_FROM_ALL
 	Source/backends/libvgm/ChipWriteRouter.cpp
 	Source/backends/libvgm/MidiSequenceBuilder.cpp
 	Source/backends/libvgm/SongIrLoader.cpp
-	Source/formats/vgm/VgmCommandReader.cpp
+	${TOYBOX_SONG_LOADER_SOURCES}
 	Source/backends/libvgm/SongReplayer.cpp
 	Source/backends/libvgm/Yrw801Rom.cpp
-	Source/formats/vgm/VgmSongLoader.cpp
-	Source/formats/s98/S98CommandReader.cpp
-	Source/formats/s98/S98SongLoader.cpp
 	Source/backends/libvgm/LibvgmSongInstance.cpp
 	Source/backends/libvgm/LibvgmTrackPlayer.cpp
 	Source/backends/libvgm/NesDpcmBank.cpp
@@ -609,10 +613,7 @@ Source/playback/WaveExport.cpp
 Source/playback/NoteWaveform.cpp
 Source/playback/WaveformSource.cpp
 	Source/playback/WaveShape.cpp
-	Source/formats/vgm/VgmCommandReader.cpp
-	Source/formats/vgm/VgmSongLoader.cpp
-	Source/formats/s98/S98CommandReader.cpp
-	Source/formats/s98/S98SongLoader.cpp
+	${TOYBOX_SONG_LOADER_SOURCES}
 	Source/chips/NesDpcmSample.cpp
 	Source/backends/libvgm/GameBoySamples.cpp
         Source/backends/libvgm/WonderswanSamples.cpp
