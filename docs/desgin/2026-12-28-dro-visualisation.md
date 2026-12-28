@@ -3,8 +3,8 @@
 > 日期：2026-12-28
 > 分支：`feature/dro-visualisation`（基于 `master` `d40ff92`）
 > 关联调研：`docs/research/2026-12-28-dro-visualisation.md`（格式事实、libvgm 行为、语料实测与决策清单）
-> 状态：**设计提案，未写代码**；§10 的决策确认后按 §8 的里程碑实施
-> 基线：`ctest` 56/56、`vgm_chip_test` 1173 OK / 0 FAIL；`master` `d40ff92`
+> 状态：**已实现**（2026-12-28）；M0–M3、M5 完成，M4 自动化语料冒烟完成、GUI 目视待用户确认；实际落地与验证见 §11
+> 基线：`ctest` 56/56、`vgm_chip_test` 1173 OK / 0 FAIL（开工前，`master` `d40ff92`）；完成后 `ctest` 58/58、`vgm_chip_test` 1326 OK / 0 FAIL
 
 ## 1. 目标与非目标
 
@@ -81,13 +81,13 @@ namespace toybox::formats::dro
     class DroCommandReader
     {
     public:
-        DroCommandReader (const void* data, std::size_t size);
+        explicit DroCommandReader (const void* data, std::size_t size);
 
         bool isValid (void) const;
-        uint8_t versionMajor (void) const;
-        uint8_t versionMinor (void) const;
+        const std::string& error (void) const;
+        uint16_t versionMajor (void) const;
+        uint16_t versionMinor (void) const;
         Hardware hardware (void) const;      // 含 v2 DualOPL2 → OPL3 检测的结果
-        uint32_t headerLengthMs (void) const; // 仅作元数据；不用于截断流
         uint32_t timeTicks (void) const;      // 解析到的流末尾 tick
 
         bool next (DroCommand& command);      // 返回 false：结束或遇到损坏（由 isValid 区分）
@@ -96,6 +96,8 @@ namespace toybox::formats::dro
     };
 }
 ```
+
+（实际实现未暴露 `headerLengthMs()`：生产代码没有消费者，不保留无人读取的字段/API。）
 
 **职责与规则，全部集中在 reader 一处**：
 
@@ -111,7 +113,7 @@ namespace toybox::formats::dro
 4. **命令解码与计时**：
    - v0/v1：`0x00` 短延迟、`0x01` 两字节延迟（含初始化块内当写、块后未转义形状两条规则）、`0x02/0x03` 选择器、`0x04` 转义（含块内/非法寄存器时当写）、其余为寄存器写（`droplayer.cpp:975-1032`）；
    - v2：先判 `cmdDlyShort` / `cmdDlyLong` 再 `selector = bit7`、`mapIndex = low7`，越界 index 忽略；延迟累加分别为 `1+data`、`(1+data)<<8`（`droplayer.cpp:1034-1069`）；
-   - `streamOrder` 每条有效/无效命令递增一次（仅用于同 tick 排序；实际无 RAM 上传，语义与 S98 一致即可）。
+   - `streamOrder` 只在发出的寄存器写上递增（v2 无效 map index 不产生排序项）；`sampleTime` 为绝对 tick。
    - 所有延迟累加使用带溢出检查的 `uint32_t`（或饱和），不回绕。
 5. **边界与损坏输入**：
    - 版本所需最小头长不足、`dataOfs > size`、v2 映射表放不下、命令在延迟/写/转义中途被截断 → `isValid() == false`；
@@ -190,7 +192,7 @@ namespace toybox::formats::dro
 | 损坏输入 | 非 `DBRAWOPL`、过短头（v0/v1/v2 各自最小值）、`dataOfs > size`、v2 映射表不足、延迟/写/转义/映射在 EOF 中途截断 → 全部拒绝；`dataSize` 与实际长度不同不被当作截断（按 EOF 解析，与 libvgm 一致） |
 | 输出完整性 | 合成一个含初始化块 + 延迟 + 多端口写的 v2 流，断言 `chips` 与 `writes` 的完整序列（chip/port/reg/value/time） |
 
-**测试文件位置**：建议新建 `plugin/Tests/formats/DroLoaderTest.cpp`（并可按 S98 review P3-3 的债，在一个独立纯搬移提交里把 `Tests/chips/S98Test.cpp` 移到 `Tests/formats/`；runner 调用顺序不变）。若不想动 S98，则暂放 `Tests/chips/DroTest.cpp` 并保留该债记录。两种都由 `ChipDecoderTest.cpp` 的 runner 调用（新增 `runDroLoaderTests()` 或并入现有调用顺序，不影响既有输出集合）。**不沿用 `S98Test.cpp` 的一条教训**：每个用例要确认它真的走到了被断言的分支（例如损坏输入要过前面的长度检查）。
+**测试文件位置**（已落地）：新建 `plugin/Tests/formats/DroLoaderTest.cpp`；`S98Test.cpp` 已按 S98 review P3-3 的债在独立纯搬移提交 `9580fd6` 移到 `Tests/formats/`（runner 调用顺序不变）。`ChipDecoderTest.cpp` 增加 `runDroTests()` 调用；两目录共用 `Tests/chips/ChipDecoderTestSupport.h`（CMake 给 `vgm_chip_test` 加了 `Tests/chips` include 路径）。每个用例都确认真的走到了被断言的分支（例如损坏输入要过前面的长度检查）。
 
 ### 4.2 生成资产与集成测试
 
@@ -215,8 +217,7 @@ CI 不能依赖 `test_file/`（`.gitignore`）。按 `make_s98_song.ps1` 风格�
 
 ## 5. CMake 与文档改动
 
-- `plugin/CMakeLists.txt`：在 `VGMToybox`（`:263-268` 附近）、`vgm_mixer_test`（`:510-515` 附近）、`vgm_chip_test`（`:612-615` 附近）三个源列表加入 `Source/formats/dro/DroCommandReader.cpp`、`Source/formats/dro/DroSongLoader.cpp`；测试源列表加 DRO 单测文件；`toybox_console_test` 注册两个 DRO 资产。
-  - 三个列表重复是既有结构，本轮只追加、不做无关重构（如后续要收敛，单独纯重构提交）。
+- `plugin/CMakeLists.txt`：先以纯重构 `b1b25cb` 把三处重复的 VGM/S98 loader 源列表收敛为 `TOYBOX_SONG_LOADER_SOURCES`；DRO 只在那一份列表里追加两个文件，三个目标（`VGMToybox`、`vgm_mixer_test`、`vgm_chip_test`）自动共享。测试源列表加 `Tests/formats/DroLoaderTest.cpp`；`toybox_console_test` 注册两个 DRO 资产。
 - 交付后更新文档：
   - `CODEBUDDY.md:171`（`Source/formats/` 列表加 `dro/`）；
   - `docs/desgin/midi-output-design.md:275,623,660,827`（DRO 不再列为不支持）；
@@ -243,7 +244,7 @@ CI 不能依赖 `test_file/`（`.gitignore`）。按 `make_s98_song.ps1` 风格�
 |---|---|---|---|---|
 | VGM/VGZ | libvgm `VGMPlayer` | 已有 loader | — | 完成 |
 | S98 | libvgm `S98Player` | 已有 loader（`formats/s98`） | — | 完成 |
-| **DRO** | libvgm `DROPlayer`（已注册） | `formats/dro` reader/loader + 表项 | 无（`ym3812`/`ymf262` 已存在） | **本 feature，未开始** |
+| **DRO** | libvgm `DROPlayer`（已注册） | `formats/dro` reader/loader + 表项 | 无（`ym3812`/`ymf262` 已存在） | **完成（`11300aa`）** |
 | GYM | libvgm `GYMPlayer`（已注册） | `formats/gym` reader/loader + 表项 | 无（YM2612/SN76489 已有；按 GYM 实际设备表确认） | 未开始（下一候选） |
 | SPC / GSF | 不在 libvgm，需要新后端（模拟器） | 新 backend + 格式/内存装载 + loader；芯片层新增 S-DSP / GBA APU | 有（新 `ChipKind`/decoder/plan） | 未开始（长期） |
 
@@ -255,12 +256,12 @@ CI 不能依赖 `test_file/`（`.gitignore`）。按 `make_s98_song.ps1` 风格�
 
 | 阶段 | 内容 | 可数验收 | 状态 |
 |---|---|---|---|
-| M0 决策 | 确认研究文档 §5 与本文 §10 的待定项（采样范围、范围边界、totalTicks、quirk 镜像、损坏输入、测试位置、资产范围、播放时长） | 决策记录写回本文 §10；无功能代码 | 进行中（待讨论） |
-| M1 Reader | `formats/dro/DroCommandReader.{h,cpp}` + 单测（头/版本/硬件检测/初始化块/v0-v1 quirk/v2 延迟映射/损坏输入） | 新增 reader 断言全过；`vgm_chip_test` 0 FAIL；不涉及 libvgm / MIDI / UI | 未开始 |
-| M2 Loader + 分派 | `DroSongLoader.{h,cpp}`；`SongIrLoader` 加 `FCC_DRO` 行；单测（槽位、路由/丢弃、`tickRate=1000`、`totalTicks`、输出序列）；CMake 三个源列表 | 合成 DRO 经 loader 得到期望的 `chips`/`writes`/`tickRate`/`totalTicks`；`vgm_chip_test` 全过且既有 1173 条不回归；`vgm_mixer_test` 对真实 `test_file/dro/sad.dro` 显示 `canEmitMidi yes`、`[4.8]` 有快照 | 未开始 |
-| M3 资产与集成 | `make_dro_song.ps1` 生成 `dro_opl3.dro`、`dro_dual_opl2.dro` 并入库；CMake 注册两个 `engine.dro*`；`PlaybackEngineTest` 更新 `expectsMidi` 与资产断言 | 两个资产在 `vgm_mixer_test` 中通过：期望音符/轨道数（23/28）/分组、`canEmitMidi` yes、快照合规、无 PCM 采样；`ctest` 58/58（56+2）；`vgm_chip_test` 全过 | 未开始 |
-| M4 真实语料与目视 | 21 个 `test_file/dro` 文件逐一手动冒烟（加载、轨道数、MIDI、快照、无崩溃）；应用中手动查看至少一首 OPL2 与一首 OPL3 的面板/MIDI（或 harness 快照） | 21/21 加载且 `canEmitMidi yes`、`[4.8]` 有通道快照、无崩溃；结果写入调研文档；目视由你确认（或记录无法自动验证项） | 未开始 |
-| M5 文档与交付 | 回写调研/设计状态与差异；更新 `CODEBUDDY.md`、`midi-output-design.md`、`chip-decoder-modularization.md`、`SongIr.h`/`SongIrLoader.h` 注释；全量干净构建 + `ctest` | 文档无过时 "DRO 不支持"；干净构建通过；`ctest` 58/58；提交推送到 `feature/dro-visualisation` | 未开始 |
+| M0 决策 | 确认研究文档 §5 与本文 §10 的待定项（采样范围、范围边界、totalTicks、quirk 镜像、损坏输入、测试位置、资产范围、播放时长） | 决策记录写回本文 §10；无功能代码 | **完成**（D1–D8 均按推荐采纳） |
+| M1 Reader | `formats/dro/DroCommandReader.{h,cpp}` + 单测（头/版本/硬件检测/初始化块/v0-v1 quirk/v2 延迟映射/损坏输入） | 新增 reader 断言全过；`vgm_chip_test` 0 FAIL；不涉及 libvgm / MIDI / UI | **完成**（`11300aa`；153 条新断言） |
+| M2 Loader + 分派 | `DroSongLoader.{h,cpp}`；`SongIrLoader` 加 `FCC_DRO` 行；单测（槽位、路由/丢弃、`tickRate=1000`、`totalTicks`、输出序列）；CMake 源列表 | 合成 DRO 经 loader 得到期望的 `chips`/`writes`/`tickRate`/`totalTicks`；`vgm_chip_test` 全过且既有 1173 条不回归；`vgm_mixer_test` 对真实 `test_file/dro/sad.dro` 显示 `canEmitMidi yes`、`[4.8]` 有快照 | **完成**（`11300aa` + 纯重构 `b1b25cb`；`sad.dro` 快照 14 通道） |
+| M3 资产与集成 | `make_dro_song.ps1` 生成 `dro_opl3.dro`、`dro_dual_opl2.dro` 并入库；CMake 注册两个 `engine.dro*`；`PlaybackEngineTest` 更新 `expectsMidi` 与资产断言 | 两个资产在 `vgm_mixer_test` 中通过：期望音符/轨道数（23/28）/分组、`canEmitMidi` yes、快照合规、无 PCM 采样；`ctest` 58/58（56+2）；`vgm_chip_test` 全过 | **完成**（`11300aa`；`engine.dro`、`engine.dro-dualopl2` 均通过；`ctest` 58/58） |
+| M4 真实语料与目视 | 21 个 `test_file/dro` 文件逐一手动冒烟（加载、轨道数、MIDI、快照、无崩溃）；应用中手动查看至少一首 OPL2 与一首 OPL3 的面板/MIDI（或 harness 快照） | 21/21 加载且 `canEmitMidi yes`、`[4.8]` 有通道快照、无崩溃；结果写入调研文档；目视由你确认（或记录无法自动验证项） | **自动化部分完成**（21/21 通过，结果见调研 §6）；GUI 目视待用户确认 |
+| M5 文档与交付 | 回写调研/设计状态与差异；更新 `CODEBUDDY.md`、`midi-output-design.md`、`chip-decoder-modularization.md`、`SongIr.h`/`SongIrLoader.h` 注释；全量干净构建 + `ctest` | 文档无过时 "DRO 不支持"；干净构建通过；`ctest` 58/58；提交推送到 `feature/dro-visualisation` | **完成**（文档与 `ctest` 58/58；提交/推送见 §11） |
 
 ## 9. 风险与缓解
 
@@ -277,15 +278,33 @@ CI 不能依赖 `test_file/`（`.gitignore`）。按 `make_s98_song.ps1` 风格�
 
 ## 10. 待确认决策（与调研 §5 对应）
 
-| 编号 | 决策 | 推荐 | 影响 |
+| 编号 | 决策 | 推荐 | 结论 |
 |---|---|---|---|
-| D1 | "波表采样导出"对 DRO 的含义：仅现有 FM 整音/patch 波形导出；无 PCM 采样列表 | 确认无 PCM；FM 导出沿用现有路径 | 若期待 OPL 之外的采样导出，范围需重估 |
-| D2 | 范围：仅 OPL2 / DualOPL2 / OPL3；不做 GYM；不修 OPL3 4-op / 节奏 patch | 接受 | 决定是否扩大 OplDecoder 改动 |
-| D3 | `SongIr::totalTicks` 取解析流末尾，不取头部 `lengthMS` | 取流末尾 | 影响结尾音符时长；与 libvgm `GetTotalTicks` 不同 |
-| D4 | 镜像全部 libvgm DRO 解析 quirk（含 v0/v1 漏 escape、v2 检测、越界写丢弃、按 EOF 不按 dataSize、regCmdCnt 边界）；越界读改安全拒绝 | 镜像 + 安全拒绝 | 保证播放与分析一致 |
-| D5 | 损坏输入直接 `load()` 失败（`songIr = null`）而非尽量容错 | 直接失败并给出错误信息 | 与 S98 一致；不产生半解析面板 |
-| D6 | 格式 loader 单测放 `Tests/formats/`，并把 `S98Test.cpp` 单独纯搬移过去；或继续放 `Tests/chips/` | 新建 `Tests/formats/`（S98 纯搬移独立提交） | 偿还 S98 review P3-3 的债 |
-| D7 | 集成资产：`dro_opl3.dro`（v2+检测+port1+节奏）与 `dro_dual_opl2.dro`（v1+双芯片）；v0 仅单测 | 两资产 | `ctest` 56→58；DualOPL2 有真实路径测试 |
-| D8 | 播放时长（界面读头部 `lengthMS`）保持 libvgm 现状 | 保持现状，仅记录 | 不把可视化功能扩成播放器改造 |
+| D1 | "波表采样导出"对 DRO 的含义：仅现有 FM 整音/patch 波形导出；无 PCM 采样列表 | 确认无 PCM；FM 导出沿用现有路径 | **采纳**（FM 波形/整音导出沿用现有路径，采样列表对 DRO 为空） |
+| D2 | 范围：仅 OPL2 / DualOPL2 / OPL3；不做 GYM；不修 OPL3 4-op / 节奏 patch | 接受 | **采纳**（继承限制写入风险与非目标） |
+| D3 | `SongIr::totalTicks` 取解析流末尾，不取头部 `lengthMS` | 取流末尾 | **采纳**（单测锁定 header != stream 的场景） |
+| D4 | 镜像全部 libvgm DRO 解析 quirk（含 v0/v1 漏 escape、v2 检测、越界写丢弃、按 EOF 不按 dataSize、regCmdCnt 边界）；越界读改安全拒绝 | 镜像 + 安全拒绝 | **采纳**（逐条单测 + 语料冒烟） |
+| D5 | 损坏输入直接 `load()` 失败（`songIr = null`）而非尽量容错 | 直接失败并给出错误信息 | **采纳**（与 S98 一致；`error` 写入原因） |
+| D6 | 格式 loader 单测放 `Tests/formats/`，并把 `S98Test.cpp` 单独纯搬移过去；或继续放 `Tests/chips/` | 新建 `Tests/formats/`（S98 纯搬移独立提交） | **采纳**（`9580fd6` 纯搬移） |
+| D7 | 集成资产：`dro_opl3.dro`（v2+检测+port1+节奏）与 `dro_dual_opl2.dro`（v1+双芯片）；v0 仅单测 | 两资产 | **采纳**（`ctest` 56→58） |
+| D8 | 播放时长（界面读头部 `lengthMS`）保持 libvgm 现状 | 保持现状，仅记录 | **采纳**（语料冒烟记录受影响文件，不改播放代码） |
 
-> 这些决策确认后，更新本文 §10 的结论与 M0 状态，再从 M1 开工。
+## 11. 实际落地与验证（2026-12-28）
+
+**提交**
+
+- `9580fd6` refactor(test): move the S98 loader tests to Tests/formats（纯搬移）
+- `b1b25cb` refactor(cmake): keep the song loader sources in one list（纯重构）
+- `11300aa` feat(dro): read DOSBox Raw OPL streams into SongIr（reader/loader/分派/单元测试/资产/集成断言）
+- 本文件与调研/活文档的状态回写（M5）
+
+**与设计的差异**：`headerLengthMs()` 未暴露（无消费者）；`streamOrder` 只在发出的写上递增；CMake 改为单一 loader 源列表而非三处追加；S98 测试先纯搬移到 `Tests/formats/`。
+
+**验证结果**
+
+- `vgm_chip_test`：1326 OK / 0 FAIL（新增 153 条 DRO 断言；原 1173 条不回归）。
+- `ctest`：58/58（含 `engine.dro`、`engine.dro-dualopl2`；资产断言覆盖 OPL3 检测、port-1 bank 音、节奏鼓、DualOPL2 两芯片音符、轨道数/分组、无 PCM 采样，以及通用 seek/loop/end/`[4.8]` 快照一致性与 MIDI 能力）。
+- 真实语料 `test_file/dro` 21/21：加载成功、轨道数 14（OPL2）/23（OPL3）、`canEmitMidi yes`、快照 14/23 通道、无崩溃；详见 `docs/research/2026-12-28-dro-visualisation.md` §6。
+- 资产 `dro_opl3.dro` 的 OPL3 `0xC0` 写 `0x3E`（左右输出使能 bit4/5）是必需的，否则 AdLibEmu OPL3 核输出为静音；原因已写在 `make_dro_song.ps1` 注释里。
+
+**未在自动化中完成、交给用户的项**：GUI 目视确认（未启动窗口）：在应用中打开一首 OPL2 与一首 OPL3 DRO，查看面板波形/按键/电平与 MIDI 列表。代码路径与 `vgm_app_test` 共享，`captureState` 在 `vgm_mixer_test` 中已按同协议验证。

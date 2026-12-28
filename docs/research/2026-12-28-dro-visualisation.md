@@ -3,7 +3,7 @@
 > 日期：2026-12-28
 > 分支：`feature/dro-visualisation`（基于 `master` `d40ff92`）
 > 范围：`libvgm` 后端已支持的 `.dro` 格式（DOSBox Raw OPL，OPL2 / DualOPL2 / OPL3）；目标与 VGM/VGZ、S98 同等的可视化、MIDI、波表/采样导出能力
-> 状态：**调研完成，未写功能代码**；架构设计见 `docs/desgin/2026-12-28-dro-visualisation.md`，待讨论的决策见 §5
+> 状态：**已交付**（2026-12-28，实现提交 `11300aa`；M1–M3 完成、M4 自动化冒烟完成、GUI 目视待用户确认）；架构设计见 `docs/desgin/2026-12-28-dro-visualisation.md`；§5 决策均已按建议采纳（见 §6）
 
 ## 0. 结论先行
 
@@ -183,4 +183,18 @@ v1 的两处历史兼容规则（语料实测都出现过）：
 7. **测试资产与集成覆盖**：建议两个生成资产——`dro_opl3.dro`（v2、头部 `DualOPL2` 靠 `0x105` 检测成 OPL3、含 port 1 第二 bank 与节奏触发）与 `dro_dual_opl2.dro`（v1、硬件 DualOPL2，两个芯片各发一个音，顺便覆盖 v1 解析与双设备轨道）；DualOPL2 只做单测还是也进资产？v0 是否只需要单测？
 8. **播放时长与头部 `lengthMS` 的已知偏差**：是否保持 libvgm 现状（只修 `SongIr.totalTicks`，不改播放时间线显示），还是把"DRO 真实流末尾时长"也纳入本 feature？推荐保持现状，单独记录为 libvgm 播放行为问题，避免把可视化功能扩大成播放器改造。
 
-> 注：目前还没有写任何功能代码；待以上决策确认后再按设计文档的里程碑开工。
+## 6. 实施结果与验证（2026-12-28）
+
+- 落地提交：`9580fd6`（`S98Test.cpp` 纯搬移到 `Tests/formats/`）、`b1b25cb`（CMake loader 源列表收敛为 `TOYBOX_SONG_LOADER_SOURCES`）、`11300aa`（`DroCommandReader` / `DroSongLoader`、`SongIrLoader` 的 `FCC_DRO` 行、单元测试、两个资产与集成断言）；文档随本提交更新。
+- 与调研阶段提案的实际差异：
+  - 设计草案里的 `headerLengthMs()` 未暴露：生产代码没有消费者，reader 只保留 `timeTicks()` / `tick`，`SongIr::totalTicks` 取解析流末尾，避免留下无人读取的 API/字段。
+  - §4 所说"三个源列表各加两个文件"已被 `b1b25cb` 取代：`formats/dro` 只在 `TOYBOX_SONG_LOADER_SOURCES` 这一份列表里追加，三处目标自动共享。
+  - `streamOrder` 只在 reader 发出的寄存器写上递增；v2 无效 map index 不产生排序项。
+- 决策 D1–D8 全部按建议采纳：D1 仅现有 FM 整音/patch 导出、无 PCM 采样列表；D2 只做 OPL2/DualOPL2/OPL3、不做 GYM、不动 OPL3 4-op/节奏 patch；D3 `totalTicks` 取解析流末尾；D4 镜像 libvgm quirk 并把截断改成安全拒绝；D5 损坏输入直接 `load()` 失败；D6 `Tests/formats/` + S98 测试纯搬移；D7 两个资产生成；D8 libvgm 播放时长按头部 `lengthMS` 的偏差只记录、不修。
+- 资产：`plugin/Tests/assets/make_dro_song.ps1` 生成 `dro_opl3.dro` 与 `dro_dual_opl2.dro`。制作 `dro_opl3.dro` 时发现 OPL3 的 `0xC0` 必须带上 bit 4/5（左右输出门控），否则 AdLibEmu 的 OPL3 核把通道输出乘成 0——音符能提取、播放却全静音；已在生成脚本注释里写明。
+- 验证：
+  - `vgm_chip_test`：**1326 OK / 0 FAIL**（原 1173 条 + 新增 153 条 DRO 断言）。
+  - `ctest`：**58/58**（新增 `engine.dro`、`engine.dro-dualopl2`，含通用 seek/loop/end、`[4.8]` 快照一致性与 MIDI 能力检查）。
+  - 真实语料 `test_file/dro` 21/21 冒烟：加载成功；轨道数 14（OPL2）/ 23（OPL3）；`canEmitMidi yes`；`[4.8]` 快照为 14 / 23 个通道；无崩溃。`--notes` 的短窗口下 19/21 有音符；`hard_nova_out_6.dro` 首次 key-on 在 57.637 s、`populous_out_1.dro` 在 61.994 s，所以 1 s 窗口内为零是素材本身。
+  - 1 s 窗口全量 `vgm_mixer_test` 冒烟有 10/21 文件触发通用断言失败，例如 `dune_out_3_2.dro` 的"播放到结尾"（libvgm 界面时长取头部 `61.632 s`、流实际 `64.448 s`）与静音开头的音频窗口断言；属于 D8 记录的 libvgm 播放时长/素材静音窗口行为，不是 loader 解析差异（21/21 的 IR、轨道与快照均正常）。
+  - 本轮未启动 GUI；界面目视（OPL2/OPL3 面板、MIDI 列表）由用户确认。
