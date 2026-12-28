@@ -168,27 +168,31 @@ $v2Path = Join-Path $PSScriptRoot 'dro_opl3.dro'
 # --- dro_dual_opl2.dro ------------------------------------------------------------------------
 $v1Data = New-Object System.Collections.Generic.List[byte]
 
+# Flat register/value pairs: an array of arrays would depend on how PowerShell flattens nested
+# arrays, while a flat list indexed by two is unambiguous.
 $opl2Patch = @(
-	@(0x20, 0x01), @(0x23, 0x01),
-	@(0x40, 0x10), @(0x43, 0x00),
-	@(0x60, 0xF0), @(0x63, 0xF0),
-	@(0x80, 0x77), @(0x83, 0x77),
-	@(0xC0, 0x0E),
-	@(0xA0, 0x44), @(0xB0, 0x32)
+	0x20, 0x01, 0x23, 0x01,
+	0x40, 0x10, 0x43, 0x00,
+	0x60, 0xF0, 0x63, 0xF0,
+	0x80, 0x77, 0x83, 0x77,
+	0xC0, 0x0E,
+	0xA0, 0x44, 0xB0, 0x32
 )
 
-# Chip 0 at tick 0.
-foreach ($pair in $opl2Patch) {
-	Add-V1Register $v1Data $pair[0] $pair[1]
+function Add-V1Opl2Voice($data) {
+	for ($i = 0; $i -lt $opl2Patch.Count; $i += 2) {
+		Add-V1Register $data $opl2Patch[$i] $opl2Patch[$i + 1]
+	}
 }
+
+# Chip 0 at tick 0.
+Add-V1Opl2Voice $v1Data
 
 Add-V1LongWait $v1Data 500				# tick 500: a v1 two-byte delay
 
 # Chip 1 at tick 500: 0x03 selects the second chip for DualOPL2.
 $v1Data.Add(0x03)
-foreach ($pair in $opl2Patch) {
-	Add-V1Register $v1Data $pair[0] $pair[1]
-}
+Add-V1Opl2Voice $v1Data
 
 Add-V1ShortWait $v1Data 100				# tick 600
 
