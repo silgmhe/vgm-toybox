@@ -642,9 +642,10 @@ Source/playback/WaveformSource.cpp
 	Source/backends/libvgm/K054539Samples.cpp
 	Source/backends/libvgm/MultiPcmSamples.cpp
 	Source/backends/libvgm/ChipMemoryAssembly.cpp
-	# Chip decoder tests: one translation unit per chip family under Tests/chips/; the entry
-	# point (main + the family runner list) is Tests/ChipDecoderTest.cpp. Separate sources mean
-	# changing one chip family does not recompile the others.
+	# Chip decoder tests: one translation unit per chip family under Tests/chips/; format
+	# loader tests live under Tests/formats/. The entry point (main + the runner list) is
+	# Tests/ChipDecoderTest.cpp. Separate sources mean changing one chip family does not
+	# recompile the others.
 	Tests/ChipDecoderTest.cpp
 	Tests/chips/C140Test.cpp
 	Tests/chips/C352Test.cpp
@@ -660,7 +661,7 @@ Source/playback/WaveformSource.cpp
 	Tests/chips/OpxTest.cpp
 	Tests/chips/PsgTest.cpp
 	Tests/chips/QSoundTest.cpp
-	Tests/chips/S98Test.cpp
+	Tests/formats/S98Test.cpp
 	Tests/chips/SampledMiscTest.cpp
 	Tests/chips/SampledPcmTest.cpp
 	Tests/chips/SegaPcmTest.cpp
@@ -703,7 +704,9 @@ Source/playback/WaveformSource.cpp
 # can call is a table nobody can check.
 target_sources(vgm_chip_test PRIVATE Source/midi/ChipPlans.cpp)
 
-target_include_directories(vgm_chip_test PRIVATE Source)
+# Tests/formats/ holds format loader tests (S98 today); they share the chip-test support header
+# under Tests/chips/, so that directory is on the include path for both.
+target_include_directories(vgm_chip_test PRIVATE Source Tests/chips)
 # the chips sources are C++17 (nested namespaces, std::clamp); the plugin target gets the same
 # standard from JUCE's own flags, this target has no JUCE
 target_compile_features(vgm_chip_test PRIVATE cxx_std_17)
