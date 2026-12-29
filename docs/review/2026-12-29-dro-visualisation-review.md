@@ -8,6 +8,9 @@
 > `DroCommandReader` 的每条 quirk 都按 `libs/libvgm/player/droplayer.cpp` 的实际实现镜像、注明行号并配了断言；
 > 问题集中在两类：**一条损坏输入测试其实没走到它声称的分支**（同 S98 review P1-1 的毛病，但只涉及一个防御性边界）、
 > **交付状态文档还写着“GUI 目视待确认”**（用户已于 2026-12-29 手动确认效果不错）；其余是注释/文档的小账。
+>
+> **已按本文件修复**：`472d3c5`、`1e0c7d7`、`e639129` + 本记录；修复后 `vgm_chip_test` 1336 OK / 0 FAIL、`ctest` 58/58。
+> 逐条状态见 §三 表格。
 
 ## 一、审查范围与方法
 
@@ -36,6 +39,10 @@
 （脚本算出的头+流长度 81/111 字节与入库文件大小一致、结构对应；两个资产已被集成测试实际使用并通过）。
 若构建机有 pwsh，建议下次顺手跑一遍脚本并确认 `git status` 无 diff。
 
+> 修复时（2026-12-30）补记：工具重构 `124b83d` 后 `make_dro_song.ps1` 已删除，生成器为
+> `tools/src/toybox_tools/assets/make_dro_song.py`；`uv run --project tools pytest` 中的
+> `test_assets.py` 已对 `dro_opl3.dro` / `dro_dual_opl2.dro` 做逐字节校验，上述“未能运行脚本”的限制不再存在。
+
 ## 二、值得保留的做法
 
 1. **以被镜像的实现为准，而不是注释或记忆**（规则 §12）。`DroCommandReader.h:35-58` 逐条列出镜像规则及
@@ -62,13 +69,13 @@
 
 | 编号 | 内容 | 严重度 | 状态 |
 |---|---|---|---|
-| P2-1 | `DroLoaderTest.cpp:633-637` 的“v2 命令缺 data 字节”用例实际在 `scanInitBlock` 就被拒绝，没走到 `nextV2` 的 `size - position < 2` 分支 | 中 | 待修复 |
-| P2-2 | 交付状态文档仍写“GUI 目视待确认 / M4 自动化部分完成”，用户已手动确认效果不错 | 中 | 待修复 |
-| P3-1 | `plugin/CMakeLists.txt:711` 注释 “Tests/formats/ holds format loader tests (S98 today)” 已过时 | 低 | 待修复 |
-| P3-2 | 缺一条 v2 OPL2 的 port 1（bit7）写被丢弃的断言，`dirtyold.dro` 的 71 条越界写正是这个形态 | 低 | 待补 |
-| P3-3 | 调研 §3 写“4 个 v2 OPL3 文件均写 `0x105 = 0x01`”，实测 v2 OPL3 是 3 个 | 低 | 待修复 |
-| P3-4 | `docs/desgin/midi-output-design.md:827`（2026-10-19 决策日志）仍写 S98/DRO/GYM 不做；设计 §5 曾把它列进待更新清单 | 低 | 待决定 |
-| P3-5 | 三处小可读性：`DroCommandReader.cpp:300-303` 的 `hardwareFor(2, ...)` 魔法版本号与多余守卫；`DroCommandReader.h:50-51` 硬件映射漏写 `0 = OPL2`；`DroCommandReader.cpp:64-68` 对 `< 0x10` 的 DRO 报 “not a DRO stream” | 低 | 可顺手修 |
+| P2-1 | `DroLoaderTest.cpp:633-637` 的“v2 命令缺 data 字节”用例实际在 `scanInitBlock` 就被拒绝，没走到 `nextV2` 的 `size - position < 2` 分支 | 中 | ✅ `472d3c5` |
+| P2-2 | 交付状态文档仍写“GUI 目视待确认 / M4 自动化部分完成”，用户已手动确认效果不错 | 中 | ✅ `e639129` |
+| P3-1 | `plugin/CMakeLists.txt:711` 注释 “Tests/formats/ holds format loader tests (S98 today)” 已过时 | 低 | ✅ `e639129` |
+| P3-2 | 缺一条 v2 OPL2 的 port 1（bit7）写被丢弃的断言，`dirtyold.dro` 的 71 条越界写正是这个形态 | 低 | ✅ `472d3c5` |
+| P3-3 | 调研 §3 写“4 个 v2 OPL3 文件均写 `0x105 = 0x01`”，实测 v2 OPL3 是 3 个 | 低 | ✅ `e639129` |
+| P3-4 | `docs/desgin/midi-output-design.md:827`（2026-10-19 决策日志）仍写 S98/DRO/GYM 不做；设计 §5 曾把它列进待更新清单 | 低 | ✅ `e639129`（历史行保留，决策记录表顶部补 2026-12-28 修订行） |
+| P3-5 | 三处小可读性：`DroCommandReader.cpp:300-303` 的 `hardwareFor(2, ...)` 魔法版本号与多余守卫；`DroCommandReader.h:50-51` 硬件映射漏写 `0 = OPL2`；`DroCommandReader.cpp:64-68` 对 `< 0x10` 的 DRO 报 “not a DRO stream” | 低 | ✅ `1e0c7d7`（短头报 `truncated DRO header`，并加断言） |
 
 ### P2-1 “v2 命令缺 data 字节”的用例没有测到 `nextV2` 的截断检查
 
