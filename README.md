@@ -38,7 +38,22 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-The first configure downloads the pinned JUCE and zlib through CPM (the source is cached afterwards).
+The first configure downloads the pinned JUCE and zlib through CPM (git); the source is cached
+afterwards. If GitHub is slow or unreachable, give git a proxy through the environment before
+configuring. For example in PowerShell:
+
+```powershell
+$env:HTTP_PROXY  = "http://127.0.0.1:7890"   # replace with your proxy address
+$env:HTTPS_PROXY = "http://127.0.0.1:7890"
+$env:http_proxy  = "http://127.0.0.1:7890"   # lowercase: CMake's mirror probe uses libcurl
+$env:https_proxy = "http://127.0.0.1:7890"
+cmake -S . -B build -A x64
+```
+
+(use `export ...` in bash or `set ...` in cmd). git and CPM read these environment variables rather
+than the Windows system proxy setting; `-DHTTP_PROXY`/`-DHTTPS_PROXY` do not work. The default
+mirrors already try GitHub and then Gitee; a different mirror can be selected with
+`-DJUCE_REPOSITORY=<url>` or `-DLIBVGM_ZLIB_REPOSITORY=<url>`.
 The artefacts land under `build\plugin\VGMToybox_artefacts\Release\`:
 
 | Artefact | What it is |

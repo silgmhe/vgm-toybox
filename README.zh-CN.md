@@ -28,7 +28,17 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-首次配置时 CPM 会拉取固定版本的 JUCE 与 zlib（之后走源码缓存）。产物落在 `build\plugin\VGMToybox_artefacts\Release\`：
+首次配置时 CPM 会通过 git 拉取固定版本的 JUCE 与 zlib（之后走源码缓存）。如果访问 GitHub 有困难，可以在配置前给 git 设置代理环境变量，例如在 PowerShell 中：
+
+```powershell
+$env:HTTP_PROXY  = "http://127.0.0.1:7890"   # 换成你的代理地址
+$env:HTTPS_PROXY = "http://127.0.0.1:7890"
+$env:http_proxy  = "http://127.0.0.1:7890"   # 小写变量给 CMake 的镜像探测（libcurl）用
+$env:https_proxy = "http://127.0.0.1:7890"
+cmake -S . -B build -A x64
+```
+
+（bash 用 `export ...`，cmd 用 `set ...`。）git 与 CPM 读取的是这些环境变量，而不是 Windows 的系统代理设置；传 `-DHTTP_PROXY`/`-DHTTPS_PROXY` 无效。默认镜像已经会先试 GitHub、再试 Gitee；要换其它镜像可传 `-DJUCE_REPOSITORY=<url>` 或 `-DLIBVGM_ZLIB_REPOSITORY=<url>`。产物落在 `build\plugin\VGMToybox_artefacts\Release\`：
 
 | 产物 | 说明 |
 |---|---|
