@@ -708,7 +708,7 @@ Source/playback/WaveformSource.cpp
 # can call is a table nobody can check.
 target_sources(vgm_chip_test PRIVATE Source/midi/ChipPlans.cpp)
 
-# Tests/formats/ holds format loader tests (S98 today); they share the chip-test support header
+# Tests/formats/ holds format loader tests (S98, DRO); they share the chip-test support header
 # under Tests/chips/, so that directory is on the include path for both.
 target_include_directories(vgm_chip_test PRIVATE Source Tests/chips)
 # the chips sources are C++17 (nested namespaces, std::clamp); the plugin target gets the same

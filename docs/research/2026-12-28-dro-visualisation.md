@@ -3,7 +3,7 @@
 > 日期：2026-12-28
 > 分支：`feature/dro-visualisation`（基于 `master` `d40ff92`）
 > 范围：`libvgm` 后端已支持的 `.dro` 格式（DOSBox Raw OPL，OPL2 / DualOPL2 / OPL3）；目标与 VGM/VGZ、S98 同等的可视化、MIDI、波表/采样导出能力
-> 状态：**已交付**（2026-12-28，实现提交 `11300aa`；M1–M3 完成、M4 自动化冒烟完成、GUI 目视待用户确认）；架构设计见 `docs/desgin/2026-12-28-dro-visualisation.md`；§5 决策均已按建议采纳（见 §6）
+> 状态：**已交付**（2026-12-28，实现提交 `11300aa`；M1–M4 完成：自动化冒烟 21/21，GUI 目视于 2026-12-29 由用户手动确认）；架构设计见 `docs/desgin/2026-12-28-dro-visualisation.md`；§5 决策均已按建议采纳（见 §6）
 
 ## 0. 结论先行
 
@@ -153,7 +153,7 @@ v1 的两处历史兼容规则（语料实测都出现过）：
 | 头部 `lengthMS` vs 流实际 tick | 10/21 不一致（最大 `dune_arrakis_out_1.dro` 差 +9.675 s） |
 | v0/v1 历史 quirk（同一解析路径） | 语料实际触发：初始化块内 `0x01` 当写 3 次、初始化块后未转义 `0x01` 形状 1 次、`0x04` 当写 2 次 |
 | 选择器越界写 | `dirtyold.dro`（v2，硬件 OPL2 单芯片）有 71 条 port 1 写；libvgm 的 `WriteReg` 会丢弃它们，我们的 loader 也必须丢弃，不能当成 OPL2 的 port 1 |
-| OPL3 寄存器 | 4 个 v2 OPL3 文件均写 `0x105 = 0x01`；`square.dro` 写 `0x104 = 0x04`（4-op） |
+| OPL3 寄存器 | 3 个 v2 OPL3 文件（`prehist.dro`、`wlove.dro`、`square.dro`）均写 `0x105 = 0x01`；`square.dro` 另写 `0x104 = 0x04`（4-op） |
 | 节奏寄存器 | 21/21 都有 `0xBD` 写入（是否打开 bit5 未单独统计） |
 | 文件结构 | 21/21 解析到 EOF 恰好结束，`dataSize` 与 `文件长度 - dataOfs` 一致；无截断、无尾随字节 |
 
@@ -166,7 +166,7 @@ v1 的两处历史兼容规则（语料实测都出现过）：
 | 修改 | `plugin/Source/backends/libvgm/SongIrLoader.{cpp,h}` | include `player/droplayer.hpp`；表加 `{ FCC_DRO, &loadWith<formats::dro::DroSongLoader> }`；更新"尚不支持 DRO/GYM"注释为仅 GYM |
 | 修改 | `plugin/CMakeLists.txt` | 三个源列表各加两个 `formats/dro/*.cpp`（`VGMToybox`、`vgm_mixer_test`、`vgm_chip_test`）；注册 DRO 集成测试 |
 | 新增测试 | 格式单测（建议 `plugin/Tests/formats/DroLoaderTest.cpp` 或与 S98 一致放 `Tests/chips/`，见决策） | 头部/版本/硬件/quirk/损坏输入/映射/tick 断言 |
-| 新增资产 | `plugin/Tests/assets/make_dro_song.ps1` + 生成 `.dro`（提交） | 集成测试用可控 DRO（建议覆盖 OPL3 v2 + DualOPL2→OPL3 检测 / v1 OPL2 或 DualOPL2） |
+| 新增资产 | `tools/src/toybox_tools/assets/make_dro_song.py`（`uv run --project tools toybox-assets dro`）+ 生成 `.dro`（提交） | 集成测试用可控 DRO（建议覆盖 OPL3 v2 + DualOPL2→OPL3 检测 / v1 OPL2 或 DualOPL2） |
 | 修改测试 | `plugin/Tests/PlaybackEngineTest.cpp` | `expectsMidi` 列表加 `.dro`；DRO 资产分支的 `expectNote` 等断言 |
 | 文档更新 | `docs/research/2026-12-28-dro-visualisation.md`、`docs/desgin/2026-12-28-dro-visualisation.md`、`CODEBUDDY.md:171`、`docs/desgin/midi-output-design.md:275,623,660,827`、`docs/desgin/chip-decoder-modularization.md:37,255`、`plugin/Source/midi/SongIr.h:180-183` | 交付后把 DRO 从"不支持"移出、记录里程碑状态与实际落地差异 |
 
@@ -191,10 +191,10 @@ v1 的两处历史兼容规则（语料实测都出现过）：
   - §4 所说"三个源列表各加两个文件"已被 `b1b25cb` 取代：`formats/dro` 只在 `TOYBOX_SONG_LOADER_SOURCES` 这一份列表里追加，三处目标自动共享。
   - `streamOrder` 只在 reader 发出的寄存器写上递增；v2 无效 map index 不产生排序项。
 - 决策 D1–D8 全部按建议采纳：D1 仅现有 FM 整音/patch 导出、无 PCM 采样列表；D2 只做 OPL2/DualOPL2/OPL3、不做 GYM、不动 OPL3 4-op/节奏 patch；D3 `totalTicks` 取解析流末尾；D4 镜像 libvgm quirk 并把截断改成安全拒绝；D5 损坏输入直接 `load()` 失败；D6 `Tests/formats/` + S98 测试纯搬移；D7 两个资产生成；D8 libvgm 播放时长按头部 `lengthMS` 的偏差只记录、不修。
-- 资产：`plugin/Tests/assets/make_dro_song.ps1` 生成 `dro_opl3.dro` 与 `dro_dual_opl2.dro`。制作 `dro_opl3.dro` 时发现 OPL3 的 `0xC0` 必须带上 bit 4/5（左右输出门控），否则 AdLibEmu 的 OPL3 核把通道输出乘成 0——音符能提取、播放却全静音；已在生成脚本注释里写明。
+- 资产：`tools/src/toybox_tools/assets/make_dro_song.py` 生成 `dro_opl3.dro` 与 `dro_dual_opl2.dro`（原 PowerShell 脚本在工具重构 `124b83d` 中迁移为 Python，`pytest` 逐字节校验）。制作 `dro_opl3.dro` 时发现 OPL3 的 `0xC0` 必须带上 bit 4/5（左右输出门控），否则 AdLibEmu 的 OPL3 核把通道输出乘成 0——音符能提取、播放却全静音；已在生成脚本注释里写明。
 - 验证：
   - `vgm_chip_test`：**1326 OK / 0 FAIL**（原 1173 条 + 新增 153 条 DRO 断言）。
   - `ctest`：**58/58**（新增 `engine.dro`、`engine.dro-dualopl2`，含通用 seek/loop/end、`[4.8]` 快照一致性与 MIDI 能力检查）。
   - 真实语料 `test_file/dro` 21/21 冒烟：加载成功；轨道数 14（OPL2）/ 23（OPL3）；`canEmitMidi yes`；`[4.8]` 快照为 14 / 23 个通道；无崩溃。`--notes` 的短窗口下 19/21 有音符；`hard_nova_out_6.dro` 首次 key-on 在 57.637 s、`populous_out_1.dro` 在 61.994 s，所以 1 s 窗口内为零是素材本身。
   - 1 s 窗口全量 `vgm_mixer_test` 冒烟有 10/21 文件触发通用断言失败，例如 `dune_out_3_2.dro` 的"播放到结尾"（libvgm 界面时长取头部 `61.632 s`、流实际 `64.448 s`）与静音开头的音频窗口断言；属于 D8 记录的 libvgm 播放时长/素材静音窗口行为，不是 loader 解析差异（21/21 的 IR、轨道与快照均正常）。
-  - 本轮未启动 GUI；界面目视（OPL2/OPL3 面板、MIDI 列表）由用户确认。
+  - 本轮（2026-12-28）未启动 GUI；界面目视（OPL2/OPL3 面板、MIDI 列表）已于 2026-12-29 由用户手动确认正常。

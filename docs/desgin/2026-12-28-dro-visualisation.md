@@ -3,7 +3,7 @@
 > 日期：2026-12-28
 > 分支：`feature/dro-visualisation`（基于 `master` `d40ff92`）
 > 关联调研：`docs/research/2026-12-28-dro-visualisation.md`（格式事实、libvgm 行为、语料实测与决策清单）
-> 状态：**已实现**（2026-12-28）；M0–M3、M5 完成，M4 自动化语料冒烟完成、GUI 目视待用户确认；实际落地与验证见 §11
+> 状态：**已实现**（2026-12-28）；M0–M5 全部完成（M4 自动化语料冒烟 21/21，GUI 目视 2026-12-29 由用户手动确认）；实际落地与验证见 §11
 > 基线：`ctest` 56/56、`vgm_chip_test` 1173 OK / 0 FAIL（开工前，`master` `d40ff92`）；完成后 `ctest` 58/58、`vgm_chip_test` 1326 OK / 0 FAIL
 
 ## 1. 目标与非目标
@@ -196,14 +196,14 @@ namespace toybox::formats::dro
 
 ### 4.2 生成资产与集成测试
 
-CI 不能依赖 `test_file/`（`.gitignore`）。按 `make_s98_song.ps1` 风格新增 `plugin/Tests/assets/make_dro_song.ps1`，生成并提交两个小资产：
+CI 不能依赖 `test_file/`（`.gitignore`）。新增生成器 `tools/src/toybox_tools/assets/make_dro_song.py`（原按既有 PowerShell 资产生成脚本风格编写，工具重构 `124b83d` 后统一为 Python，用 `uv run --project tools toybox-assets dro` 生成），生成并提交两个小资产：
 
 | 资产 | 头/硬件 | 覆盖点 | 断言 |
 |---|---|---|---|
 | `dro_opl3.dro` | v2，头部 `hwType = DualOPL2(1)`，初始化块写 `0x105 = 0x01`（强制走检测分支） | v2 延迟码/映射表、DualOPL2→OPL3 检测、OPL3 port 1 第二 bank 音、`0xBD` 节奏触发、`lengthMS` 与流末尾一致 | 轨道 23 条（YMF262 分组）；`expectNote` 断言 bank 0 音与 bank 1 音的音高/时刻、鼓行；`canEmitMidi` true；采样列表为空（OPL 无 PCM）；[4.8] 快照通过 |
 | `dro_dual_opl2.dro` | v1，`hwType = 2`（v1 语义 → DualOPL2） | v0/v1 解析（含初始化块 quirk）、双 YM3812 两实例、两芯片各一个音、selector 0/1 路由 | 28 轨、两个 `YM3812 #1/#2` 分组；两颗各 `expectNote` 一个音；MIDI 能力 true；[4.8] 快照通过 |
 
-- 统一由 `make_dro_song.ps1` 生成，二进制入库（与其它 `plugin/Tests/assets/*.vgm` 遵循同一惯例）。
+- 统一由 `tools/src/toybox_tools/assets/make_dro_song.py` 生成（`uv run --project tools pytest` 逐字节校验），二进制入库（与其它 `plugin/Tests/assets/*.vgm` 遵循同一惯例）。
 - `plugin/CMakeLists.txt` 注册 `engine.dro`、`engine.dro-dualopl2`（`toybox_console_test(... vgm_mixer_test <asset> 2)`，LABELS `integration`，TIMEOUT 120），使 `ctest` 从 56 增至 58 项。
 - `plugin/Tests/PlaybackEngineTest.cpp`：
   - `expectsMidi`（`:730-731`）加入 `.dro`；
@@ -220,7 +220,7 @@ CI 不能依赖 `test_file/`（`.gitignore`）。按 `make_s98_song.ps1` 风格�
 - `plugin/CMakeLists.txt`：先以纯重构 `b1b25cb` 把三处重复的 VGM/S98 loader 源列表收敛为 `TOYBOX_SONG_LOADER_SOURCES`；DRO 只在那一份列表里追加两个文件，三个目标（`VGMToybox`、`vgm_mixer_test`、`vgm_chip_test`）自动共享。测试源列表加 `Tests/formats/DroLoaderTest.cpp`；`toybox_console_test` 注册两个 DRO 资产。
 - 交付后更新文档：
   - `CODEBUDDY.md:171`（`Source/formats/` 列表加 `dro/`）；
-  - `docs/desgin/midi-output-design.md:275,623,660,827`（DRO 不再列为不支持）；
+  - `docs/desgin/midi-output-design.md:275,623,660`（DRO 不再列为不支持）；`:827` 是 2026-10-19 的历史决策行，原文保留，另在决策记录表顶部补一条 2026-12-28 的修订记录；
   - `docs/desgin/chip-decoder-modularization.md:37,255`（格式列表与 `VGMCommandReader` 行加入 `formats/dro`）；
   - `plugin/Source/midi/SongIr.h:180-183`（`ISongLoader` 注释）、`plugin/Source/backends/libvgm/SongIrLoader.h:14-21`（移除 DRO）；
   - 调研/设计文档回写里程碑状态与"实际落地与提案差异"（若有）。
@@ -259,8 +259,8 @@ CI 不能依赖 `test_file/`（`.gitignore`）。按 `make_s98_song.ps1` 风格�
 | M0 决策 | 确认研究文档 §5 与本文 §10 的待定项（采样范围、范围边界、totalTicks、quirk 镜像、损坏输入、测试位置、资产范围、播放时长） | 决策记录写回本文 §10；无功能代码 | **完成**（D1–D8 均按推荐采纳） |
 | M1 Reader | `formats/dro/DroCommandReader.{h,cpp}` + 单测（头/版本/硬件检测/初始化块/v0-v1 quirk/v2 延迟映射/损坏输入） | 新增 reader 断言全过；`vgm_chip_test` 0 FAIL；不涉及 libvgm / MIDI / UI | **完成**（`11300aa`；153 条新断言） |
 | M2 Loader + 分派 | `DroSongLoader.{h,cpp}`；`SongIrLoader` 加 `FCC_DRO` 行；单测（槽位、路由/丢弃、`tickRate=1000`、`totalTicks`、输出序列）；CMake 源列表 | 合成 DRO 经 loader 得到期望的 `chips`/`writes`/`tickRate`/`totalTicks`；`vgm_chip_test` 全过且既有 1173 条不回归；`vgm_mixer_test` 对真实 `test_file/dro/sad.dro` 显示 `canEmitMidi yes`、`[4.8]` 有快照 | **完成**（`11300aa` + 纯重构 `b1b25cb`；`sad.dro` 快照 14 通道） |
-| M3 资产与集成 | `make_dro_song.ps1` 生成 `dro_opl3.dro`、`dro_dual_opl2.dro` 并入库；CMake 注册两个 `engine.dro*`；`PlaybackEngineTest` 更新 `expectsMidi` 与资产断言 | 两个资产在 `vgm_mixer_test` 中通过：期望音符/轨道数（23/28）/分组、`canEmitMidi` yes、快照合规、无 PCM 采样；`ctest` 58/58（56+2）；`vgm_chip_test` 全过 | **完成**（`11300aa`；`engine.dro`、`engine.dro-dualopl2` 均通过；`ctest` 58/58） |
-| M4 真实语料与目视 | 21 个 `test_file/dro` 文件逐一手动冒烟（加载、轨道数、MIDI、快照、无崩溃）；应用中手动查看至少一首 OPL2 与一首 OPL3 的面板/MIDI（或 harness 快照） | 21/21 加载且 `canEmitMidi yes`、`[4.8]` 有通道快照、无崩溃；结果写入调研文档；目视由你确认（或记录无法自动验证项） | **自动化部分完成**（21/21 通过，结果见调研 §6）；GUI 目视待用户确认 |
+| M3 资产与集成 | `tools/src/toybox_tools/assets/make_dro_song.py` 生成 `dro_opl3.dro`、`dro_dual_opl2.dro` 并入库；CMake 注册两个 `engine.dro*`；`PlaybackEngineTest` 更新 `expectsMidi` 与资产断言 | 两个资产在 `vgm_mixer_test` 中通过：期望音符/轨道数（23/28）/分组、`canEmitMidi` yes、快照合规、无 PCM 采样；`ctest` 58/58（56+2）；`vgm_chip_test` 全过 | **完成**（`11300aa`；`engine.dro`、`engine.dro-dualopl2` 均通过；`ctest` 58/58） |
+| M4 真实语料与目视 | 21 个 `test_file/dro` 文件逐一手动冒烟（加载、轨道数、MIDI、快照、无崩溃）；应用中手动查看至少一首 OPL2 与一首 OPL3 的面板/MIDI（或 harness 快照） | 21/21 加载且 `canEmitMidi yes`、`[4.8]` 有通道快照、无崩溃；结果写入调研文档；目视由你确认（或记录无法自动验证项） | **完成**（自动化 21/21，结果见调研 §6；GUI 目视于 2026-12-29 由用户手动确认） |
 | M5 文档与交付 | 回写调研/设计状态与差异；更新 `CODEBUDDY.md`、`midi-output-design.md`、`chip-decoder-modularization.md`、`SongIr.h`/`SongIrLoader.h` 注释；全量干净构建 + `ctest` | 文档无过时 "DRO 不支持"；干净构建通过；`ctest` 58/58；提交推送到 `feature/dro-visualisation` | **完成**（文档与 `ctest` 58/58；提交/推送见 §11） |
 
 ## 9. 风险与缓解
@@ -305,6 +305,6 @@ CI 不能依赖 `test_file/`（`.gitignore`）。按 `make_s98_song.ps1` 风格�
 - `vgm_chip_test`：1326 OK / 0 FAIL（新增 153 条 DRO 断言；原 1173 条不回归）。
 - `ctest`：58/58（含 `engine.dro`、`engine.dro-dualopl2`；资产断言覆盖 OPL3 检测、port-1 bank 音、节奏鼓、DualOPL2 两芯片音符、轨道数/分组、无 PCM 采样，以及通用 seek/loop/end/`[4.8]` 快照一致性与 MIDI 能力）。
 - 真实语料 `test_file/dro` 21/21：加载成功、轨道数 14（OPL2）/23（OPL3）、`canEmitMidi yes`、快照 14/23 通道、无崩溃；详见 `docs/research/2026-12-28-dro-visualisation.md` §6。
-- 资产 `dro_opl3.dro` 的 OPL3 `0xC0` 写 `0x3E`（左右输出使能 bit4/5）是必需的，否则 AdLibEmu OPL3 核输出为静音；原因已写在 `make_dro_song.ps1` 注释里。
+- 资产 `dro_opl3.dro` 的 OPL3 `0xC0` 写 `0x3E`（左右输出使能 bit4/5）是必需的，否则 AdLibEmu OPL3 核输出为静音；原因已写在 `tools/src/toybox_tools/assets/make_dro_song.py` 注释里。
 
-**未在自动化中完成、交给用户的项**：GUI 目视确认（未启动窗口）：在应用中打开一首 OPL2 与一首 OPL3 DRO，查看面板波形/按键/电平与 MIDI 列表。代码路径与 `vgm_app_test` 共享，`captureState` 在 `vgm_mixer_test` 中已按同协议验证。
+**自动化之外的目视确认**：自动化不启动窗口；用户已于 2026-12-29 手动打开 OPL2 与 OPL3 DRO，确认面板波形/按键/电平与 MIDI 列表正常。代码路径与 `vgm_app_test` 共享，`captureState` 在 `vgm_mixer_test` 中已按同协议验证。
