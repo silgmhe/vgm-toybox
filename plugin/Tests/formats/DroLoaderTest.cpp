@@ -528,6 +528,20 @@ namespace
 			checkWrite (ir, 0, 0, 0, 0x08, 0x66, 0, "map entry 0 is still usable");
 			checkWrite (ir, 1, 0, 0, 0x20, 0x77, 0, "map entry 127 is the last usable one");
 		}
+
+		{
+			// dirtyold.dro's shape: a single-OPL2 v2 file whose stream carries port-1 (bit 7)
+			// writes. There is no second chip to route them to, so WriteReg drops them.
+			auto image = makeV2Header (0, 0, { 0x08 });
+			append (image, { 0x00, 0x55, 0x80, 0x66 });
+
+			SongIr ir;
+			check (load (image, ir), "the v2 single-OPL2 image with a port-1 write loads");
+			check (ir.chips.size() == 1 && ir.chips[0].kind == ChipKind::ym3812,
+				   "v2 hardware 0 is one YM3812");
+			check (ir.writes.size() == 1, "the port-1 write on a single OPL2 is dropped");
+			checkWrite (ir, 0, 0, 0, 0x08, 0x55, 0, "only the port-0 write remains");
+		}
 	}
 
 	/** The SongIr contract: parsed stream end vs header length, empty streams and no blocks. */
@@ -631,9 +645,28 @@ namespace
 		}
 
 		{
+			// The initialization block ends cleanly at the delay code, so the lone trailing
+			// byte belongs to the command stream: the constructor must accept the image and
+			// nextV2 must be the one that rejects it, not the initialization scan.
 			auto image = makeV2Header (0, 0, { 0x08 });
-			append (image, { 0x00 });		// a pair cut in half
-			rejects (image, "a v2 command with its data byte missing is rejected");
+			append (image, { 0x00, 0x11, 0x7A, 0x00, 0x00 });		// write, delay, half pair
+
+			DroCommandReader reader (image.data(), image.size());
+			check (reader.isValid(), "a v2 stream with a trailing half pair still constructs");
+			DroCommand command;
+			check (reader.next (command) && reader.isValid(), "the complete write is emitted first");
+			check (! reader.next (command) && ! reader.isValid(),
+				   "the trailing half pair is rejected by the v2 command reader");
+			check (reader.error() == "truncated DRO command",
+				   "with the v2 command truncation reason");
+
+			SongIr ir;
+			std::string error;
+			check (! load (image, ir, &error), "the loader rejects the half pair");
+			check (error == "truncated DRO command",
+				   "passing the reader's truncation reason through");
+			check (ir.chips.empty() && ir.writes.empty(),
+				   "a rejected half-pair stream leaves no partial SongIr");
 		}
 
 		{
