@@ -47,8 +47,8 @@ struct DroCommand
 	  (`0x08` major / `0x0A` minor, `0x0C` pairs, `0x10` ms, `0x14` hw, `0x15..0x19` format /
 	  compression / delay codes / map count, map at `0x1A`, stream at `0x1A + count`)
 	  (`droplayer.cpp:138-185`);
-	- v0/v1 hw byte `1` means OPL3 and `2` means DualOPL2, while v2 is `1` DualOPL2 / `2` OPL3,
-	  and unknown values fall to OPL3 (`droplayer.cpp:217-232`);
+	- v0/v1 hw byte `0` is OPL2, `1` OPL3 and `2` DualOPL2, while v2 is `0` OPL2 / `1` DualOPL2 /
+	  `2` OPL3, and unknown values fall to OPL3 (`droplayer.cpp:217-232`);
 	- v2 DualOPL2 is promoted to OPL3 when the initialization block writes 0x105 with bit 0 set
 	  (`droplayer.cpp:189-212`, `:306-324`);
 	- v0/v1 missing-escape rules during the initialization block and the two unescaped

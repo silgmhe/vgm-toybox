@@ -61,8 +61,15 @@ namespace
 
 DroCommandReader::DroCommandReader (const void* data, std::size_t imageSize)
 {
-	if (data == nullptr || imageSize < 0x10
-		|| std::memcmp (data, "DBRAWOPL", 8) != 0)
+	// Same order as DROPlayer::PlayerCanLoadFile: size first, then the signature
+	// (droplayer.cpp:86-93), so a short file and a non-DRO file say different things.
+	if (data == nullptr || imageSize < 0x10)
+	{
+		failure = "truncated DRO header";
+		return;
+	}
+
+	if (std::memcmp (data, "DBRAWOPL", 8) != 0)
 	{
 		failure = "not a DRO stream";
 		return;
@@ -297,10 +304,9 @@ bool DroCommandReader::scanInitBlock (void)
 		pos += 2;
 	}
 
-	if (fileHardware == 1)
-	{
-		resolvedHardware = hardwareFor (2, fileHardware, touchedOpl3, opl3Enable);
-	}
+	// readHeader resolved the header's raw value first; redo the mapping now that the
+	// initialization block's 0x105 state is known (only v2 DualOPL2 consults it).
+	resolvedHardware = hardwareFor (major, fileHardware, touchedOpl3, opl3Enable);
 
 	return true;
 }

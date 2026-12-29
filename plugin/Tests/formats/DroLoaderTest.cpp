@@ -131,7 +131,8 @@ namespace
 		return ok;
 	}
 
-	void rejects (const std::vector<uint8_t>& image, const char* what)
+	void rejects (const std::vector<uint8_t>& image, const char* what,
+				  const char* expectedError = nullptr)
 	{
 		SongIr ir;
 		std::string error;
@@ -139,6 +140,10 @@ namespace
 		const bool ok = loader.load (image.data(), image.size(), ir, error);
 		check (! ok, what);
 		check (! error.empty(), "and the rejection explains itself");
+		if (expectedError != nullptr)
+		{
+			check (error == expectedError, "with the format layer's reason");
+		}
 		check (ir.chips.empty() && ir.writes.empty(), "a rejected image leaves no partial SongIr");
 	}
 
@@ -600,13 +605,14 @@ namespace
 		{
 			std::vector<uint8_t> wrong (0x40, 0);
 			append (wrong, { 0x01, 0x02, 0x03, 0x04 });
-			rejects (wrong, "a non-DRO image is rejected");
+			rejects (wrong, "a non-DRO image is rejected", "not a DRO stream");
 		}
 
 		{
 			auto image = makeV0Header (0x00000100, 0);
 			image.resize (8);
-			rejects (image, "an image shorter than the common header is rejected");
+			rejects (image, "an image shorter than the common header is rejected",
+					 "truncated DRO header");
 		}
 
 		{
