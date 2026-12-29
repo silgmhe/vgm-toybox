@@ -14,15 +14,15 @@
 
 ### Windows
 
-需要 Visual Studio 2019/2022/2026，安装 **使用 C++ 的桌面开发** 工作负载，另需 CMake 与 Ninja（CMake 自带的 Ninja 会被自动找到）。
+需要 Visual Studio 2019/2022/2026，安装 **使用 C++ 的桌面开发** 工作负载，另需 CMake 与 Ninja（CMake 自带的 Ninja 会被自动找到），以及用于 `tools/` 下 Python 工具的 [uv](https://docs.astral.sh/uv/)。这些工具运行期没有第三方依赖，首次 `uv run` 会按 `tools/uv.lock` 创建虚拟环境。
 
 **MinGW 编译不了。** JUCE 8 及以后的版本在 Windows 上只支持 MSVC，所以本项目同样不能用 MinGW 工具链编译 —— 报错出现在 JUCE 自己的源码里，还没走到我们的代码。
 
 ```powershell
-.\build.ps1
+uv run --project tools toybox-build
 ```
 
-脚本会配好 MSVC 环境、用 CMake + Ninja 构建，并把产物复制到 `dist\`：
+`toybox-build` 会配好 MSVC 环境、检查后端隔离规则、用 CMake + Ninja 构建，并把产物复制到 `dist\`：
 
 | 产物 | 说明 |
 |---|---|
@@ -30,13 +30,13 @@
 | `dist\Standalone\VGMToybox.exe` | 同一套引擎的独立程序 |
 | `dist\AAX\VGMToybox.aaxplugin` | Pro Tools 格式 —— 未签名，只能在开发者版里加载 |
 
-`-NoPlugin` 跳过 JUCE 插件，不再构建其它产物；`-Proxy <url>` / `-NoProxy` 控制 CPM 访问 GitHub 的方式。`-Clang` 不是构建而是检查：装了 clang-cl 时，用 MSVC 那次构建的同一条命令行把每个插件源码交给 clang 走一遍 `/Zs`（只做语法与类型检查，不产出 obj）。它针对的是「MSVC 收、clang 不收」的写法 —— Windows 绿、macOS 红就是它要拦的那种；没有 clang 时它打一行说明就跳过。
+`--no-plugin` 会以 `TOYBOX_BUILD_PLUGIN=OFF` 配置并跳过 JUCE 插件；`--proxy <url>` / `--no-proxy` 控制 CPM 访问 GitHub 的方式；`--no-deploy` 只构建、不碰 `dist\`；`--test` 构建控制台测试并运行 CTest；`--clang` 在构建后额外用 MSVC 那次构建的同一条命令行把每个插件源码交给 clang-cl 走一遍 `/Zs`（只做语法与类型检查，不产出 obj）。它针对的是「MSVC 收、clang 不收」的写法 —— Windows 绿、macOS 红就是它要拦的那种；没有 clang 时它打一行说明就跳过。`uv run --project tools toybox-build --help` 列出全部选项。
 
 AAX 与总线数是构建期常量，第一次构建前写进缓存一次即可：
 
 ```powershell
 cmake -S . -B build -DTOYBOX_BUILD_AAX=OFF -DTOYBOX_OUTPUT_BUSES=16
-.\build.ps1
+uv run --project tools toybox-build
 ```
 
 ### macOS
@@ -88,7 +88,8 @@ ctest --test-dir build --output-on-failure
 各注册一项，带标签与超时，所以 `ctest -R app.` 只重跑窗口脚本。`vgm_mixer_test` 是做逐样本校验的
 那个：它把一首真实的曲子渲染两遍，所以只有存在歌曲时才注册 —— 仓库自带
 `plugin/Tests/assets/minimal.vgm`，`-DTOYBOX_TEST_SONG=<file>` 可换成更大的曲子。Windows 上
-`.\build.ps1 -Test` 会先构建这四个程序，再跑同一份列表。
+`uv run --project tools toybox-build --test` 会先构建全部控制台测试程序，再跑同一份列表。
+Python 工具另有自己的回归测试：`uv run --project tools pytest`。
 
 ## 使用方法
 

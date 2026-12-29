@@ -385,7 +385,7 @@ All PCM Samples，周期进 All Wavetables（见 §9.28）。
 
 **曾记的障碍**：没有能验证的曲子。`01 QSound Logo` 的 6757 条 `0xC4` 里，ADPCM 参数寄存器写了 5 次、启动 `0xD6`–`0xD8` **0 次**。
 
-**关闭的方式不是找到曲子，而是自己造一个**：`tools/make_qsound_adpcm_probe.ps1` 生成 454 字节的 VGM——256 字节 ROM（`0x88`/`0x77` 交替，4 位字段能给出的最大摆幅）、四个 ADPCM 参数、启动标志、两秒等待。载入后得到 `qsound_adpcm_000010_128`：128 字节、256 个电平、约 8 kHz（ADPCM 的固定率，不是音高寄存器）。
+**关闭的方式不是找到曲子，而是自己造一个**：`uv run --project tools toybox-qsound-probe`（`tools/src/toybox_tools/make_qsound_adpcm_probe.py`）生成 454 字节的 VGM——256 字节 ROM（`0x88`/`0x77` 交替，4 位字段能给出的最大摆幅）、四个 ADPCM 参数、启动标志、两秒等待。载入后得到 `qsound_adpcm_000010_128`：128 字节、256 个电平、约 8 kHz（ADPCM 的固定率，不是音高寄存器）。
 
 **这证明了整条链路**：header、数据块、寄存器、启动、切字节、解码、命名。**没有证明的**是解出的形状与硬件一致——生成样本没有对照渲染。
 

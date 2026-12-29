@@ -43,7 +43,7 @@ jobs:
         # One row per platform and architecture, Release and 64-bit only - the same policy the
         # push-time CI follows, and GHA.yml's matrix says what each removed row was for. The Windows
         # step below asks for Release and for the architecture out loud rather than leaning on
-        # build.ps1's defaults, so a release cannot quietly become a debug or an emulated x64 one.
+        # toybox-build's defaults, so a release cannot quietly become a debug or an emulated x64 one.
         #
         # macOS rides in one universal bundle (both slices, below) rather than one package per
         # architecture, which is what Mac users expect. The arm64 rows are there because a Raspberry
@@ -68,10 +68,14 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v4
 
+    - name: Install uv
+      if: startsWith(matrix.os, 'windows')
+      uses: astral-sh/setup-uv@v5
+
     - name: Build, test and package (Windows)
       if: startsWith(matrix.os, 'windows')
       run: |
-        .\build.ps1 -Config Release -Arch ${{ matrix.arch }} -Test
+        uv run --project tools toybox-build --config Release --arch ${{ matrix.arch }} --test
 
         New-Item -ItemType Directory -Force dist\release | Out-Null
         Copy-Item -Recurse -Force dist\VST3\VGMToybox.vst3 dist\release\

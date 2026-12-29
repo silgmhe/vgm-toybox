@@ -300,7 +300,7 @@ English (built-in)
 自动化入口是 `plugin/Tests/scripts/language.txt`，由 `plugin/CMakeLists.txt` 自动发现为 `app.language`：
 
 ```powershell
-.\build.ps1 -Test
+uv run --project tools toybox-build --test
 # 或只跑这一个：
 ctest --test-dir build -R app.language --output-on-failure
 ```

@@ -20,17 +20,20 @@ JUCE and zlib are fetched by CPM and pinned in `plugin/CMakeLists.txt`; zlib is 
 ### Windows
 
 Visual Studio 2019/2022/2026 with the **Desktop development with C++** workload, CMake and Ninja
-(the copy bundled with CMake is found automatically).
+(the copy bundled with CMake is found automatically), plus [uv](https://docs.astral.sh/uv/) for the
+Python tools in `tools/`. The tools have no third-party runtime dependencies; `uv run` creates the
+environment from `tools/uv.lock` on first use.
 
 **MinGW will not work.** JUCE 8 and later support MSVC on Windows and nothing else, so this project
 cannot be built with a MinGW toolchain either - the errors start inside JUCE's own sources, before the
 compiler ever reaches ours.
 
 ```powershell
-.\build.ps1
+uv run --project tools toybox-build
 ```
 
-The script sets up the MSVC environment, configures with CMake + Ninja and copies everything into `dist\`:
+`toybox-build` sets up the MSVC environment, checks the backend-isolation rule, configures with
+CMake + Ninja and copies everything into `dist\`:
 
 | Artefact | What it is |
 |---|---|
@@ -38,18 +41,20 @@ The script sets up the MSVC environment, configures with CMake + Ninja and copie
 | `dist\Standalone\VGMToybox.exe` | the same engine as a standalone application |
 | `dist\AAX\VGMToybox.aaxplugin` | Pro Tools - unsigned, so developer builds only |
 
-`-NoPlugin` skips the JUCE plugin and builds nothing else; `-Proxy <url>` / `-NoProxy` control how CPM reaches
-GitHub. `-Clang` is a check instead of a build: when clang-cl is installed, every plugin source is run
-through it with `/Zs` (syntax and type check only, no object files) on the same command line the MSVC
+`--no-plugin` configures with `TOYBOX_BUILD_PLUGIN=OFF` and skips the JUCE plugin; `--proxy <url>` /
+`--no-proxy` control how CPM reaches GitHub; `--no-deploy` builds without touching `dist\`; `--test`
+builds the console tests and runs CTest; `--clang` additionally replays every plugin source through
+clang-cl with `/Zs` (syntax and type check only, no object files) on the same command line the MSVC
 build used. It is there for the writing MSVC accepts and clang does not - a green Windows build and a
-red macOS one is the failure it exists to catch - and without clang it prints one line and carries on.
+red macOS one is the failure it exists to catch - and without clang it prints one line and carries
+on. `uv run --project tools toybox-build --help` lists every option.
 
 The AAX bundle and the bus count are build-time constants, so they are set in the cache once, before
 the first build:
 
 ```powershell
 cmake -S . -B build -DTOYBOX_BUILD_AAX=OFF -DTOYBOX_OUTPUT_BUSES=16
-.\build.ps1
+uv run --project tools toybox-build
 ```
 
 ### macOS
@@ -107,8 +112,9 @@ ctest --test-dir build --output-on-failure
 from `plugin/Tests/scripts/`), with labels and timeouts, so `ctest -R app.` reruns just the window
 scripts. `vgm_mixer_test` is the sample-exact one: it renders a real song twice, so its test only
 exists when a song does - the repository ships `plugin/Tests/assets/minimal.vgm`, and
-`-DTOYBOX_TEST_SONG=<file>` points it at a bigger one. On Windows `.\build.ps1 -Test` builds all
-four programs and then runs exactly that list.
+`-DTOYBOX_TEST_SONG=<file>` points it at a bigger one. On Windows
+`uv run --project tools toybox-build --test` builds all the console test programs and then runs
+exactly that list. The Python tools have their own regression tests: `uv run --project tools pytest`.
 
 ## Using it
 

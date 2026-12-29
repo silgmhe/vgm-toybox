@@ -198,7 +198,7 @@ Wayland 会话下应用走 XWayland，装饰仍由合成器/XWM 提供。
 ## 5. 验证记录
 
 ```
-.\build.ps1 -Clang -Test        # 构建 + clang 检查 + 9 个测试全部通过
+uv run --project tools toybox-build --clang --test   # 构建 + clang 检查 + 测试全部通过
 dist\Standalone\VGMToybox.exe   # 真实窗口
 ```
 

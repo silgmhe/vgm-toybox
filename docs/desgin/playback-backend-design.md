@@ -29,7 +29,7 @@
 
 ### 1.3 约束与假设
 
-- 团队 1 人（作者本人），C++17 + JUCE 8，libvgm 为**就地源码（vendored，位于 `libs/`，非子模块）**；构建脚本 `build.ps1` + 离线测试 `vgm_mixer_test`。
+- 团队 1 人（作者本人），C++17 + JUCE 8，libvgm 为**就地源码（vendored，位于 `libs/`，非子模块）**；构建工具 `uv run --project tools toybox-build` + 离线测试 `vgm_mixer_test`。
 - **交付形态是 VST3 插件（+ 独立运行）**：所有后端随插件二进制一起编译发布，用户拿到的就是"装进 DAW 的插件"，因此**不做运行期后端加载/插件化**（见 ADR-008）。这同时意味着后端数量与二进制体积、许可合规都在**发布时**一次性决定。
 - 后端可**编译期可选**：SPC 后端可能受许可影响（SNESAPU 闭源 / snes9x GPL），因此注册表必须支持"这个后端这次没编进来"（条件编译开关，而不是运行期发现）。
 - 本里程碑**不实现任何新格式**，也不做多轨输出；只做解耦与标准落地。
@@ -375,7 +375,7 @@ Source/
 | 核心 | `MixerEngine` 迁至 `Source/playback/`，**零 libvgm include**；旧的 `Source/vgm/*` 已删除 |
 | 测试（硬门禁） | `vgm_mixer_test` 全部通过，`plain vs mixer` 仍为 **−1000.00 dB（逐样本一致）**，其余电平检查数值与重构前完全相同 |
 | 测试（解耦证明） | 新增 `vgm_core_test`：核心 + `FakeBackend`（三音合成后端），**不链接任何 libvgm 代码**——仍依赖 libvgm 的核心会直接链接失败；含 20 项解析式校验（三音求和 0.306186、单音 0.176777、增益/声像/静音/独奏/两级音量/seek/结束/关闭混音）全部通过 |
-| 源码守卫 | `build.ps1` 在构建前扫描 `plugin/Source`：`backends/` 之外出现任何 libvgm 头 include 即报错 |
+| 源码守卫 | `toybox-build` 在构建前扫描 `plugin/Source`：`backends/` 之外出现任何 libvgm 头 include 即报错 |
 
 **P2 / P3（已完成）**：
 
