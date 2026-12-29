@@ -170,6 +170,12 @@ target_include_directories(${PROJECT_NAME}
 	PRIVATE ${UTIL_INCLUDES}
 )
 target_link_libraries(${PROJECT_NAME} PUBLIC ${UTIL_LIBS})
+if(TARGET zlibstatic)
+	# $<TARGET_FILE:zlibstatic> (above) resolves to a path and, under CMP0112, creates no target
+	# dependency, so the Visual Studio generator can start linking the plugin before zlibstatic
+	# has produced its .lib (LNK1181 on a clean build). State the ordering explicitly.
+	add_dependencies(${PROJECT_NAME} zlibstatic)
+endif()
 
 
 pkgcfg_configure("${LIBVGM_SOURCE_DIR}/cmake/libvgm.pc.in" "${CMAKE_CURRENT_BINARY_DIR}/vgm-utils.pc"
