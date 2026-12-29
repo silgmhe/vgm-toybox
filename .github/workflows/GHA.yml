@@ -41,7 +41,7 @@ jobs:
         # below, which is the same two architectures inside one bundle.
         #
         # Windows arm64 is native here (the runner is an arm64 host with the ARM64 build tools), so
-        # `-Arch arm64` builds with the ARM64 toolchain rather than crossing from x64.
+        # `-A arm64` builds with the ARM64 toolchain rather than crossing from x64.
         include:
           - { os: windows-2022,     arch: x64 }
           - { os: windows-11-arm,   arch: arm64 }
@@ -66,40 +66,24 @@ jobs:
         sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxinerama-dev \
           libxrandr-dev libxcursor-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev xvfb
 
-    - name: Install uv
+    - name: Build the plugin (Windows)
       if: startsWith(matrix.os, 'windows')
-      uses: astral-sh/setup-uv@v5
+      # Plain CMake with the Visual Studio generator, the same commands the README gives a Windows
+      # developer; no uv or Python is needed on these runners. --config names Release out loud so
+      # an arm64 row cannot quietly build x64 under emulation and report a pass for an
+      # architecture it never touched; `-A` picks the published architecture's toolchain.
+      run: |
+        cmake -S . -B build -A ${{ matrix.arch }}
+        cmake --build build --config Release --parallel 3
+        cmake --build build --config Release --target console_tests --parallel 3
 
-    - name: Verify the asset generators (Windows)
-      # The Python generators must reproduce the committed plugin/Tests/assets binaries byte for byte.
+    - name: Run the console tests (Windows)
       if: startsWith(matrix.os, 'windows')
-      run: uv run --project tools pytest -q
-
-    - name: Build the plugin and run the console tests (Windows)
-      # The same command a developer runs locally: --test builds the console tests (they are
-      # EXCLUDE_FROM_ALL, so naming them was the caller's job until it became the trap that shipped
-      # v0.1.0 on a stale binary) and then runs ctest over the list plugin/CMakeLists.txt registers:
-      #
-      #   vgm_core_test   the mixer maths against analytically known levels, the two volume stages,
-      #                   seek/end, the output routing, and the startup-argument rule
-      #   vgm_ui_test     the button pixels (shadow, hairline, focus ring, glow, press)
-      #   vgm_nsf_test    the NSF header, the ROM map and the expansion-chip detection
-      #   vgm_keyboard_test the note layout and the octave shift the keyboard view asks for
-      #   vgm_app_test    the window itself: constructed headless, laid out, dumped as text
-      #   vgm_mixer_test  the sample-exact render/mix gate, on the song the repository ships
-      #   vgm_chip_test   the chip decoders: register writes in, notes out
-      #   vgm_opn_test    the YM2612 decoder against libvgm's own YM2612 core (expectations from
-      #                   the chip rather than from our reading of its register map)
-      #
-      # ... and the window scripts, which load that same song.
-      if: startsWith(matrix.os, 'windows')
-      # --arch is named out loud so the arm64 row cannot quietly build x64 under emulation and report
-      # a pass for an architecture it never touched.
-      run: uv run --project tools toybox-build --arch ${{ matrix.arch }} --test
+      run: |
+        ctest --test-dir build -C Release --output-on-failure --output-junit test-results.xml
 
     - name: Build the plugin (macOS)
       if: matrix.os == 'macos-15'
-      # The same steps in plain CMake: toybox-build drives MSVC on Windows only.
       # Universal on purpose: the runner is Apple Silicon, and a plugin carrying only an arm64
       # slice cannot be loaded on an Intel Mac. Both slices are 64-bit; local builds stay native,
       # this is about what is built for other people.
@@ -131,8 +115,8 @@ jobs:
         xvfb-run -a ctest --test-dir build --output-on-failure --output-junit test-results.xml
 
     - name: Upload the test report
-      # ctest resolves --output-junit against --test-dir, so the macOS/Linux steps pass a bare file
-      # name and it lands in build/ - the path this step reads. (toybox-build passes it absolutely.)
+      # ctest resolves --output-junit against --test-dir, so every platform passes a bare file
+      # name and it lands in build/ - the path this step reads.
       if: always()
       uses: actions/upload-artifact@v4
       with:
@@ -140,3 +124,20 @@ jobs:
         path: build/test-results.xml
         if-no-files-found: ignore
         retention-days: 7
+
+  tools-tests:
+    name: Asset generators (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    # The generators in tools/ are pure Python and platform-neutral, so one Linux runner is
+    # enough to prove they still reproduce the committed plugin/Tests/assets binaries byte for
+    # byte. Keeping it out of the plugin matrix leaves the Windows jobs on plain PowerShell and
+    # CMake, with no Python installed there.
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
+
+    - name: Verify the asset generators
+      run: uv run --project tools pytest -q
