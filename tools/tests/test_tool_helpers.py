@@ -45,10 +45,25 @@ def test_build_arguments_cover_the_old_script_switches() -> None:
     assert args.target == ["vgm_chip_test,vgm_app_test"]
 
 
-def test_mixer_executable_is_found_after_a_build() -> None:
-    exe = capture_rip_baseline.find_mixer_test(repo_root())
-    assert exe.name in ("vgm_mixer_test.exe", "vgm_mixer_test")
-    assert exe.is_file()
+def test_mixer_executable_is_found_after_a_build(tmp_path) -> None:
+    plugin_dir = tmp_path / "build" / "plugin"
+    plugin_dir.mkdir(parents=True)
+    exe = plugin_dir / "vgm_mixer_test.exe"
+    exe.write_bytes(b"")
+    assert capture_rip_baseline.find_mixer_test(tmp_path) == exe
+
+
+def test_mixer_executable_accepts_the_extensionless_name(tmp_path) -> None:
+    plugin_dir = tmp_path / "build" / "plugin"
+    plugin_dir.mkdir(parents=True)
+    exe = plugin_dir / "vgm_mixer_test"
+    exe.write_bytes(b"")
+    assert capture_rip_baseline.find_mixer_test(tmp_path) == exe
+
+
+def test_mixer_executable_missing_explains_itself(tmp_path) -> None:
+    with pytest.raises(RuntimeError, match="build vgm_mixer_test first"):
+        capture_rip_baseline.find_mixer_test(tmp_path)
 
 
 def test_notes_pattern_sums_every_reported_track() -> None:
