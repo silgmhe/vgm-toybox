@@ -19,42 +19,44 @@ JUCE and zlib are fetched by CPM and pinned in `plugin/CMakeLists.txt`; zlib is 
 
 ### Windows
 
-Visual Studio 2019/2022/2026 with the **Desktop development with C++** workload, CMake and Ninja
-(the copy bundled with CMake is found automatically), plus [uv](https://docs.astral.sh/uv/) for the
-Python tools in `tools/`. The tools have no third-party runtime dependencies; `uv run` creates the
-environment from `tools/uv.lock` on first use.
+Visual Studio 2019/2022/2026 with the **Desktop development with C++** workload and CMake. Ninja is
+optional: CMake's default Visual Studio generator builds with MSBuild, or - if you have Ninja
+installed - you can use it from an `x64 Native Tools Command Prompt for VS` (the prompt sets up the
+MSVC environment that Ninja needs).
 
 **MinGW will not work.** JUCE 8 and later support MSVC on Windows and nothing else, so this project
 cannot be built with a MinGW toolchain either - the errors start inside JUCE's own sources, before the
 compiler ever reaches ours.
 
 ```powershell
-uv run --project tools toybox-build
+# MSBuild (Visual Studio generator, the default on Windows)
+cmake -S . -B build -A x64
+cmake --build build --config Release
+
+# or Ninja, from an "x64 Native Tools Command Prompt for VS"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
 ```
 
-`toybox-build` sets up the MSVC environment, checks the backend-isolation rule, configures with
-CMake + Ninja and copies everything into `dist\`:
+The first configure downloads the pinned JUCE and zlib through CPM (the source is cached afterwards).
+The artefacts land under `build\plugin\VGMToybox_artefacts\Release\`:
 
 | Artefact | What it is |
 |---|---|
-| `dist\VST3\VGMToybox.vst3` | the plugin |
-| `dist\Standalone\VGMToybox.exe` | the same engine as a standalone application |
-| `dist\AAX\VGMToybox.aaxplugin` | Pro Tools - unsigned, so developer builds only |
+| `VST3\VGMToybox.vst3` | the plugin |
+| `Standalone\VGMToybox.exe` | the same engine as a standalone application |
+| `AAX\VGMToybox.aaxplugin` | Pro Tools - unsigned, so developer builds only |
 
-`--no-plugin` configures with `TOYBOX_BUILD_PLUGIN=OFF` and skips the JUCE plugin; `--proxy <url>` /
-`--no-proxy` control how CPM reaches GitHub; `--no-deploy` builds without touching `dist\`; `--test`
-builds the console tests and runs CTest; `--clang` additionally replays every plugin source through
-clang-cl with `/Zs` (syntax and type check only, no object files) on the same command line the MSVC
-build used. It is there for the writing MSVC accepts and clang does not - a green Windows build and a
-red macOS one is the failure it exists to catch - and without clang it prints one line and carries
-on. `uv run --project tools toybox-build --help` lists every option.
+The C/C++ runtime is linked statically by default (`CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`, `/MT`),
+so the executables need no VC++ Redistributable or zlib DLL. Add
+`-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL` to configure if you prefer the runtime DLLs.
 
-The AAX bundle and the bus count are build-time constants, so they are set in the cache once, before
-the first build:
+The AAX bundle and the output bus count are build-time constants, so they are set in the cache at
+configure time:
 
 ```powershell
-cmake -S . -B build -DTOYBOX_BUILD_AAX=OFF -DTOYBOX_OUTPUT_BUSES=16
-uv run --project tools toybox-build
+cmake -S . -B build -A x64 -DTOYBOX_BUILD_AAX=OFF -DTOYBOX_OUTPUT_BUSES=16
+cmake --build build --config Release
 ```
 
 ### macOS
@@ -108,13 +110,14 @@ cmake --build build --target vgm_core_test vgm_ui_test vgm_app_test vgm_mixer_te
 ctest --test-dir build --output-on-failure
 ```
 
+With the Visual Studio generator, pass `--config Release` to `cmake --build` and `-C Release` to
+`ctest`.
+
 `plugin/CMakeLists.txt` registers one test per program and one per window script (`app.<script>`,
 from `plugin/Tests/scripts/`), with labels and timeouts, so `ctest -R app.` reruns just the window
 scripts. `vgm_mixer_test` is the sample-exact one: it renders a real song twice, so its test only
 exists when a song does - the repository ships `plugin/Tests/assets/minimal.vgm`, and
-`-DTOYBOX_TEST_SONG=<file>` points it at a bigger one. On Windows
-`uv run --project tools toybox-build --test` builds all the console test programs and then runs
-exactly that list. The Python tools have their own regression tests: `uv run --project tools pytest`.
+`-DTOYBOX_TEST_SONG=<file>` points it at a bigger one.
 
 ## Using it
 
