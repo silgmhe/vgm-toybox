@@ -40,8 +40,8 @@ jobs:
         # on a public repository. macOS needs no row of its own: it is built universal (x86_64;arm64)
         # below, which is the same two architectures inside one bundle.
         #
-        # Windows arm64 is native here (the runner is an arm64 host with the ARM64 build tools), so
-        # `-A arm64` builds with the ARM64 toolchain rather than crossing from x64.
+        # Windows arm64 is native here (the arm64 runner has the ARM64 build tools), so the
+        # arm64 row loads the native ARM64 environment instead of building x64 under emulation.
         include:
           - { os: windows-2022,     arch: x64 }
           - { os: windows-11-arm,   arch: arm64 }
@@ -68,19 +68,19 @@ jobs:
 
     - name: Build the plugin (Windows)
       if: startsWith(matrix.os, 'windows')
-      # Plain CMake with the Visual Studio generator, the same commands the README gives a Windows
-      # developer; no uv or Python is needed on these runners. --config names Release out loud so
-      # an arm64 row cannot quietly build x64 under emulation and report a pass for an
-      # architecture it never touched; `-A` picks the published architecture's toolchain.
+      # Same Ninja build as macOS and Linux; the first line loads the MSVC environment from vcvars
+      # because GitHub's Windows runners do not start with it. CMAKE_BUILD_TYPE is named out loud so
+      # an arm64 row cannot quietly build x64 under emulation.
       run: |
-        cmake -S . -B build -A ${{ matrix.arch }}
-        cmake --build build --config Release --parallel 3
-        cmake --build build --config Release --target console_tests --parallel 3
+        & .github/scripts/init-msvc.ps1 ${{ matrix.arch }}
+        cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        cmake --build build --parallel 3
+        cmake --build build --target console_tests --parallel 3
 
     - name: Run the console tests (Windows)
       if: startsWith(matrix.os, 'windows')
       run: |
-        ctest --test-dir build -C Release --output-on-failure --output-junit test-results.xml
+        ctest --test-dir build --output-on-failure --output-junit test-results.xml
 
     - name: Build the plugin (macOS)
       if: matrix.os == 'macos-15'

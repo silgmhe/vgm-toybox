@@ -45,6 +45,7 @@ script: `--arch x64|x86|arm64`, `--config Release|Debug|RelWithDebInfo|MinSizeRe
 Visual Studio through `vswhere.exe`, loads the `vcvars` environment, checks the backend-isolation
 rule, configures CMake/Ninja, copies the VST3/standalone/AAX artefacts into `dist/` (unless
 `--no-deploy`), writes `compile_commands.json` to the repository root and (with `--test`) builds
-`console_tests` and runs CTest. CI (`.github/workflows/GHA.yml`) uses plain CMake on every
-platform - the Visual Studio generator under PowerShell on Windows, Ninja under bash on
-macOS/Linux - and runs the asset-generator regression test once on an Ubuntu job.
+`console_tests` and runs CTest. CI (`.github/workflows/GHA.yml`) uses plain CMake with Ninja on
+every platform - `.github/scripts/init-msvc.ps1` loads the MSVC environment under PowerShell on
+Windows, bash drives macOS/Linux - and runs the asset-generator regression test once on an
+Ubuntu job.

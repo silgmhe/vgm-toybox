@@ -70,14 +70,15 @@ jobs:
 
     - name: Build, test and package (Windows)
       if: startsWith(matrix.os, 'windows')
-      # Plain CMake with the Visual Studio generator, the same commands the README gives a Windows
-      # developer; no uv or Python on these runners. --config Release and -A name the build kind
-      # and architecture out loud.
+      # Ninja everywhere, the same commands macOS and Linux use; init-msvc.ps1 loads the MSVC
+      # environment GitHub's Windows runners do not start with. CMAKE_BUILD_TYPE and the vcvars
+      # architecture are named out loud.
       run: |
-        cmake -S . -B build -A ${{ matrix.arch }}
-        cmake --build build --config Release --parallel 3
-        cmake --build build --config Release --target console_tests --parallel 3
-        ctest --test-dir build -C Release --output-on-failure
+        & .github/scripts/init-msvc.ps1 ${{ matrix.arch }}
+        cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        cmake --build build --parallel 3
+        cmake --build build --target console_tests --parallel 3
+        ctest --test-dir build --output-on-failure
 
         $artefacts = "build\plugin\VGMToybox_artefacts\Release"
         New-Item -ItemType Directory -Force dist\release | Out-Null
