@@ -132,3 +132,13 @@ test_file/
 # Preview sheets the UI test renders for a human to look at - see
 # UiButtonTest::renderChannelGlyphSheet(). Output, not source.
 shots/
+
+#############
+## Python tooling (tools/ uv workspace)
+#############
+
+# uv's virtual environment for the tools workspace, and Python caches; recreated by `uv sync`.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/

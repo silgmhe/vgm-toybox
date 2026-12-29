@@ -62,7 +62,7 @@ set(TOYBOX_OUTPUT_BUSES "64" CACHE STRING
 	"Number of stereo output buses the plugin declares (bus 0 = \"Out 1/2\" = the main bus)")
 
 # --- the build's identity, shown in Help > About -------------------------------------------------
-# Captured when the project is configured; build.ps1 configures on every run, so a rebuild picks up
+# Captured when the project is configured; toybox-build configures on every run, so a rebuild picks up
 # a new commit. A source tree without git (a tarball, say) simply says "unknown", and uncommitted
 # changes are marked - an About box naming the wrong build is worse than one that admits it.
 set(TOYBOX_GIT_COMMIT "unknown")
@@ -146,7 +146,7 @@ juce_add_plugin(VGMToybox
 	PLUGIN_CODE Vgm1
 	# Spelled out rather than derived from "com.<COMPANY_NAME>.<target>": the id stays a stable
 	# lowercase slug, and it never picks up a space if the names above ever gain one (JUCE warns
-	# about those, and build.ps1 treats a cmake warning as a failure).
+	# about those).
 	BUNDLE_ID "com.vgmtoybox.VGMToybox"
 	# the format list is the backend registry's job (it drives the file dialogs and hints), this
 	# is just the one-line blurb a host shows
@@ -906,15 +906,15 @@ target_link_libraries(vgm_mixer_test PRIVATE
 )
 
 # --- CTest -------------------------------------------------------------------------------------
-# One test per console program and one per window script. build.ps1 -Test already ran the same
-# list by hand; registering it here means a failure names the script, `ctest -R app.` reruns only
+# One test per console program and one per window script. CTest owns the list; registering it
+# here means a failure names the script, `ctest -R app.` reruns only
 # those, and CI can upload a JUnit file instead of parsing our own output.
 #
 # CTest does not build anything: the test targets are EXCLUDE_FROM_ALL, so build them first
-# (build.ps1 -Test does). build.ps1 -TestSong writes TOYBOX_TEST_SONG here, which keeps the song
+# (`toybox-build --test` does). `toybox-build --test-song` writes TOYBOX_TEST_SONG here, which keeps the song
 # the scripts load in one place; the repository carries one, so plain `ctest` works too.
 set(TOYBOX_TEST_SONG "${CMAKE_CURRENT_SOURCE_DIR}/Tests/assets/minimal.vgm" CACHE FILEPATH
-	"Song loaded by the console tests (build.ps1 -TestSong overrides it)")
+	"Song loaded by the console tests (toybox-build --test-song overrides it)")
 
 if(EXISTS "${TOYBOX_TEST_SONG}")
 	get_filename_component(_toybox_test_song "${TOYBOX_TEST_SONG}" ABSOLUTE)

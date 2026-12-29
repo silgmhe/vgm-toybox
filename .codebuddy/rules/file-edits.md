@@ -49,7 +49,7 @@ alwaysApply: true
 
 ### 例外
 
-- **仓库里的生成脚本**（`plugin/Tests/assets/make_*.ps1`）：它们是产物的一部分，负责从零生成二进制资源，不是临时的改文件工具。
+- **仓库里的资产生成器**（`tools/src/toybox_tools/assets/make_*.py`，经 `uv run --project tools toybox-assets` 生成 `plugin/Tests/assets/` 下的二进制）：它们是产物的一部分，不是临时的改文件工具。
 - **确实需要程序化改写**：跨几十个文件的正则替换、或按规则生成的表格。做之前说明为什么原生编辑不合适，一次做完，且不要留在 `build/` 下。
 
 ## 三、优先用索引工具，而不是搜索

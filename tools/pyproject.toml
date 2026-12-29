@@ -1,0 +1,23 @@
+[project]
+name = "toybox-tools"
+version = "0.1.0"
+description = "Developer tools and test-asset generators for VGM Toybox"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+toybox-assets = "toybox_tools.assets:main"
+toybox-build = "toybox_tools.build:main"
+toybox-qsound-probe = "toybox_tools.make_qsound_adpcm_probe:main"
+toybox-rip-baseline = "toybox_tools.capture_rip_baseline:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.11.17,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

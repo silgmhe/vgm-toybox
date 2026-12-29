@@ -1,6 +1,6 @@
 # A song dropped on the window - the same path the drag & drop takes.
 #
-# The song is plugin/Tests/assets/minimal.vgm (generated, 431 bytes), which build.ps1 hands over as
+# The song is plugin/Tests/assets/minimal.vgm (generated, 431 bytes), which toybox-build --test hands over as
 # VGM_TEST_SONG; set that variable to any .vgm/.vgz/.s98/.dro/.gym file to run against something
 # real. Without it the load is skipped and said so, rather than failed.
 #
