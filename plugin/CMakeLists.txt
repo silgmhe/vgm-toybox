@@ -189,6 +189,8 @@ set(TOYBOX_SONG_LOADER_SOURCES
 	Source/formats/s98/S98SongLoader.cpp
 	Source/formats/dro/DroCommandReader.cpp
 	Source/formats/dro/DroSongLoader.cpp
+	Source/formats/gym/GymCommandReader.cpp
+	Source/formats/gym/GymSongLoader.cpp
 )
 
 target_sources(VGMToybox PRIVATE
@@ -665,6 +667,7 @@ Source/playback/WaveformSource.cpp
 	Tests/chips/PsgTest.cpp
 	Tests/chips/QSoundTest.cpp
 	Tests/formats/DroLoaderTest.cpp
+	Tests/formats/GymLoaderTest.cpp
 	Tests/formats/S98Test.cpp
 	Tests/chips/SampledMiscTest.cpp
 	Tests/chips/SampledPcmTest.cpp
@@ -708,9 +711,20 @@ Source/playback/WaveformSource.cpp
 # can call is a table nobody can check.
 target_sources(vgm_chip_test PRIVATE Source/midi/ChipPlans.cpp)
 
-# Tests/formats/ holds format loader tests (S98, DRO); they share the chip-test support header
-# under Tests/chips/, so that directory is on the include path for both.
+# Tests/formats/ holds format loader tests (S98, DRO, GYM); they share the chip-test support
+# header under Tests/chips/, so that directory is on the include path for both.
 target_include_directories(vgm_chip_test PRIVATE Source Tests/chips)
+
+# The GYM reader inflates GYMX payloads with zlib. `VGMToybox` and `vgm_mixer_test` already get
+# zlib through libvgm's vgm-utils; this console target compiles the shared loader sources without
+# linking libvgm, so it links zlib directly (libvgm's own zlib target when built from source, the
+# system one otherwise).
+if(TARGET zlibstatic)
+	target_link_libraries(vgm_chip_test PRIVATE zlibstatic)
+else()
+	find_package(ZLIB REQUIRED)
+	target_link_libraries(vgm_chip_test PRIVATE ZLIB::ZLIB)
+endif()
 # the chips sources are C++17 (nested namespaces, std::clamp); the plugin target gets the same
 # standard from JUCE's own flags, this target has no JUCE
 target_compile_features(vgm_chip_test PRIVATE cxx_std_17)

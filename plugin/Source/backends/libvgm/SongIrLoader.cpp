@@ -4,10 +4,12 @@
 #include <utility>
 
 #include "player/droplayer.hpp"
+#include "player/gymplayer.hpp"
 #include "player/s98player.hpp"
 #include "player/vgmplayer.hpp"
 
 #include "formats/dro/DroSongLoader.h"
+#include "formats/gym/GymSongLoader.h"
 #include "formats/s98/S98SongLoader.h"
 #include "formats/vgm/VgmSongLoader.h"
 
@@ -37,6 +39,7 @@ namespace
 		{ FCC_VGM, &loadWith<formats::vgm::VgmSongLoader> },
 		{ FCC_S98, &loadWith<formats::s98::S98SongLoader> },
 		{ FCC_DRO, &loadWith<formats::dro::DroSongLoader> },
+		{ FCC_GYM, &loadWith<formats::gym::GymSongLoader> },
 	};
 }
 
