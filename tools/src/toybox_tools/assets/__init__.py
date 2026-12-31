@@ -27,6 +27,7 @@ GENERATORS: dict[str, str] = {
     "fm_alg0": "make_fm_alg0_song",
     "fme7": "make_fme7_song",
     "ga20": "make_ga20_song",
+    "gym": "make_gym_song",
     "k053260": "make_k053260_song",
     "k054539": "make_k054539_song",
     "loop": "make_loop_song",

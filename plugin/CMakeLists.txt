@@ -1053,6 +1053,15 @@ if(EXISTS "${_toybox_dro_dual_opl2_song}")
 	set_tests_properties(engine.dro-dualopl2 PROPERTIES LABELS "integration" TIMEOUT 120)
 endif()
 
+# GYM: a GYMX song on the Mega Drive pair (YM2612 FM 1..6 + DAC, SN76489 1..3 + Noise). The asset
+# keys one FM note, one PSG note and two DAC bursts with 0x2A writes both before and during the
+# 0x2B enable, so the integration check covers the loader, MIDI notes and the stream-as-bank samples.
+set(_toybox_gym_song "${CMAKE_CURRENT_SOURCE_DIR}/Tests/assets/gym_song.gym")
+if(EXISTS "${_toybox_gym_song}")
+	toybox_console_test(engine.gym vgm_mixer_test "${_toybox_gym_song}" 2)
+	set_tests_properties(engine.gym PROPERTIES LABELS "integration" TIMEOUT 120)
+endif()
+
 # The X1-010 (M2): a chip whose sample data lives in ROM, so the core stays silent until a ROM data
 # block allocates it - a register-only asset would prove the decoder but not that its notes land on
 # an audible track. x1.vgm uploads a wavetable and an envelope through 0xC8 writes, the same command

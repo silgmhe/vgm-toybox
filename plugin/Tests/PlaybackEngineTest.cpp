@@ -728,7 +728,8 @@ int main (int argc, char* argv[])
 	{
 		const juce::String extension = inputFile.getFileExtension().toLowerCase();
 		const bool expectsMidi = (extension == ".vgm" || extension == ".vgz" || extension == ".nsf"
-								  || extension == ".s98" || extension == ".dro");
+								  || extension == ".s98" || extension == ".dro"
+								  || extension == ".gym");
 
 		std::printf ("    canEmitMidi %s (expected %s for %s)\\n",
 					 engine.canEmitMidi () ? "yes" : "no",
@@ -1096,12 +1097,14 @@ int main (int argc, char* argv[])
 		size_t behind = 0;
 	};
 
-	// A seek can only land on the file's own time grid: S98 v1 ticks are 10 ms, so a target
-	// between ticks is up to half a tick away (the 46 s seek lands at 46.030, not 46.035).
-	// Only S98 gets the one-tick allowance; VGM's 1/44100 s grid keeps the old 2 ms tolerance so
-	// this test still catches a VGM seek regression between 2 and 12 ms.
+	// A seek can only land on the file's own time grid: S98 v1 ticks are 10 ms, and GYM frames are
+	// 1/60 s (16.67 ms), so a GYM seek can be half a frame short (Stage Clear.gym's midpoint at
+	// 2.075 s sits exactly between frames). Both get the 12 ms allowance; VGM's 1/44100 s grid
+	// keeps the old 2 ms tolerance so this test still catches a VGM seek regression between 2 and
+	// 12 ms.
+	const juce::String seekExtension = inputFile.getFileExtension().toLowerCase();
 	const double kOnTarget
-		= inputFile.getFileExtension().toLowerCase() == ".s98" ? 0.012 : 0.002;
+		= (seekExtension == ".s98" || seekExtension == ".gym") ? 0.012 : 0.002;
 
 	const auto reportOnSeek = [&engine, kOnTarget] (double target)
 	{
@@ -2316,6 +2319,31 @@ int main (int argc, char* argv[])
 			expectNote ("dro_dual_opl2.dro", { "YM3812 #1", "FM 1", 0, 0.000, 69 });
 			expectNote ("dro_dual_opl2.dro", { "YM3812 #2", "FM 1", 0, 0.500, 69 });
 			check (engine.currentSamples ().empty (), "DRO has no PCM samples to export");
+		}
+		else if (asset == "gym_song.gym")
+		{
+			// GYM has the Mega Drive pair: YM2612 (6 FM + DAC) and SN76489 (3 tones + noise). The
+			// asset keys FM1 at 0.00 s, PSG1 at 0.50 s and two DAC bursts at 0.10 s and 0.50 s; the
+			// two 0x2A bytes written before the DAC is enabled must stay out of the sample list.
+			check (tracks.size() == 11, "gym_song.gym exposes YM2612 (6 FM + DAC) and SN76489 (3 + noise)");
+			expectNote ("gym_song.gym", { "YM2612", "FM 1", 0, 0.000, 69 });
+			expectNote ("gym_song.gym", { "SEGA PSG", "1", 0, 0.500, 69 });
+			expectNote ("gym_song.gym", { "YM2612", "DAC", 0, 0.100, 60 });
+			expectNote ("gym_song.gym", { "YM2612", "DAC", 1, 0.500, 61 });
+
+			const auto samples = engine.currentSamples ();
+			check (samples.size () == 2, "gym_song.gym exports its two DAC-enabled bursts");
+			if (samples.size () == 2)
+			{
+				check (samples[0].name == "ym2612dac_00_000000_00258"
+						   && samples[0].values.size () == 600 && ! samples[0].isCycle,
+					   "sample 0 is the 600-byte first burst at stream offset 0");
+				check (samples[1].name == "ym2612dac_01_000258_000B4"
+						   && samples[1].values.size () == 180 && ! samples[1].isCycle,
+					   "sample 1 is the 180-byte second burst after it");
+				check (samples[0].rate > 0.0 && samples[1].rate > 0.0,
+					   "both samples carry a playable rate");
+			}
 		}
 		else if (asset == "ym2608.vgm")
 		{

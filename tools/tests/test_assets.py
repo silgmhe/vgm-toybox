@@ -14,7 +14,7 @@ from toybox_tools.make_qsound_adpcm_probe import build_probe
 from toybox_tools.paths import repo_root
 
 ASSET_DIR = repo_root() / "plugin" / "Tests" / "assets"
-GENERATED_SUFFIXES = {".vgm", ".nsf", ".dro", ".s98"}
+GENERATED_SUFFIXES = {".vgm", ".nsf", ".dro", ".s98", ".gym"}
 
 
 @pytest.mark.parametrize("key", sorted(GENERATORS))
