@@ -272,7 +272,7 @@ int masterMidiChannel = 0;   // 0 = Off, 1..16
 - 不依赖 libvgm 的私有 `CHIP_DEVICE`/写函数；
 - 对 `.vgz` 已经解压好的 `playerMemory` 直接解析，和实际播放的字节一致。
 
-如果以后要覆盖 GYM，再考虑在 libvgm 的 `PlayerBase` 增加一个“寄存器写 tap”，而不是为每种格式各写一套解析器。S98 已于 2026-12-27 通过 `formats/s98/S98SongLoader`、DRO 已于 2026-12-28 通过 `formats/dro/DroSongLoader` 接入同一个 `SongIr`（见 `docs/research/2026-12-27-s98-visualisation.md` 与 `docs/research/2026-12-28-dro-visualisation.md`），没有改 libvgm；GYM 仍只播放、不产出 MIDI。第一版不做 tap，因为：
+如果以后要覆盖尚未接入的格式，再考虑在 libvgm 的 `PlayerBase` 增加一个“寄存器写 tap”，而不是为每种格式各写一套解析器。S98 已于 2026-12-27 通过 `formats/s98/S98SongLoader`、DRO 已于 2026-12-28 通过 `formats/dro/DroSongLoader`、GYM 已于 2026-12-31 通过 `formats/gym/GymSongLoader` 接入同一个 `SongIr`（见 `docs/research/2026-12-27-s98-visualisation.md`、`docs/research/2026-12-28-dro-visualisation.md` 与 `docs/research/2026-12-31-gym-visualisation.md`），没有改 libvgm；GYM 的 DAC 采样表由 `dac::bankFor` 的 stream-as-bank 回退复用现有 `Sampler`。第一版不做 tap，因为：
 
 - VGM/VGZ 是项目的主格式；
 - 事件序列必须在播放前完整可用（可视化/seek），实时写 tap 只能拿到“已经播过的”事件；
@@ -620,7 +620,7 @@ void render (const playback::OutputBusBuffers* buses, int numBuses, int numSampl
 - `set mixer.midi.0 0` -> `Off`；`set mixer.midi.0 1` -> `Ch.1`；`set mixer.midi.0 16` -> `Ch.16`；
 - `set mixer.master.midi 3` -> Master `Ch.3`；
 - `minimal.vgm` 是单颗 SN76489：轨 0–2 可旋律化，轨 3 是噪声（one-shot）——`mixer.midi.3.badge visible == true`、`mixer.midi.0.badge visible == true`（键盘与波形都显示，只是形状不同），Master 没有徽标（`mixer.master.badge visible == false`）；
-- 不支持轨的 combo disabled（S98、DRO 现已支持 MIDI；测试曲目里没有这种轨，用 `VGM_TEST_SONG` 指向 GYM 文件时才会出现；代码路径见 `LibvgmSongInstance.cpp` 的 `midiCapabilityFor`）；
+- 不支持轨的 combo disabled（S98、DRO、GYM 现已支持 MIDI；代码路径见 `LibvgmSongInstance.cpp` 的 `midiCapabilityFor`）；
 - mute/solo 不改下拉框的选择值（值归引擎所有，条子只显示）——脚本只能驱动有 componentID 的控件，条子里的 M/S 按钮没有 ID，因此这一条由 `PlaybackEngineTest` `[10]` 覆盖；
 - `click mixer.enable` 关掉混音器后 `mixer.midi.0 enabled == false`、`mixer.master.midi enabled == false`（Master 的输出选择框仍为 true——它的路由在两种模式下都有效），值保留；再点开恢复；
 - **`click` 之后必须跟 `sleep`**：`Button::triggerClick()` 是投递的，`settle()` 只睡不泵消息循环，脚本会看不出任何变化（本轮就踩到了：断言拿到 `enabled == true`）。自翻转按钮由 harness 直接改状态，所以 `chip.0` 那些脚本不需要 `sleep`；
@@ -657,7 +657,7 @@ void render (const playback::OutputBusBuffers* buses, int numBuses, int numSampl
 | P4 | `ChannelStrip` 轨道/Master MIDI combo + one-shot badge + i18n + AppHarness 脚本 |
 | P5 | 更多芯片（覆盖面目标与清单见 §11.2）、ADPCM-B 根音、standalone/virtual port、可视化复用；Settings → MIDI 输出子面板 |
 
-第一版不做：GYM、linked SSG 独立轨、MIDI 文件、虚拟端口、自动鼓映射；S98 已于 2026-12-27 通过 `formats/s98/S98SongLoader`、DRO 已于 2026-12-28 通过 `formats/dro/DroSongLoader` 接入（不再属于"不做"）。
+第一版不做：linked SSG 独立轨、MIDI 文件、虚拟端口、自动鼓映射；S98 已于 2026-12-27 通过 `formats/s98/S98SongLoader`、DRO 已于 2026-12-28 通过 `formats/dro/DroSongLoader`、GYM 已于 2026-12-31 通过 `formats/gym/GymSongLoader` 接入（不再属于"不做"）。
 
 ### 11.1 后续：Settings → MIDI 输出子面板
 
@@ -808,6 +808,7 @@ void render (const playback::OutputBusBuffers* buses, int numBuses, int numSampl
 
 | 日期 | 结论 |
 |---|---|
+| 2026-12-31 | **修订 2026-10-19「S98/DRO/GYM …不做」**：GYM 已于 2026-12-31 通过 `formats/gym/GymSongLoader` 接入同一个 `SongIr`、MIDI 与可视化（见 `docs/research/2026-12-31-gym-visualisation.md` 与 `docs/desgin/2026-12-31-gym-visualisation.md`）；连同 S98（2026-12-27）与 DRO（2026-12-28），该行所列三种格式均已接入 |
 | 2026-12-28 | **修订 2026-10-19「S98/DRO/GYM …不做」**：S98（2026-12-27）与 DRO（2026-12-28）已分别通过 `formats/s98/S98SongLoader`、`formats/dro/DroSongLoader` 接入同一个 `SongIr` 与 MIDI / 可视化（见 `docs/research/2026-12-27-s98-visualisation.md`、`docs/research/2026-12-28-dro-visualisation.md`）；该行只对 GYM 仍成立 |
 | 2026-10-22 | **ADPCM-B 的速率常数错了 288 倍（表行 12 的真实 bug，由用户「Neo Geo 的 ADPCM-B 一直是 one-shot」发现）**。核心的 DeltaT 每输出样本前进 `delta * freqbase`（`ymdeltat.c`），而 `freqbase = 1`（原生率），所以每秒 nibble 数是 `deltaN × (clock/144) / 65536`——`clock/144` 就是参考项目里的 50 kHz（7.2 MHz 器件）。我们写成 `delta × clock / 32768`，恰好大 288 倍：`channelState` 里算出的门长只有一个样本量级（音符被立刻关闭），音符表里算出的音高越过 MIDI 上限（`noteFor` 返回 -1，整条轨被丢弃）。两者同时表现为「有声、MIDI 全空」，而合成用例因为 DELTA-N 只写了两位数（29）刚好落在正确量级内，没能暴露。修正后两首 Neo Geo 真实曲目的 ADPCM-B 分别输出 16 / 24 个音符，`[12]` 恢复「有声轨必须有音符」。合成资产与单测的 DELTA-N 一并改成真实量级（8341 / 38696），并新增 `testOpnAdpcmBRealDeltaScale` 锁住「大 DELTA-N 必须出音符」 |
 | 2026-10-22 | **采样芯片的音高只从寄存器来，音频只作事后核对（§14）**。原本的做法是“寄存器给出的播放率 ÷ 从 ROM 量出的采样周期”，这一步把「芯片说了什么」换成「我们以为素材是什么」：周期测错不会让某个音错，而是整首恒定偏移，外观上与“素材本来就这样”无法区分。参考项目 `reference/MDPlayer-stable` 给的是另一条路并且已被验证——先算 Hz（`deltaN × 50kHz / 2^16`、`fnum × clock / (24·div·2^21)`），再用唯一的最近频率查找变成音符，采样内容完全不参与（`common.cs:453`、`PianoRoll/YM2610.cs:162`、`form/KB/OPL/frmY8950.cs:265`）。定为本项目的标准：**先频率、后音符、永不读波形** |

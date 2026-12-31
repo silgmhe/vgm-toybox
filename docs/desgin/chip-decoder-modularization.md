@@ -34,7 +34,7 @@
 约束：
 
 - C++20 + JUCE，`libvgm` 为仓库内 vendored 源码，可打补丁但不作为常规手段。
-- VGM/S98/DRO 等格式的解析各自在 `formats/<fmt>` 实现 `ISongLoader`（现有 `formats/vgm`、`formats/s98`、`formats/dro`），产物都是 `SongIr`；`MidiSequenceBuilder` 只做组装，不再解析文件。
+- VGM/S98/DRO/GYM 等格式的解析各自在 `formats/<fmt>` 实现 `ISongLoader`（现有 `formats/vgm`、`formats/s98`、`formats/dro`、`formats/gym`），产物都是 `SongIr`；`MidiSequenceBuilder` 只做组装，不再解析文件。
 - MIDI 输出仍是 16 通道，每轨一个逻辑通道。
 
 ## 3. 架构风格
@@ -252,7 +252,7 @@ YM2610 的 SSG 寄存器布局与 YM2149 一致，`Ym2610Decoder` 与未来的 `
 
 | 步骤 | 状态 | 落地内容 |
 |---|---|---|
-| 1. `VgmCommandReader` | 已完成 | `formats/vgm/VgmCommandReader.{h,cpp}`（2026-12-27 从 `backends/libvgm/` 移入）；`MidiSequenceBuilder` 只看 `VgmCommand`，S98 另有 `formats/s98/S98CommandReader`，DRO 有 `formats/dro/DroCommandReader` |
+| 1. `VgmCommandReader` | 已完成 | `formats/vgm/VgmCommandReader.{h,cpp}`（2026-12-27 从 `backends/libvgm/` 移入）；`MidiSequenceBuilder` 只看 `VgmCommand`，S98 另有 `formats/s98/S98CommandReader`，DRO 有 `formats/dro/DroCommandReader`，GYM 有 `formats/gym/GymCommandReader` |
 | 2. `MidiEncoder` | 未开始 | 仍在 `MidiSequenceBuilder` 内 |
 | 3. `NoteExtractor` + `NoteTable` | 已完成（2A03 先行） | `chips/NoteExtractor.{h,cpp}`、`chips/ChipTypes.h` |
 | 4. `Ym2612Decoder` | 已完成首版 | `chips/Ym2612Decoder.{h,cpp}`：算法→载波表、总电平（TL）→力度、DAC 接管通道 6 |
