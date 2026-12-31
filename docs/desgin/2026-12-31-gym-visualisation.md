@@ -385,3 +385,9 @@ GYM 接入后不写任何 UI 代码；呈现完全走 VGM 的 YM2612/SN76489 同
 - `Stage Clear.gym` 的 `[4]` seek 在 `.gym` 0.012 s 容差下通过；6 首全部通过 `[3]` 等增益求和。
 - 加载耗时：`11-Eat My Shorts.gym`（3.8 MB、1.27 M 写、97 段）`vgm_mixer_test` 报告 `Loaded in 747.5 ms`，在可接受范围；未见重复解析。
 - **未做**：自动化不启动 GUI；界面/面板与键盘页的 Sega Genesis VGM 对照呈现留待用户实际打开确认（代码路径与 VGM 的 YM2612/SN76489 相同，`captureState` 已在 `vgm_mixer_test` 的 `[4.8]` 验证）。
+
+**交付后修复（2026-01-01）：DAC 长段拖拽导出变快**
+
+- 现象：FM 行拖拽导出正常，DAC 行从键盘页拖出的采样比菜单 File → Export 快到 1–30 倍（用户实测 GYM）。
+- 根因：`LibvgmTrackPlayer::applyDacHit` 把行 `wave` 抽稀到 8 192 点供绘制，但 `sampleRate` 仍按整段长度计算；拖拽走 `writeSampleWav`，文件时长 = `wave.size() / sampleRate`，而菜单导出走收集器的完整 `DecodedSample`。GYM 的 DAC 段普遍超过 8 192 字节（`02-Locked` 235,592、`06` 最大 81,633、`11-Eat` 最大 267,758）。
+- 修复：`applyDacHit` 保留整段击打的 `wave`（绘制层已有 `decimateForDisplay` 均匀抽样），拖拽与菜单导出读同一份完整字节与速率；新增 `gym_dac_long.gym`（10,000 字节连续 DAC 段）与 `engine.gym-dac-long` 回归断言 DAC 行 `wave->size() == 10000` 且 `sampleRate` 与批量样本一致（`ctest` 59 → 60 项）。

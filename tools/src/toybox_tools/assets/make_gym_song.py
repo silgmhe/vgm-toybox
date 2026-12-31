@@ -1,25 +1,30 @@
-"""Generates gym_song.gym: a 1.5 s GYMX song for the GYM integration tests.
+"""Generates gym_song.gym and gym_dac_long.gym: GYMX songs for the GYM integration tests.
 
-Why it exists: the GYM unit tests cover the reader and loader without libvgm, while this file
-goes through libvgm's GYMPlayer and the real PlaybackEngine path. It covers the three things a
-GYM has to present like a Sega Genesis VGM/VGZ:
+Why they exist: the GYM unit tests cover the reader and loader without libvgm, while these files
+go through libvgm's GYMPlayer and the real PlaybackEngine path.
+
+`gym_song.gym` (1.5 s) covers the three things a GYM has to present like a Sega Genesis VGM/VGZ:
 
 - YM2612 FM 1 at A4 from 0.00 s to 1.00 s (fnum 0x21D, block 4, algorithm 4);
 - SN76489 channel 1 at A4 (divider 0x0FE) from 0.50 s to 1.25 s. The divider is loaded at
   frame 0 while the channel is still silent, and only the volume write at frame 30 starts the
   note: the SN76489 core toggles its output every sample while its period register is zero, so
   waiting with period 0 until frame 30 flips the square's polarity against a fresh player
-  depending on block alignment (a 6 dB residual in the plain-vs-mixer sum check);
+  depending on block alignment;
 - two DAC-enabled PCM bursts: 600 bytes over frames 6..11 (0.10 s) and 180 bytes over frames
   30..32 (0.50 s), separated by a DAC-off gap. Four extra 0x2A bytes before the DAC is enabled
   (frame 2) must be gated out of the export list, so exactly two samples are expected,
   ym2612dac_00_000000_00258 and ym2612dac_01_000258_000B4.
 
-The song is 90 frames (1.5 s, even so a half-duration seek lands on a whole frame) and ends with
-plain 0x00 waits - no trailing command.
+`gym_dac_long.gym` (110 frames, ~1.83 s) is the regression song for the DAC drag export: one
+continuous 10 000-byte run (100 bytes per frame over frames 0..99). That is longer than the old
+8 192-point display cap, which made the dragged file play about 1.2x too fast while File > Export
+(reading the full collector sample) was correct. The row now carries the whole run, so
+`engine wave.6` (the DAC row) is 10 000 points, not 8 192.
 
     uv run --project tools toybox-assets gym
     ..\\..\\..\\build\\plugin\\vgm_mixer_test.exe gym_song.gym 2
+    ..\\..\\..\\build\\plugin\\vgm_mixer_test.exe gym_dac_long.gym 2
 """
 
 from __future__ import annotations
@@ -124,22 +129,48 @@ def _commands() -> bytes:
     return song.data()
 
 
-def generate() -> dict[str, bytes]:
+def _gymx (commands: bytes, title: str, comment: str) -> bytes:
     image = Writer()
 
     # GYMX header (0x1AC bytes): magic, six fixed-size text tags, loopFrame and uncomprSize.
     image.ascii("GYMX")
-    _tag(image, "GYM Toybox Test", 0x20)
+    _tag(image, title, 0x20)
     _tag(image, "Toybox", 0x20)
     _tag(image, "Toybox", 0x20)
     _tag(image, "Toybox generator", 0x20)
     _tag(image, "", 0x20)
-    _tag(image, "FM + PSG + DAC stream test asset", 0x100)
+    _tag(image, comment, 0x100)
     image.u32(0)                             # loopFrame: no loop
     image.u32(0)                             # uncomprSize: uncompressed command stream
 
     if len(image) != 0x1AC:
         raise ValueError(f"GYMX header is {len(image)} bytes, expected 0x1AC")
 
-    image.raw(_commands())
-    return {"gym_song.gym": image.data()}
+    image.raw(commands)
+    return image.data()
+
+
+def _dac_long_commands() -> bytes:
+    song = Writer()
+
+    # 100 bytes per frame over frames 0..99: 10 000 bytes, one continuous DAC run.
+    _ym(song, 0, 0x2B, 0x80)
+    for f in range(100):
+        for i in range(100):
+            _ym(song, 0, 0x2A, 0x30 if (i & 1) == 0 else 0xD0)
+        _wait(song)
+
+    _ym(song, 0, 0x2B, 0x00)
+    for _ in range(10):
+        _wait(song)
+
+    return song.data()
+
+
+def generate() -> dict[str, bytes]:
+    return {
+        "gym_song.gym": _gymx(_commands(), "GYM Toybox Test",
+                              "FM + PSG + DAC stream test asset"),
+        "gym_dac_long.gym": _gymx(_dac_long_commands(), "GYM DAC Long Test",
+                                  "one 10000-byte DAC run longer than the old 8192 display cap"),
+    }

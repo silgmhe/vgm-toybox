@@ -1062,6 +1062,14 @@ if(EXISTS "${_toybox_gym_song}")
 	set_tests_properties(engine.gym PROPERTIES LABELS "integration" TIMEOUT 120)
 endif()
 
+# The long DAC run: a 10 000-byte GYM stream that used to be capped at 8 192 points in the row,
+# making a dragged sample play fast while File > Export was correct.
+set(_toybox_gym_dac_long_song "${CMAKE_CURRENT_SOURCE_DIR}/Tests/assets/gym_dac_long.gym")
+if(EXISTS "${_toybox_gym_dac_long_song}")
+	toybox_console_test(engine.gym-dac-long vgm_mixer_test "${_toybox_gym_dac_long_song}" 2)
+	set_tests_properties(engine.gym-dac-long PROPERTIES LABELS "integration" TIMEOUT 120)
+endif()
+
 # The X1-010 (M2): a chip whose sample data lives in ROM, so the core stays silent until a ROM data
 # block allocates it - a register-only asset would prove the decoder but not that its notes land on
 # an audible track. x1.vgm uploads a wavetable and an envelope through 0xC8 writes, the same command

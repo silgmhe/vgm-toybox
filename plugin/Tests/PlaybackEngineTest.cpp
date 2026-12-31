@@ -2345,6 +2345,47 @@ int main (int argc, char* argv[])
 					   "both samples carry a playable rate");
 			}
 		}
+		else if (asset == "gym_dac_long.gym")
+		{
+			// A single 10 000-byte DAC run: longer than the old 8 192-point display cap. The row
+			// hands its wave to writeSampleWav, whose file duration is wave.size() / sampleRate;
+			// a display-thinned 8 192-point wave with the full run's rate exported ~1.2x too fast
+			// from a drag while the batch sample (the collector's full bytes) was right.
+			check (tracks.size() == 11, "gym_dac_long.gym still exposes the hybrid GYM track list");
+			const auto samples = engine.currentSamples ();
+			check (samples.size() == 1 && samples[0].name == "ym2612dac_00_000000_02710"
+					   && samples[0].values.size () == 10000,
+				   "gym_dac_long.gym exports its 10 000-byte DAC run");
+
+			engine.setStateCaptureWanted (true);
+			engine.setPositionSeconds (0.2);
+			engine.play ();
+			renderSeconds (engine, 0.2, sampleRate, blockSize);
+
+			toybox::playback::ChipStateSnapshot snapshot;
+			const bool captured = engine.captureChipState (snapshot);
+			engine.setStateCaptureWanted (false);
+
+			const toybox::playback::ChannelState* dac = nullptr;
+			for (const auto& channel : snapshot.channels)
+			{
+				if (channel.name == "DAC")
+				{
+					dac = &channel;
+					break;
+				}
+			}
+
+			check (captured && dac != nullptr, "the DAC row is present in a long-run snapshot");
+			if (captured && dac != nullptr)
+			{
+				check (dac->wave != nullptr && dac->wave->size () == 10000,
+					   "the DAC row keeps the whole 10 000-point run, not a thinned display copy");
+				check (! samples.empty ()
+						   && std::lround (dac->sampleRate) == std::lround (samples[0].rate),
+					   "and its rate still matches the batch-exported sample");
+			}
+		}
 		else if (asset == "ym2608.vgm")
 		{
 			// The three SSG voices, decoded from registers 0x00..0x0A on the chip's port 0: A3, C4

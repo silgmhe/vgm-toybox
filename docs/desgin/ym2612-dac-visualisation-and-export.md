@@ -107,13 +107,16 @@ seek 先于字节，再按 `streamOrder`——这与旧实现 `stable_sort` 的�
 
 1. `dac::hitAt(runs, samples)` —— 取“此刻在播的那一击，否则最后一击”。**刻意“或之前”**：其他采样行播完也保持
    最后那个样本，DAC 行不该变空白；
-2. 波形：懒解码 `bank[start..]`，按 `(start,length)` 缓存（`shared_ptr`，切歌时随播放器清空）；
-   超过 **8 192 点**时**全段均匀抽样**（不是只画开头——长击打要看包络）；
+2. 波形：懒解码整段 `bank[start..start+length]`，按 `(start,length)` 缓存（`shared_ptr`，切歌时随播放器清空）；
+   **状态里保留整段字节**，长击打由绘制层（`KeyboardRowPaint` 的 `decimateForDisplay`）均匀抽样到显示列——
+   不能只把抽样后的显示波形放进状态，因为拖拽写文件用 `wave.size() / sampleRate` 决定时长；
 3. `sampleRate`：该击的 `tickRate × length ÷ duration`，与导出文件头同一个数；
 4. `note`：见 §8。
 
-**拖拽同源**：行的 `waveValues()` 就是击打的字节，所以拖出来的 WAV 与批量导出的是同一份——以前拖的是
-“最近 4096 字节 @ 滑动均值”，那是另一份东西。
+**拖拽同源**：行的 `waveValues()` 就是整段击打的字节，所以拖出来的 WAV 与批量导出的是同一份——以前拖的是
+“最近 4096 字节 @ 滑动均值”，那是另一份东西。2026-01-01 修复过一处回退：状态里的 `wave` 曾被截成最多
+8 192 点（为显示省成本）而 `sampleRate` 仍按整段算，GYM 长 DAC 段拖拽因而比菜单导出快 1–30 倍；现在
+整段都在状态里，显示与导出共享同一份数据。
 
 ---
 

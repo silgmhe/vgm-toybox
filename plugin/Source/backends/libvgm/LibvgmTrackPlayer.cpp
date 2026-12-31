@@ -559,11 +559,6 @@ std::vector<playback::DecodedSample> LibvgmTrackPlayer::samples (void) const
 
 namespace
 {
-	/** How many points a DAC row draws. The longest hit in the four Sonic files is 5 398 bytes and
-		the row paints 128 columns, so anything past 8 192 is decode cost with no picture to show for
-		it; the file still gets the whole run (`writeSamples` has its own, larger limits). */
-	constexpr std::size_t kDacDisplayPoints = 8192;
-
 	/** **A device the song reports under its parent's identity.**
 
 		libvgm gives a linked voice set - the SSG behind a YM2203, a YM2608 or a YM2610 - the
@@ -632,19 +627,22 @@ void LibvgmTrackPlayer::applyDacHit (playback::ChannelState& state, uint32_t sam
 
 	if (found == dacWaves.end ())
 	{
+		// **The row's wave is the whole run, not a thinned copy.** `writeSampleWav` derives a dragged
+		// file's duration from `wave.size() / sampleRate`; when this vector was capped at 8 192
+		// bytes while `sampleRate` still described the full run, dragging any GYM DAC passage longer
+		// than 8 192 bytes produced a file up to 30x too fast, while File > Export (which reads the
+		// collector's full sample) was correct. The drawing already decimates a recorded wave to
+		// its 128 columns in KeyboardRowPaint, so the cap belonged there and not in the state both
+		// gestures share.
 		const std::size_t length
 			= (std::min<std::size_t>) (run.length, dacTable->bank.size () - run.start);
-		const std::size_t capped = (std::min<std::size_t>) (length, kDacDisplayPoints);
 
 		auto wave = std::make_shared<std::vector<float>> ();
-		wave->reserve (capped);
+		wave->reserve (length);
 
-		for (std::size_t i = 0; i < capped; ++i)
+		for (std::size_t i = 0; i < length; ++i)
 		{
-			// A run longer than the row can draw is **sampled evenly**, not truncated: the shape of
-			// a long hit is its envelope, and drawing only the attack would read as a different drum.
-			const std::size_t index = (capped == length) ? i : (i * length) / capped;
-			wave->push_back ((float) (((int) dacTable->bank[run.start + index] - 0x80) / 128.0));
+			wave->push_back ((float) (((int) dacTable->bank[run.start + i] - 0x80) / 128.0));
 		}
 
 		if (dacWaves.size () > 128)
