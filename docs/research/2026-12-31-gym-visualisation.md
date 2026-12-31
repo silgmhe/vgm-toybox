@@ -3,7 +3,7 @@
 > 日期：2026-12-31
 > 分支：`feature/gym-visualisation`（基于 `master` `978d2a5`）
 > 范围：`libvgm` 后端已支持的 `.gym`（GYM / GYMX，YM2612 + SN76489）；目标与 VGM/VGZ、S98、DRO 同等的可视化、MIDI、波表与采样导出能力
-> 状态：**调研完成，待决策**；实现与架构设计待 §6 问题拍板后写入 `docs/desgin/2026-12-31-gym-visualisation.md`
+> 状态：**调研完成，决策已确认（D1–D8 全部采纳推荐，记录见 `docs/desgin/2026-12-31-gym-visualisation.md` §4）**，待实施
 > 基线（`master` `978d2a5` 实测）：`vgm_chip_test` 1336 OK / 0 FAIL；`ctest` 58 项；`uv run --project tools pytest` 48 passed
 
 ## 0. 结论先行
