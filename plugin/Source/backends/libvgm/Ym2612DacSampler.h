@@ -255,13 +255,23 @@ inline const Run* hitAt (const std::vector<Run>& runs, uint32_t samples)
 	return (after == runs.begin ()) ? nullptr : &*(after - 1);
 }
 
-/** The PCM bank: every `0x00`/`0x80` block, concatenated in stream order.
+/** The PCM bank. Two formats lay it out two ways:
 
-	The reference takes one block, the last one, because its input files carry one. A VGM bank can be
-	uploaded in pieces - the uploads concatenate, that is what the format says - so this is the one
-	place the two implementations deliberately differ.
+	1. A VGM uploads its PCM in `0x67` blocks: every `0x00`/`0x80` block, concatenated in stream
+	   order. The reference takes one block, the last one, because its input files carry one. A VGM
+	   bank can be uploaded in pieces - the uploads concatenate, that is what the format says - so
+	   this is the one place the two implementations deliberately differ.
+	2. A format without a PCM block (GYM) streams the sample bytes themselves through `0x2A`: there
+	   is no ROM to point at, so the bytes of the selected YM2612's `fromStream` writes, in stream
+	   order, are the bank. `runsFor` never uses seeks for such a SongIr, so `Sampler` starts at
+	   `start_ == 0` and advances `start_` by each run's length - the run offsets already are indices
+	   into this bank.
+
+	`device` selects the YM2612 for the second case. A VGM's bank does not depend on it: as long as
+	the image carries a PCM block, the block path wins and stream bytes are ignored (a VGM reader
+	cannot produce `fromStream` writes without a bank anyway, see `VgmCommandReader.cpp:346-368`).
 */
-std::vector<uint8_t> bankFor (const midi::SongIr& ir, std::size_t maxBytes);
+std::vector<uint8_t> bankFor (const midi::SongIr& ir, std::size_t maxBytes, std::size_t device);
 
 /** One device's hits, in the order they were played.
 

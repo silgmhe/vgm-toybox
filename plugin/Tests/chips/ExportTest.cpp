@@ -14,6 +14,9 @@
 
 #include "ChipDecoderTestSupport.h"
 
+#include "backends/libvgm/Ym2612DacSampler.h"
+#include "backends/libvgm/Ym2612DacSamples.h"
+#include "midi/SongIr.h"
 #include "playback/ChannelFromChip.h"
 #include "playback/WaveExport.h"
 #include "playback/WaveShape.h"
@@ -688,10 +691,153 @@ namespace
 			std::filesystem::remove_all (folder);
 		}
 	}
+
+	/** **The DAC bank for a format that has no `0x67` PCM block.** GYM streams the sample bytes
+		through `0x2A`; `bankFor` concatenates the selected YM2612's `fromStream` bytes in stream
+		order, and `Sampler` (no `0xE0` seeks) numbers each run at its byte offset in that bank. The
+		VGM branch must stay byte-for-byte on its `0x67` blocks even when stream writes are present.
+	*/
+	void testDacStreamBank (void)
+	{
+		using toybox::backends::libvgm::dac::bankFor;
+		using toybox::backends::libvgm::dac::buildTable;
+		using toybox::chips::RegisterWrite;
+		using toybox::midi::ChipKind;
+		using toybox::midi::ChipSlot;
+		using toybox::midi::RomBlock;
+		using toybox::midi::SongIr;
+
+		const auto streamWrite = [] (std::size_t device, uint8_t port, uint8_t reg, uint8_t value,
+									 uint32_t time, bool fromStream)
+		{
+			RegisterWrite write;
+			write.deviceId = (uint32_t) device;
+			write.port = port;
+			write.reg = reg;
+			write.value = value;
+			write.sampleTime = time;
+			write.fromStream = fromStream;
+			return write;
+		};
+
+		// GYM-like SongIr: two chips (the bank must only take the YM2612's stream bytes), three runs
+		// separated by >512-tick pauses, plus a one-byte run that is not a sample but still consumes
+		// a bank offset, and writes that must not reach the bank (a 0x2A poke, port 1, the SN).
+		SongIr gym;
+		gym.tickRate = 44100.0;
+		gym.chips.push_back (ChipSlot { ChipKind::ym2612, 0, 0, 0 });
+		gym.chips.push_back (ChipSlot { ChipKind::sn76489, 0, 0, 0 });
+
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0x10, 0, true));
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0x7F, 0, false));	// direct poke, not a sample
+		gym.writes.push_back (streamWrite (1, 0, 0x2A, 0x99, 0, true));	// wrong chip
+		gym.writes.push_back (streamWrite (0, 1, 0x2A, 0x77, 0, true));	// wrong port
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0x20, 10, true));
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0x30, 20, true));
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0x40, 600, true));
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0x50, 610, true));
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0x60, 612, true));
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0x70, 700, true));
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0x88, 2000, true));	// 1 byte: no sample, still index 7
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0x90, 3000, true));
+		gym.writes.push_back (streamWrite (0, 0, 0x2A, 0xA0, 3010, true));
+
+		const std::vector<uint8_t> expectedBank { 0x10, 0x20, 0x30, 0x40, 0x50,
+												  0x60, 0x70, 0x88, 0x90, 0xA0 };
+		check (bankFor (gym, 4u << 20, 0) == expectedBank,
+			   "a stream-only song's bank is its YM2612 fromStream bytes in order");
+		check (bankFor (gym, 4, 0)
+				   == std::vector<uint8_t> (expectedBank.begin (), expectedBank.begin () + 4),
+			   "and the bank cap still bounds it");
+		check (bankFor (gym, 4u << 20, 1).empty (), "a non-YM2612 slot has no stream bank");
+
+		const auto table = buildTable (gym, 4u << 20);
+		check (table->tickRate == 44100u, "the table keeps the GYM tick rate");
+		check (table->device == 0, "the table reads the YM2612 slot");
+		check (table->bank == expectedBank, "buildTable uses the stream bank when there is no PCM block");
+		check (table->runs.size () == 3, "three pauses >512 ticks split the stream into three runs");
+
+		if (table->runs.size () == 3)
+		{
+			const auto& first = table->runs[0];
+			const auto& second = table->runs[1];
+			const auto& third = table->runs[2];
+			check (first.start == 0 && first.length == 3 && first.duration == 20,
+				   "run 1: start 0, 3 bytes, duration 20 ticks");
+			check (second.start == 3 && second.length == 4 && second.duration == 100,
+				   "run 2 starts after run 1 and sums its small pauses");
+			check (third.start == 8 && third.length == 2 && third.duration == 10,
+				   "the dropped 1-byte run still shifts the next run's bank offset");
+			check (first.sample == 0 && second.sample == 1 && third.sample == 2,
+				   "sample numbers follow first-played order");
+		}
+
+		const auto samples = toybox::backends::libvgm::collectYm2612DacSamples (gym, table.get ());
+		check (samples.size () == 3, "each run yields one exported sample");
+
+		if (samples.size () == 3)
+		{
+			check (samples[0].name == "ym2612dac_00_000000_00003",
+				   "sample 0 names its stream offset and length");
+			check (samples[1].name == "ym2612dac_01_000003_00004",
+				   "sample 1's offset is the next bank index");
+			check (samples[2].name == "ym2612dac_02_000008_00002",
+				   "sample 2 starts after the dropped byte");
+			check (samples[0].rate == 6615.0 && samples[1].rate == 1764.0 && samples[2].rate == 8820.0,
+				   "the rate is tickRate * length / duration as an integer division");
+			check (samples[0].values.size () == 3 && samples[0].values[0] == -0.875f
+					   && samples[0].values[2] == -0.625f,
+				   "the collector reads the bank bytes as unsigned around 0x80");
+			check (samples[2].values.size () == 2 && samples[2].values[0] == 0.125f
+					   && samples[2].values[1] == 0.25f,
+				   "high-bit bank bytes become small positive levels after subtracting 0x80");
+		}
+
+		// VGM regression: a PCM block wins over stream bytes, and `0xE0` still sets the run offset.
+		const uint8_t rom0[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 };
+		const uint8_t rom1[] = { 0x07 };
+		SongIr vgm;
+		vgm.tickRate = 44100.0;
+		vgm.chips.push_back (ChipSlot { ChipKind::ym2612, 0, 0, 0 });
+
+		RomBlock block0;
+		block0.memoryType = 0x00;
+		block0.data = rom0;
+		block0.size = sizeof (rom0);
+		vgm.roms.push_back (block0);
+
+		RomBlock block1;
+		block1.memoryType = 0x80;
+		block1.data = rom1;
+		block1.size = sizeof (rom1);
+		vgm.roms.push_back (block1);
+
+		vgm.dacSeeks.push_back ({ 2, 0 });
+		vgm.writes.push_back (streamWrite (0, 0, 0x2A, 0xAA, 0, true));
+		vgm.writes.push_back (streamWrite (0, 0, 0x2A, 0xBB, 10, true));
+		vgm.writes.push_back (streamWrite (0, 0, 0x2A, 0xCC, 20, true));
+
+		check (bankFor (vgm, 4u << 20, 0) == std::vector<uint8_t> { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07 },
+			   "a PCM-bearing song concatenates its 0x00/0x80 blocks, not its stream bytes");
+
+		const auto vgmTable = buildTable (vgm, 4u << 20);
+		check (vgmTable->bank == std::vector<uint8_t> { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07 },
+			   "buildTable keeps the ROM bank unchanged");
+		check (vgmTable->runs.size () == 1 && vgmTable->runs[0].start == 2
+				   && vgmTable->runs[0].length == 3 && vgmTable->runs[0].duration == 20,
+			   "0xE0 still places the run at its bank offset");
+
+		const auto vgmSamples = toybox::backends::libvgm::collectYm2612DacSamples (vgm, vgmTable.get ());
+		check (vgmSamples.size () == 1 && vgmSamples[0].name == "ym2612dac_00_000002_00003"
+				   && vgmSamples[0].values.size () == 3 && vgmSamples[0].values[0] == -0.9765625f
+				   && vgmSamples[0].values[2] == -0.9609375f,
+			   "the VGM sample is still cut from the ROM block at the seek offset");
+	}
 }
 
 void runExportTests (void)
 {
 	testWavetableBatchExport ();
 	testWaveExport ();
+	testDacStreamBank ();
 }

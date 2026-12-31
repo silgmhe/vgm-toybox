@@ -15,29 +15,67 @@ namespace
 		return (std::size_t) write.deviceId == device && write.port == 0 && write.reg == 0x2A
 			   && write.fromStream;
 	}
+
+	/** Whether `block` is one of the two PCM block types `bankFor` reads. */
+	bool isPcmBlock (const midi::RomBlock& block)
+	{
+		// Type 0x00 is the plain PCM block; 0x80 is the same bytes tagged as ROM, and the reader has
+		// already spent its eight-byte size/offset header.
+		return ! block.isRam && block.data != nullptr
+			   && (block.memoryType == 0x00 || block.memoryType == 0x80);
+	}
 }
 
-std::vector<uint8_t> bankFor (const midi::SongIr& ir, std::size_t maxBytes)
+std::vector<uint8_t> bankFor (const midi::SongIr& ir, std::size_t maxBytes, std::size_t device)
 {
 	std::vector<uint8_t> bank;
 
-	for (const auto& block : ir.roms)
+	// A VGM's bank is its data blocks, whatever the stream writes happen to be. Check the block
+	// presence first rather than falling back when the fill happened to copy zero bytes: a zero-size
+	// PCM block is still a block, and must not make the bank come from 0x2A writes instead.
+	const bool hasPcmBlocks = std::any_of (ir.roms.begin (), ir.roms.end (),
+										   [] (const midi::RomBlock& block) { return isPcmBlock (block); });
+
+	if (hasPcmBlocks)
+	{
+		for (const auto& block : ir.roms)
+		{
+			if (bank.size () >= maxBytes)
+			{
+				break;
+			}
+
+			if (! isPcmBlock (block))
+			{
+				continue;
+			}
+
+			const std::size_t count = (std::min) (block.size, maxBytes - bank.size ());
+			bank.insert (bank.end (), block.data, block.data + count);
+		}
+
+		return bank;
+	}
+
+	// No PCM block: a format like GYM streams the sample bytes themselves through `0x2A` and has no
+	// ROM to point at. The concatenated stream bytes are the bank, and `Sampler`'s run offsets are
+	// their indices (see `bankFor` in the header).
+	if (device >= ir.chips.size () || ir.chips[device].kind != midi::ChipKind::ym2612)
+	{
+		return bank;
+	}
+
+	for (const auto& write : ir.writes)
 	{
 		if (bank.size () >= maxBytes)
 		{
 			break;
 		}
 
-		// Type 0x00 is the plain PCM block; 0x80 is the same bytes tagged as ROM, and the reader has
-		// already spent its eight-byte size/offset header.
-		if (block.isRam || block.data == nullptr
-			|| (block.memoryType != 0x00 && block.memoryType != 0x80))
+		if (isStreamByte (write, device))
 		{
-			continue;
+			bank.push_back ((uint8_t) write.value);
 		}
-
-		const std::size_t count = (std::min) (block.size, maxBytes - bank.size ());
-		bank.insert (bank.end (), block.data, block.data + count);
 	}
 
 	return bank;
@@ -98,16 +136,27 @@ std::shared_ptr<const Table> buildTable (const midi::SongIr& ir, std::size_t max
 {
 	auto table = std::make_shared<Table> ();
 	table->tickRate = (uint32_t) std::llround (ir.tickRate > 0.0 ? ir.tickRate : 44100.0);
-	table->bank = bankFor (ir, maxBankBytes);
 
-	for (std::size_t device = 0; device < ir.chips.size (); ++device)
+	// Find the YM2612 first: the bank needs it when the song has no PCM block (see `bankFor`), and
+	// the runs do too. `ir.chips.size()` is the "no YM2612" sentinel, so the stream fallback cannot
+	// read another chip's 0x2A writes by accident.
+	std::size_t device = ir.chips.size ();
+
+	for (std::size_t index = 0; index < ir.chips.size (); ++index)
 	{
-		if (ir.chips[device].kind == midi::ChipKind::ym2612)
+		if (ir.chips[index].kind == midi::ChipKind::ym2612)
 		{
-			table->device = device;
-			table->runs = runsFor (ir, device, table->tickRate);
+			device = index;
 			break;			// one YM2612: `0xE0` names no chip, and the loader creates one
 		}
+	}
+
+	table->bank = bankFor (ir, maxBankBytes, device);
+
+	if (device < ir.chips.size ())
+	{
+		table->device = device;
+		table->runs = runsFor (ir, device, table->tickRate);
 	}
 
 	assignSampleIndices (table->runs, table->bank.size ());
