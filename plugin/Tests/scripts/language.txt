@@ -24,6 +24,14 @@ assert menu.file.open label contains 打开
 assert settings.language.source text contains 内置翻译
 assert settings.language.rescan text contains 重新扫描
 
+# The oscilloscope settings page follows the language too: its combo item texts and toggle
+# captions are refreshed by refreshLanguage(), not frozen at construction.
+assert settings.oscilloscope.columns text == 自动
+assert settings.oscilloscope.trigger text == 峰值
+assert settings.oscilloscope.colorMode text == 按通道类型
+assert settings.oscilloscope.removeDc text == "去直流（显示）"
+assert settings.oscilloscope.normalise text == 幅度归一化
+
 # 2 = 简体中文 (my-chinese) - the external file wins for the keys it has ...
 set settings.language.select 2
 sleep 60
@@ -40,6 +48,8 @@ set settings.language.select 0
 sleep 60
 assert menu.file.open label contains Open
 assert settings.language.source text contains Built-in
+assert settings.oscilloscope.trigger text == "Peak speed"
+assert settings.oscilloscope.removeDc text == "Remove DC offset (display)"
 
 # **The View menu keeps its entries across a language switch.** It is built from the content-view
 # registry; a switch used to refill it from the window's page names instead - one page - so it collapsed

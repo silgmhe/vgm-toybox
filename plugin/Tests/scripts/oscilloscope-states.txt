@@ -1,0 +1,129 @@
+# The oscilloscope page's states: empty, playing, chip mute, pause / stop / seek, mixer-off
+# fallback and a narrow window. Uses the repository asset vrc7_song.nsf (11 tracks: 2A03 x5,
+# VRC7 FM 1..6 -> FM 1 is card index 5).
+#
+# Run:  build\plugin\vgm_app_test plugin\Tests\scripts\oscilloscope-states.txt
+#
+# The engine is prepared at 48 kHz by the first `host`; at that rate the 33 ms display window is
+# 1584 samples and the history window is 3 x 1584 = 4752 samples, so twelve 512-sample blocks
+# (6144 samples) replace the whole searchable history after a mute/unmute transition.
+
+host 0.0 stopped
+size 1400 900
+
+# No song loaded: the empty state, no cards and no columns.
+menu invoke view.oscilloscope
+tick
+assert engine scopeEmpty == visualiser.scopeNoSong
+assert engine scopeCards == 0
+assert engine scopeColumns == 0
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+assert engine scopeEmpty != visualiser.scopeNoSong
+assert engine scopeCards == 11
+assert engine scopeColumns == 4
+
+# Play and render enough blocks that FM 1's history shows a waveform while the idle 2A03 voices
+# stay flat lines.
+engine play
+host 0.1 playing
+host 0.2 playing
+host 0.3 playing
+host 0.4 playing
+host 0.5 playing
+host 0.6 playing
+host 0.7 playing
+host 0.8 playing
+host 0.9 playing
+host 1.0 playing
+host 1.1 playing
+host 1.2 playing
+tick
+assert engine scopeFlat.5 == false
+assert engine scopeFlat.0 == true
+
+# Unchecking VRC7 (chip.1) mutes the chip; after the history refills, FM 1 is a flat line.
+click chip.1
+host 1.3 playing
+host 1.4 playing
+host 1.5 playing
+host 1.6 playing
+host 1.7 playing
+host 1.8 playing
+host 1.9 playing
+host 2.0 playing
+host 2.1 playing
+host 2.2 playing
+host 2.3 playing
+host 2.4 playing
+tick
+assert engine scopeFlat.5 == true
+
+# Re-enabling the chip brings the waveform back.
+click chip.1
+host 2.5 playing
+host 2.6 playing
+host 2.7 playing
+host 2.8 playing
+host 2.9 playing
+host 3.0 playing
+host 3.1 playing
+host 3.2 playing
+host 3.3 playing
+host 3.4 playing
+host 3.5 playing
+host 3.6 playing
+tick
+assert engine scopeFlat.5 == false
+
+# Pause keeps the last frame; stop clears the rings, so every card returns to a flat line.
+engine pause
+tick
+assert engine scopeFlat.5 == false
+engine stop
+tick
+assert engine scopeFlat.5 == true
+
+# Playing again draws a waveform; a seek (Home) clears the rings, and the next blocks refill them.
+engine play
+host 3.7 playing
+host 3.8 playing
+host 3.9 playing
+host 4.0 playing
+host 4.1 playing
+host 4.2 playing
+tick
+assert engine scopeFlat.5 == false
+
+press home
+sleep 100
+tick
+assert engine scopeFlat.5 == true
+
+engine play
+host 4.3 playing
+host 4.4 playing
+host 4.5 playing
+host 4.6 playing
+host 4.7 playing
+host 4.8 playing
+tick
+assert engine scopeFlat.5 == false
+
+# Mixer off: the page degrades to the single combined card plus the notice bar.
+click mixer.enable
+tick
+assert engine scopeFallback == true
+assert engine scopeCards == 1
+
+click mixer.enable
+tick
+assert engine scopeFallback == false
+assert engine scopeCards == 11
+
+# Narrow window: the grid reflows to two columns and scrolls vertically.
+size 700 600
+tick
+assert engine scopeColumns == 2
+assert engine scopeCards == 11

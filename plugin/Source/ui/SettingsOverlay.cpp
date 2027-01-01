@@ -1627,6 +1627,10 @@ void OscilloscopeSettingsPage::refreshLanguage (void)
 	normaliseButton.setButtonText (i18n::tr ("settings.oscilloscope.normalise"));
 	normaliseHint.setText (i18n::tr ("settings.oscilloscope.normaliseHint"), juce::dontSendNotification);
 
+	// ComboBox::changeItemText updates the popup items only; setSelectedId() is what re-reads
+	// the selected item's text into the closed box (refresh() calls it for all three boxes).
+	refresh();
+
 	if (getWidth() > 0)
 	{
 		resized();		// the wrapped hint heights depend on their translated text

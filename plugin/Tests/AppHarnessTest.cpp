@@ -1138,7 +1138,8 @@ private:
 			&& (tokens[2] == "scopeCards" || tokens[2] == "scopeColumns" || tokens[2] == "scopeFallback"
 				|| tokens[2] == "scopeWindowSamples" || tokens[2] == "scopeTrigger"
 				|| tokens[2] == "scopeRemoveDc" || tokens[2] == "scopeNormalise"
-				|| tokens[2].startsWith ("scopeSlot.")))
+				|| tokens[2] == "scopeEmpty"
+				|| tokens[2].startsWith ("scopeSlot.") || tokens[2].startsWith ("scopeFlat.")))
 		{
 			auto* panel = dynamic_cast<toybox::ui::OscilloscopePanel*> (findByID (editor, "view.oscilloscope"));
 
@@ -1173,6 +1174,15 @@ private:
 			else if (tokens[2] == "scopeNormalise")
 			{
 				actual = panel->normalises() ? "true" : "false";
+			}
+			else if (tokens[2] == "scopeEmpty")
+			{
+				actual = panel->emptyStateKey();
+			}
+			else if (tokens[2].startsWith ("scopeFlat."))
+			{
+				const int cardIndex = tokens[2].fromFirstOccurrenceOf (".", false, false).getIntValue();
+				actual = panel->isCardFlat (cardIndex) ? "true" : "false";
 			}
 			else if (tokens[2].startsWith ("scopeSlot."))
 			{
@@ -1276,7 +1286,7 @@ private:
 		std::printf ("            typeface is a Label/TextEditor; @systemUI resolves to the platform face\n");
 		std::printf ("            checked enabled label             (menu entries, as menu.<entryId>)\n");
 		std::printf ("    assert engine position <op> <value>   the transport, in seconds\n");
-		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback|scopeWindowSamples|scopeTrigger|scopeRemoveDc|scopeNormalise|scopeSlot.<n> <op> <value>\n");
+		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback|scopeWindowSamples|scopeTrigger|scopeRemoveDc|scopeNormalise|scopeEmpty|scopeSlot.<n>|scopeFlat.<n> <op> <value>\n");
 		std::printf ("    ops: == != contains ~= (~= is numeric, within 0.05 = one block of slack)\n");
 	}
 

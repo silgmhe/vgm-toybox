@@ -70,6 +70,10 @@ public:
 	juce::String triggerName (void) const;
 	bool removesDc (void) const { return appliedRemoveDc; }
 	bool normalises (void) const { return appliedNormalise; }
+	/** The i18n key of the empty-state message being drawn, or empty while cards are shown. */
+	juce::String emptyStateKey (void) const;
+	/** Whether one card's last frame was drawn as a flat line (silent, stopped or DC-only). */
+	bool isCardFlat (int cardIndex) const;
 
 private:
 	class Canvas;

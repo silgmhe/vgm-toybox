@@ -394,6 +394,26 @@ juce::String OscilloscopePanel::triggerName (void) const
 	return settings::SettingsStore::toString (appliedTrigger);
 }
 
+juce::String OscilloscopePanel::emptyStateKey (void) const
+{
+	if (mode != Mode::empty)
+	{
+		return {};
+	}
+
+	return emptyIsNoTracks ? "visualiser.scopeNoTracks" : "visualiser.scopeNoSong";
+}
+
+bool OscilloscopePanel::isCardFlat (int cardIndex) const
+{
+	if (cardIndex < 0 || cardIndex >= (int) tiles.size())
+	{
+		return true;
+	}
+
+	return tiles[(size_t) cardIndex].trace.flat;
+}
+
 void OscilloscopePanel::resized (void)
 {
 	auto area = getLocalBounds().reduced (kPaddingX, kPaddingY);
