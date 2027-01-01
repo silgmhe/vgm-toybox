@@ -316,6 +316,8 @@ target_sources(VGMToybox PRIVATE
 	Source/ui/KeyboardLayout.cpp
 	Source/ui/KeyboardRowLayout.cpp
 	Source/ui/KeyboardRowPaint.cpp
+	Source/ui/OscilloscopePanel.cpp
+	Source/ui/ScopeLayout.cpp
 	Source/playback/NoteWaveform.cpp
 	Source/backends/libvgm/FmVoiceDriver.cpp
 	Source/playback/WaveformSource.cpp
@@ -823,6 +825,7 @@ add_executable(vgm_ui_test EXCLUDE_FROM_ALL
 	Tests/UiButtonTest.cpp
 	Source/ui/IconButton.cpp
 	Source/ui/Icons.cpp
+	Source/ui/ScopeLayout.cpp
 	Source/ui/SyncedComboBox.cpp
 	Source/ui/ChannelGlyphs.generated.cpp
 	Source/ui/KeyboardLayout.cpp
@@ -1208,7 +1211,7 @@ list(SORT _toybox_scripts)
 # Every script that only takes pictures. The list had drifted to one entry while two more were
 # being registered as tests: they pass, because a script with no assertions passes, so nothing
 # pointed out that ctest was spending a run on something that asserts nothing.
-set(_toybox_shot_scripts "keyboard-shot;export-options-shot;mixer-glow-shot;settings-shot")
+set(_toybox_shot_scripts "keyboard-shot;export-options-shot;mixer-glow-shot;settings-shot;oscilloscope-shots")
 
 foreach(_script_file IN LISTS _toybox_scripts)
 	get_filename_component(_script_name "${_script_file}" NAME_WE)

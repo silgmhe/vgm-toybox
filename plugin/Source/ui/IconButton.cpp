@@ -107,6 +107,10 @@ void IconButton::paintButton (juce::Graphics& g, bool isMouseOverButton, bool is
 	{
 		drawDcBlockGlyph (g, glyphArea, iconColour);
 	}
+	else if (icon == Icon::settings)
+	{
+		drawSettingsGlyph (g, glyphArea, iconColour);
+	}
 	else if (icon == Icon::midiSequential)
 	{
 		drawMidiSequentialGlyph (g, glyphArea, iconColour, faceFill);

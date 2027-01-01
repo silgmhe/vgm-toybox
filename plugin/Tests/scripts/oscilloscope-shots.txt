@@ -1,0 +1,38 @@
+# Screenshots of the oscilloscope page, for the manual look that rules §7.5 asks for.
+# Not a ctest test: a script that only takes pictures asserts nothing.
+#
+# Run:  mkdir build\shots  (if needed)
+#       build\plugin\vgm_app_test plugin\Tests\scripts\oscilloscope-shots.txt
+# Output: build/shots/oscilloscope-dark.png, oscilloscope-light.png,
+#         oscilloscope-narrow.png, oscilloscope-fallback.png
+
+size 1400 900
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+
+menu invoke view.oscilloscope
+menu invoke theme.dark
+engine play
+host 0.1 playing
+host 0.2 playing
+host 0.3 playing
+host 0.4 playing
+host 0.5 playing
+host 0.6 playing
+tick
+shot build/shots/oscilloscope-dark.png
+
+menu invoke theme.light
+tick
+shot build/shots/oscilloscope-light.png
+
+# A narrow window: tiles reflow to fewer columns and scroll vertically.
+size 700 600
+tick
+shot build/shots/oscilloscope-narrow.png
+
+size 1400 900
+click mixer.enable
+tick
+shot build/shots/oscilloscope-fallback.png

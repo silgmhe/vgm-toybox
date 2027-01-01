@@ -44,6 +44,14 @@ namespace
 
 	/** The Keyboard page's redraw rate. Absent means `settings::window::defaultRefreshHz`. */
 	constexpr const char* kRefreshHzKey = "ui.refreshHz";
+
+	// The Oscilloscope page's display preferences (design doc §4.9). They are application-level,
+	// like the theme: how the scope draws, not part of a project.
+	constexpr const char* kScopeColumnsKey = "scope.columns";
+	constexpr const char* kScopeTriggerKey = "scope.trigger";
+	constexpr const char* kScopeColorModeKey = "scope.colorMode";
+	constexpr const char* kScopeRemoveDcKey = "scope.removeDc";
+	constexpr const char* kScopeNormaliseKey = "scope.normalise";
 	constexpr const char* kLastSongKey = "standalone.lastSong";
 	constexpr const char* kNsfDurationKey = "nsf.durationSeconds";
 	constexpr const char* kDragCleanupKey = "export.dragCleanup";
@@ -419,6 +427,151 @@ void SettingsStore::setRefreshHz (int hz)
 	}
 
 	file->setValue (kRefreshHzKey, clamped);
+	broadcastChange();
+}
+
+// --- the Oscilloscope page's display preferences --------------------------------------------
+
+int SettingsStore::getScopeColumns (void) const
+{
+	const int stored = file != nullptr ? file->getIntValue (kScopeColumnsKey, scope::defaultColumns)
+										: scope::defaultColumns;
+	return juce::jlimit (scope::minColumns, scope::maxColumns, stored);
+}
+
+void SettingsStore::setScopeColumns (int columns)
+{
+	const int clamped = juce::jlimit (scope::minColumns, scope::maxColumns, columns);
+
+	if (file == nullptr || clamped == getScopeColumns())
+	{
+		return;
+	}
+
+	file->setValue (kScopeColumnsKey, clamped);
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
+	broadcastChange();
+}
+
+int SettingsStore::getScopeWindowMs (void) const
+{
+	const auto* setting = numericSetting ("scope.windowMs");
+	return setting != nullptr ? getNumericSetting (*setting) : scope::defaultWindowMs;
+}
+
+void SettingsStore::setScopeWindowMs (int milliseconds)
+{
+	const auto* setting = numericSetting ("scope.windowMs");
+
+	if (setting == nullptr)
+	{
+		return;
+	}
+
+	const int clamped = juce::jlimit (setting->minimum, setting->maximum, milliseconds);
+
+	if (file == nullptr || clamped == getScopeWindowMs())
+	{
+		return;
+	}
+
+	setNumericSetting (*setting, clamped);
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
+	broadcastChange();
+}
+
+int SettingsStore::getScopeRefreshHz (void) const
+{
+	const auto* setting = numericSetting ("scope.refreshHz");
+	return setting != nullptr ? getNumericSetting (*setting) : scope::defaultRefreshHz;
+}
+
+void SettingsStore::setScopeRefreshHz (int hz)
+{
+	const auto* setting = numericSetting ("scope.refreshHz");
+
+	if (setting == nullptr)
+	{
+		return;
+	}
+
+	const int clamped = juce::jlimit (setting->minimum, setting->maximum, hz);
+
+	if (file == nullptr || clamped == getScopeRefreshHz())
+	{
+		return;
+	}
+
+	setNumericSetting (*setting, clamped);
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
+	broadcastChange();
+}
+
+playback::scope::TriggerMode SettingsStore::getScopeTrigger (void) const
+{
+	return triggerModeFromString (file != nullptr ? file->getValue (kScopeTriggerKey) : juce::String());
+}
+
+void SettingsStore::setScopeTrigger (playback::scope::TriggerMode mode)
+{
+	if (file == nullptr || mode == getScopeTrigger())
+	{
+		return;
+	}
+
+	file->setValue (kScopeTriggerKey, toString (mode));
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
+	broadcastChange();
+}
+
+playback::scope::ColorMode SettingsStore::getScopeColorMode (void) const
+{
+	return colorModeFromString (file != nullptr ? file->getValue (kScopeColorModeKey) : juce::String());
+}
+
+void SettingsStore::setScopeColorMode (playback::scope::ColorMode mode)
+{
+	if (file == nullptr || mode == getScopeColorMode())
+	{
+		return;
+	}
+
+	file->setValue (kScopeColorModeKey, toString (mode));
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
+	broadcastChange();
+}
+
+bool SettingsStore::getScopeRemoveDc (void) const
+{
+	return file != nullptr ? file->getBoolValue (kScopeRemoveDcKey, scope::removeDc) : scope::removeDc;
+}
+
+void SettingsStore::setScopeRemoveDc (bool remove)
+{
+	if (file == nullptr || remove == getScopeRemoveDc())
+	{
+		return;
+	}
+
+	file->setValue (kScopeRemoveDcKey, remove);
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
+	broadcastChange();
+}
+
+bool SettingsStore::getScopeNormalise (void) const
+{
+	return file != nullptr ? file->getBoolValue (kScopeNormaliseKey, scope::normalise) : scope::normalise;
+}
+
+void SettingsStore::setScopeNormalise (bool normalise)
+{
+	if (file == nullptr || normalise == getScopeNormalise())
+	{
+		return;
+	}
+
+	file->setValue (kScopeNormaliseKey, normalise);
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
 	broadcastChange();
 }
 
@@ -953,6 +1106,68 @@ SettingsStore::FontMode SettingsStore::fontModeFromString (const juce::String& t
 
 	// "systemUI", an empty value and anything unknown all mean the safe default.
 	return FontMode::systemUI;
+}
+
+juce::String SettingsStore::toString (playback::scope::TriggerMode mode)
+{
+	switch (mode)
+	{
+		case playback::scope::TriggerMode::rising:	return "rising";
+		case playback::scope::TriggerMode::off:		return "off";
+		case playback::scope::TriggerMode::peak:	break;
+	}
+
+	return "peak";
+}
+
+playback::scope::TriggerMode SettingsStore::triggerModeFromString (const juce::String& text)
+{
+	if (text.equalsIgnoreCase ("rising"))
+	{
+		return playback::scope::TriggerMode::rising;
+	}
+
+	if (text.equalsIgnoreCase ("off"))
+	{
+		return playback::scope::TriggerMode::off;
+	}
+
+	// "peak", an empty value and anything unknown all mean the default.
+	return playback::scope::TriggerMode::peak;
+}
+
+juce::String SettingsStore::toString (playback::scope::ColorMode mode)
+{
+	switch (mode)
+	{
+		case playback::scope::ColorMode::chip:		return "chip";
+		case playback::scope::ColorMode::single:	return "single";
+		case playback::scope::ColorMode::track:	return "track";
+		case playback::scope::ColorMode::family:	break;
+	}
+
+	return "family";
+}
+
+playback::scope::ColorMode SettingsStore::colorModeFromString (const juce::String& text)
+{
+	if (text.equalsIgnoreCase ("chip"))
+	{
+		return playback::scope::ColorMode::chip;
+	}
+
+	if (text.equalsIgnoreCase ("single"))
+	{
+		return playback::scope::ColorMode::single;
+	}
+
+	if (text.equalsIgnoreCase ("track"))
+	{
+		return playback::scope::ColorMode::track;
+	}
+
+	// "family", an empty value and anything unknown all mean the default.
+	return playback::scope::ColorMode::family;
 }
 
 } // namespace toybox::settings

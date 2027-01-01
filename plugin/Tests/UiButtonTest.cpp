@@ -37,6 +37,7 @@
 #include "ui/IconButton.h"
 #include "ui/Icons.h"
 #include "ui/MidiMenu.h"
+#include "ui/ScopeLayout.h"
 #include "ui/SyncedComboBox.h"
 #include "ui/Theme.h"
 
@@ -683,6 +684,124 @@ void checkNoteNames (void)
 	check (toybox::ui::midiNoteFromName ("nonsense", 0) == -1, "and nonsense is refused, not guessed");
 }
 
+/**
+	**The oscilloscope grid's arithmetic.** Two properties matter and neither shows up in a build
+	log: balanced columns (12 tracks become 4 x 3, not 5 + 5 + 2) and a content height that turns
+	into scrolling when the tiles cannot fit. Pure integers, so the cases are callable directly.
+*/
+void checkScopeLayout (void)
+{
+	using namespace toybox::ui;
+
+	// A wide panel with 12 tracks: balanced 4 columns x 3 rows filling the height.
+	{
+		const auto grid = computeScopeGrid (1200, 400, 12);
+		check (grid.columns == 4 && grid.rows == 3,
+			   "12 tracks on a wide panel lay out 4 columns x 3 rows");
+		check ((int) grid.cells.size() == 12, "every track gets one cell");
+		check (grid.tileHeight == (400 - 2 * kScopeGridGap) / 3 && grid.contentHeight == 400,
+			   "the tiles fill the height when there is room");
+		check (grid.tileWidth == (1200 - 3 * kScopeGridGap) / 4,
+			   "tile width splits the row with the grid gaps");
+		check (grid.cells[0].x == 0 && grid.cells[0].y == 0, "the first tile sits at the top-left");
+		check (grid.cells[1].x == grid.tileWidth + kScopeGridGap && grid.cells[1].y == 0,
+			   "the next tile sits beside it with one gap");
+		check (grid.cells[4].x == 0 && grid.cells[4].y == grid.tileHeight + kScopeGridGap,
+			   "the fifth tile starts the second row");
+		check (grid.cells[11].x == 3 * (grid.tileWidth + kScopeGridGap)
+				   && grid.cells[11].y == 2 * (grid.tileHeight + kScopeGridGap),
+			   "the last tile lands in the fourth column of the third row");
+	}
+
+	// 19 tracks on the same wide but short panel: 5 x 4 with the minimum height and scrolling.
+	{
+		const auto grid = computeScopeGrid (1200, 400, 19);
+		check (grid.columns == 5 && grid.rows == 4, "19 tracks lay out 5 columns x 4 rows");
+		check ((int) grid.cells.size() == 19, "and every track keeps a cell");
+		check (grid.tileHeight == kScopeMinTileHeight,
+			   "a short panel keeps the minimum tile height");
+		check (grid.contentHeight == 4 * kScopeMinTileHeight + 3 * kScopeGridGap
+				   && grid.contentHeight > 400,
+			   "the content grows taller than the panel, which is what makes it scroll");
+	}
+
+	// Narrow panels fall back to fewer columns.
+	{
+		const auto grid = computeScopeGrid (500, 900, 12);
+		check (grid.columns == 2 && grid.rows == 6,
+			   "a narrow panel balances 12 tracks as 2 columns x 6 rows");
+	}
+
+	{
+		const auto grid = computeScopeGrid (150, 900, 4);
+		check (grid.columns == 1 && grid.rows == 4,
+			   "below one tile's width the grid falls back to one column");
+	}
+
+	// An explicit column count (the settings page's scope.columns) overrides the automatic one.
+	{
+		const auto one = computeScopeGrid (1200, 800, 12, 1);
+		check (one.columns == 1 && one.rows == 12, "override 1 stacks every track in one column");
+
+		const auto five = computeScopeGrid (1200, 800, 12, 5);
+		check (five.columns == 5 && five.rows == 3,
+			   "override 5 keeps five columns even when the last row is short");
+
+		const auto clamped = computeScopeGrid (1200, 800, 3, 5);
+		check (clamped.columns == 3 && clamped.rows == 1,
+			   "an override past the track count is clamped to the track count");
+
+		const auto maxClamped = computeScopeGrid (1200, 800, 12, 9);
+		check (maxClamped.columns == toybox::settings::scope::maxColumns,
+			   "an override above the settings maximum is clamped to it");
+	}
+
+	// No tracks: an empty grid, not a one-cell placeholder.
+	{
+		const auto empty = computeScopeGrid (1200, 400, 0);
+		check (empty.columns == 0 && empty.rows == 0 && empty.cells.empty()
+				   && empty.contentHeight == 0,
+			   "no tracks produce an empty grid");
+	}
+}
+
+/** **The 32 oscilloscope colours** are one palette per theme (rule §7): both themes carry 32
+	distinct, opaque colours, and `scopeColor()` wraps in both directions so callers never clamp. */
+void checkScopePalette (void)
+{
+	using namespace toybox::ui;
+
+	for (const auto id : { theme::Id::light, theme::Id::dark })
+	{
+		theme::setTheme (id);
+		const auto& palette = theme::palette();
+		check (palette.scopeColors.size() == 32, "the theme carries 32 oscilloscope colours");
+
+		bool distinct = true;
+		bool opaque = true;
+
+		for (size_t i = 0; i < palette.scopeColors.size(); ++i)
+		{
+			opaque = opaque && palette.scopeColors[i].getAlpha() == 255;
+
+			for (size_t j = i + 1; j < palette.scopeColors.size(); ++j)
+			{
+				distinct = distinct && palette.scopeColors[i] != palette.scopeColors[j];
+			}
+		}
+
+		check (distinct, "the 32 oscilloscope colours are distinct");
+		check (opaque, "and fully opaque");
+		check (theme::scopeColor (0) == theme::scopeColor (32)
+				   && theme::scopeColor (-1) == theme::scopeColor (31),
+			   "scopeColor wraps in both directions");
+		check (theme::scopeTile() != theme::card(),
+			   "scopeTile is its own role, one shade deeper than the card");
+	}
+
+	theme::setTheme (theme::Id::light);
+}
+
 int main()
 {
 	const juce::ScopedJuceInitialiser_GUI init;
@@ -702,6 +821,8 @@ int main()
 	checkChannelNameLayout();
 	checkChannelGlyphMapping();
 	checkNoteNames();
+	checkScopeLayout();
+	checkScopePalette();
 	renderChannelGlyphSheet();
 
 	std::printf ("Result    : %s\n", (toybox::test::failures() == 0) ? "all checks passed" : "FAILURES");

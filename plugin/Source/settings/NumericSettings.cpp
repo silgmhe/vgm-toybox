@@ -42,6 +42,16 @@ const std::vector<NumericSetting>& numericSettings (void)
 		{ "fm.note", "settings.fm.note", "",
 		  fm::minFixedNote, fm::maxFixedNote, 1,
 		  fm::defaultFixedNote, "" },
+
+		// The oscilloscope's window and redraw rate. The labels carry their units through the
+		// suffix, so the page's value boxes read "33 ms" / "30 Hz" without a second formatting rule.
+		{ "scope.windowMs", "settings.oscilloscope.windowMs", "",
+		  scope::minWindowMs, scope::maxWindowMs, scope::windowStepMs,
+		  scope::defaultWindowMs, " ms" },
+
+		{ "scope.refreshHz", "settings.oscilloscope.refreshHz", "settings.oscilloscope.refreshHzTooltip",
+		  scope::minRefreshHz, scope::maxRefreshHz, scope::refreshStepHz,
+		  scope::defaultRefreshHz, " Hz" },
 	};
 
 	return table;

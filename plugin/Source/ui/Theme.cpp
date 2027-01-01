@@ -49,6 +49,19 @@ static const Palette kLight
 	/* scrollBarTrack    */ juce::Colour (0xffe9e9ef),
 	/* shadowTint        */ juce::Colour (0xff000000),
 	/* scrim             */ juce::Colour (0x59000000),
+	/* scopeTile         */ juce::Colour (0xfff3f4f8),
+	/* scopeGrid         */ juce::Colour (0xffdde0e8),
+	/* scopeColors       */ std::array<juce::Colour, 32>
+	{
+		juce::Colour (0xff1d6fe8), juce::Colour (0xff1e9a62), juce::Colour (0xff9a7b00), juce::Colour (0xffd23f57),
+		juce::Colour (0xff7a57e8), juce::Colour (0xff0e8a9e), juce::Colour (0xffc25b1a), juce::Colour (0xff833e21),
+		juce::Colour (0xff1d9a67), juce::Colour (0xff9529a3), juce::Colour (0xff76891a), juce::Colour (0xff255f93),
+		juce::Colour (0xffab2142), juce::Colour (0xff218326), juce::Colour (0xff481d9a), juce::Colour (0xffa37629),
+		juce::Colour (0xff1a8981), juce::Colour (0xff93257b), juce::Colour (0xff65ab21), juce::Colour (0xff213483),
+		juce::Colour (0xff9a291d), juce::Colour (0xff29a358), juce::Colour (0xff651a89), juce::Colour (0xff938f25),
+		juce::Colour (0xff2187ab), juce::Colour (0xff83214c), juce::Colour (0xff319a1d), juce::Colour (0xff3929a3),
+		juce::Colour (0xff894a1a), juce::Colour (0xff259374), juce::Colour (0xffab21aa), juce::Colour (0xff658321),
+	},
 };
 
 /** The dark palette, after One Dark.
@@ -109,6 +122,19 @@ static const Palette kDark
 	/* scrollBarTrack    */ juce::Colour (0xff343a44),
 	/* shadowTint        */ juce::Colour (0xff000000),
 	/* scrim             */ juce::Colour (0x59000000),
+	/* scopeTile         */ juce::Colour (0xff252a33),
+	/* scopeGrid         */ juce::Colour (0xff161a21),
+	/* scopeColors       */ std::array<juce::Colour, 32>
+	{
+		juce::Colour (0xff61afef), juce::Colour (0xff98c379), juce::Colour (0xffe5c07b), juce::Colour (0xffe06c75),
+		juce::Colour (0xffc678dd), juce::Colour (0xff56b6c2), juce::Colour (0xffd19a66), juce::Colour (0xffde9e54),
+		juce::Colour (0xff5fe7cf), juce::Colour (0xffe576d8), juce::Colour (0xffa7e44e), juce::Colour (0xff658ae2),
+		juce::Colour (0xffea7172), juce::Colour (0xff54de7b), juce::Colour (0xffae5fe7), juce::Colour (0xffe5d676),
+		juce::Colour (0xff4ecce4), juce::Colour (0xffe265a9), juce::Colour (0xff90ea71), juce::Colour (0xff5854de),
+		juce::Colour (0xffe78c5f), juce::Colour (0xff76e5bb), juce::Colour (0xffd74ee4), juce::Colour (0xffc8e265),
+		juce::Colour (0xff71aeea), juce::Colour (0xffde5471), juce::Colour (0xff5fe76a), juce::Colour (0xff9f76e5),
+		juce::Colour (0xffe4b14e), juce::Colour (0xff65e2dc), juce::Colour (0xffea71cc), juce::Colour (0xff94de54),
+	},
 };
 
 /** Message thread only (see setTheme), so this needs no lock: nothing else reads it. */

@@ -62,6 +62,10 @@ public:
 	/** A wavetable drag could not write its file; the editor owns the window that says so. */
 	std::function<void ()> onSampleDragFailed;
 
+	/** The oscilloscope card's gear button asked for its settings page; the editor owns the
+		settings overlay, so the request travels up as a value like the other window actions. */
+	std::function<void ()> onOpenScopeSettings;
+
 	void beginExport (const ExportOptions& options);
 
 	/** Which panel the content area is showing. The View menu and its Ctrl+1..3 map to this. */

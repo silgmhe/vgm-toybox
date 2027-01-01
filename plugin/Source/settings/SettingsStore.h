@@ -2,6 +2,8 @@
 
 #include "NumericSettings.h"
 
+#include "playback/TrackScope.h"
+
 #include <juce_data_structures/juce_data_structures.h>
 
 namespace toybox::settings
@@ -266,6 +268,33 @@ public:
 
 	/** Stores it, writes it, and tells every listener. */
 	void setRefreshHz (int hz);
+
+	/** **The Oscilloscope page's display preferences** - application-level, written to
+		settings.xml, never part of a project. The defaults and bounds live in
+		`SettingsDefaults.h` (`settings::scope`); the setters clamp and ignore invalid values.
+		None of these touches the audio path: `removeDc` is the display's mean removal, not the
+		mixer's audio DC blocker, and `normalise` only scales the drawing. */
+	int getScopeColumns (void) const;			// 0 = automatic, 1..5 fixed
+	void setScopeColumns (int columns);
+	int getScopeWindowMs (void) const;			// 10..100 ms
+	void setScopeWindowMs (int milliseconds);
+	playback::scope::TriggerMode getScopeTrigger (void) const;
+	void setScopeTrigger (playback::scope::TriggerMode mode);
+	playback::scope::ColorMode getScopeColorMode (void) const;
+	void setScopeColorMode (playback::scope::ColorMode mode);
+	int getScopeRefreshHz (void) const;		// 10..60 Hz
+	void setScopeRefreshHz (int hz);
+	bool getScopeRemoveDc (void) const;
+	void setScopeRemoveDc (bool remove);
+	bool getScopeNormalise (void) const;
+	void setScopeNormalise (bool normalise);
+
+	/** The spellings the file uses for the two oscilloscope enums; anything else reads back as
+		the default (`peak` / `family`), like `themeModeFromString` above. */
+	static juce::String toString (playback::scope::TriggerMode mode);
+	static playback::scope::TriggerMode triggerModeFromString (const juce::String& text);
+	static juce::String toString (playback::scope::ColorMode mode);
+	static playback::scope::ColorMode colorModeFromString (const juce::String& text);
 
 	/** The range the setting accepts is in `SettingsDefaults.h` (`settings::window`), with every
 		other preference default. It is not repeated here: the store, the slider and the engine all

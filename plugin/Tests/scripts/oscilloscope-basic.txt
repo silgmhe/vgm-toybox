@@ -1,0 +1,56 @@
+# The oscilloscope page as the harness can see it: empty state, one tile per track, the gear
+# button, and the combined-waveform fallback when the mixer is off.
+#
+# Run:  build\plugin\vgm_app_test plugin\Tests\scripts\oscilloscope-basic.txt
+#
+# Uses a repository asset (vrc7_song.nsf: six VRC7 FM channels plus five 2A03 channels), so the
+# script runs on CI as well as locally. The 19-track VRC7 rip in test_file/ is only an optional
+# manual check.
+
+size 1400 900
+
+# Nothing loaded yet: the page shows its empty state, no cards and no columns.
+menu invoke view.oscilloscope
+tick
+assert view.oscilloscope visible == true
+assert oscilloscope.settings visible == true
+assert engine scopeCards == 0
+assert engine scopeFallback == false
+assert engine scopeColumns == 0
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+
+# 11 tracks on a wide panel: the balanced automatic layout gives 4 columns x 3 rows.
+assert engine scopeCards == 11
+assert engine scopeFallback == false
+assert engine scopeColumns == 4
+
+# Let the transport render a few blocks while the scope page is visible: the tiles still carry
+# one card per track after capture starts.
+engine play
+host 0.1 playing
+host 0.2 playing
+host 0.3 playing
+tick
+assert engine scopeCards == 11
+assert engine scopeColumns == 4
+
+# Mixer off: no per-track capture, so the page degrades to one combined card plus the notice.
+click mixer.enable
+tick
+assert engine scopeFallback == true
+assert engine scopeCards == 1
+
+# And switching the mixer back on restores one card per track.
+click mixer.enable
+tick
+assert engine scopeFallback == false
+assert engine scopeCards == 11
+
+# Closing the song clears the page back to its empty state.
+menu invoke file.close
+tick
+assert engine scopeCards == 0
+assert engine scopeFallback == false
+assert engine scopeColumns == 0

@@ -14,6 +14,7 @@ namespace toybox::ui
 {
 
 class MixerPanel;
+class OscilloscopePanel;
 
 /** What an export did - see ExportReportOverlay.h. Declared rather than included so this header
 	stays as light as it is; the definition is needed only where the report is built. */
@@ -88,6 +89,10 @@ public:
 		is the same division as the export report above. */
 	std::function<void ()> onSampleDragFailed;
 
+	/** The oscilloscope card's gear button was pressed: open Settings on its oscilloscope page.
+		The panel itself does not know the settings overlay - the editor owns that. */
+	std::function<void ()> onOpenSettings;
+
 	/** Starts the export with the options the user chose - called back by the editor once its
 		options window has been confirmed. */
 	void beginExport (const ExportOptions& options);
@@ -118,7 +123,6 @@ public:
 
 private:
 	class KeyboardPanel;
-	class ScopePanel;
 
 	void timerCallback (void) override;
 
@@ -153,6 +157,11 @@ private:
 	*/
 	void refreshChipState (void);
 
+	/** The oscilloscope's per-frame refresh: runs while the oscilloscope page is visible, turns
+		per-track capture on and hands the frame to the panel. Symmetric to refreshChipState() and
+		called from the same two clocks (the timer and the headless `tick`). */
+	void refreshScope (void);
+
 	toybox::PlaybackEngine& engine;
 	ContentView current = ContentView::mixer;
 
@@ -165,7 +174,7 @@ private:
 
 	std::unique_ptr<MixerPanel> mixer;
 	std::unique_ptr<KeyboardPanel> keyboardPanel;
-	std::unique_ptr<ScopePanel> scopePanel;
+	std::unique_ptr<OscilloscopePanel> scopePanel;
 
 	std::unique_ptr<juce::FileChooser> waveChooser;
 

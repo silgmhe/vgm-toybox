@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 /** Shared colours and metrics of the plugin GUI.
@@ -95,6 +97,21 @@ struct Palette
 		knows and the palette does not.
 	*/
 	juce::Colour shadowTint, scrim;
+
+	/** The oscilloscope page (`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6).
+
+		`scopeTile` is the recessed tile background - always one shade *deeper* than `card`, both
+		the light grey in light and the darker surface in dark. `scopeGrid` is its border and grid
+		line (the darker line in dark, the lighter hairline in light).
+
+		`scopeColors` holds 32 distinct trace colours per theme. Slots 0..6 are the seven
+		`ChannelFamily` values in enum order (pulse, triangle, saw, noise, fm, wavetable, pcm);
+		"by chip" and "one colour per channel" cycle through all 32. The values are shared with
+		the prototype HTML and may later be reused by the keyboard page (see the memo of the
+		same date). Every component draws them only through `scopeColor()`.
+	*/
+	juce::Colour scopeTile, scopeGrid;
+	std::array<juce::Colour, 32> scopeColors;
 };
 
 /** The palette in force. Both are static, so this only ever picks one. */
@@ -141,6 +158,18 @@ inline juce::Colour scrollBarThumb (void)	{ return palette().scrollBarThumb; }
 inline juce::Colour scrollBarTrack (void)	{ return palette().scrollBarTrack; }
 inline juce::Colour shadowTint (void)		{ return palette().shadowTint; }
 inline juce::Colour scrim (void)			{ return palette().scrim; }
+
+// The oscilloscope page's colours (see Palette::scopeTile / scopeGrid / scopeColors).
+inline juce::Colour scopeTile (void)		{ return palette().scopeTile; }
+inline juce::Colour scopeGrid (void)		{ return palette().scopeGrid; }
+
+/** One of the 32 trace colours. The index wraps, so callers never have to clamp. */
+inline juce::Colour scopeColor (int index)
+{
+	const auto& colours = palette().scopeColors;
+	const int count = (int) colours.size();
+	return colours[(std::size_t) (((index % count) + count) % count)];
+}
 
 // --- metrics ------------------------------------------------------------------------
 inline constexpr int margin = 14;			// window border

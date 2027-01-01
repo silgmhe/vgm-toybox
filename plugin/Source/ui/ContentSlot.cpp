@@ -7,6 +7,7 @@
 #include "KeyboardLayout.h"
 #include "KeyboardRowLayout.h"
 #include "KeyboardRowPaint.h"
+#include "OscilloscopePanel.h"
 #include "Theme.h"
 #include "i18n/LanguageManager.h"
 #include "playback/PlaybackEngine.h"
@@ -1497,19 +1498,6 @@ private:
 };
 
 //==============================================================================
-class ContentSlot::ScopePanel : public juce::Component
-{
-public:
-	void paint (juce::Graphics& g) override
-	{
-		g.setColour (theme::secondaryText ());
-		g.setFont (juce::Font (juce::FontOptions (13.0f)));
-		g.drawText (toybox::i18n::tr ("visualiser.scopePlaceholder"), getLocalBounds (),
-					juce::Justification::centred, false);
-	}
-};
-
-//==============================================================================
 ContentSlot::ContentSlot (toybox::PlaybackEngine& engineToUse)
 	: engine (engineToUse)
 {
@@ -1544,7 +1532,14 @@ ContentSlot::ContentSlot (toybox::PlaybackEngine& engineToUse)
 		}
 	};
 
-	scopePanel = std::make_unique<ScopePanel> ();
+	scopePanel = std::make_unique<OscilloscopePanel> (engine);
+	scopePanel->onOpenSettings = [this]
+	{
+		if (onOpenSettings != nullptr)
+		{
+			onOpenSettings();
+		}
+	};
 
 	addAndMakeVisible (*mixer);
 	addChildComponent (*keyboardPanel);
@@ -1566,6 +1561,7 @@ ContentSlot::~ContentSlot (void)
 
 	stopTimer ();
 	engine.setStateCaptureWanted (false);
+	engine.setTrackScopeWanted (false);
 }
 
 void ContentSlot::setView (ContentView view)
@@ -1583,6 +1579,7 @@ void ContentSlot::setView (ContentView view)
 
 	// The capture is only worth running for the panel that is showing.
 	engine.setStateCaptureWanted (view == ContentView::keyboard);
+	engine.setTrackScopeWanted (view == ContentView::oscilloscope);
 
 	if (view == ContentView::keyboard)
 	{
@@ -1794,14 +1791,17 @@ void ContentSlot::refresh (void)
 	// **The keyboard's frame comes from here too**, not only from the timer: the headless harness
 	// has no message loop to run a `Timer`, and a harness that cannot see a channel cannot be used
 	// to check one. Idempotent - a second capture in the same frame replaces the same snapshot.
-	refreshChipState ();
+	refreshChipState();
+
+	// The same split for the oscilloscope: refresh() is what the headless `tick` reaches.
+	refreshScope();
 }
 
 void ContentSlot::refreshLanguage (void)
 {
 	if (mixer != nullptr) { mixer->refreshLanguage (); }
 	if (keyboardPanel != nullptr) { keyboardPanel->refreshLanguage (); }
-	if (scopePanel != nullptr) { scopePanel->repaint (); }
+	if (scopePanel != nullptr) { scopePanel->refreshLanguage (); }
 }
 
 void ContentSlot::songChanged (void)
@@ -1821,6 +1821,8 @@ void ContentSlot::songChanged (void)
 		keyboardPanel->setSnapshot (snapshot);
 		keyboardPanel->repaint ();
 	}
+
+	if (scopePanel != nullptr) { scopePanel->songChanged (); }
 }
 
 void ContentSlot::paint (juce::Graphics& g)
@@ -1875,6 +1877,26 @@ void ContentSlot::timerCallback (void)
 	}
 
 	refreshChipState ();
+	refreshScope ();
+}
+
+void ContentSlot::refreshScope (void)
+{
+	if (current != ContentView::oscilloscope || scopePanel == nullptr || ! scopePanel->isVisible ())
+	{
+		return;
+	}
+
+	// The same visibility rule as refreshChipState(): the headless harness has no peer, so
+	// isShowing() is always false there; isVisible() is the flag that matters.
+	if (! isVisible ())
+	{
+		engine.setTrackScopeWanted (false);
+		return;
+	}
+
+	engine.setTrackScopeWanted (true);
+	scopePanel->refresh ();
 }
 
 void ContentSlot::refreshChipState (void)

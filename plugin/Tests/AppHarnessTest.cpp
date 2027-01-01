@@ -55,6 +55,7 @@
 #include "Standalone/StandaloneHooks.h"
 #include "i18n/LanguageManager.h"
 #include "settings/SettingsStore.h"
+#include "ui/OscilloscopePanel.h"
 #include "ui/UiFont.h"
 #include "UiSnapshot.h"
 
@@ -1129,6 +1130,40 @@ private:
 			return;
 		}
 
+		// `assert engine scopeCards / scopeColumns / scopeFallback` read the oscilloscope panel's
+		// own numbers. The panel is a component in the tree (id view.oscilloscope), so the harness
+		// asks the same object the painting code uses instead of keeping a second count.
+		if (tokens[1] == "engine"
+			&& (tokens[2] == "scopeCards" || tokens[2] == "scopeColumns" || tokens[2] == "scopeFallback"))
+		{
+			auto* panel = dynamic_cast<toybox::ui::OscilloscopePanel*> (findByID (editor, "view.oscilloscope"));
+
+			if (panel == nullptr)
+			{
+				report (false, "assert engine " + tokens[2] + ": no oscilloscope panel");
+				return;
+			}
+
+			juce::String actual;
+
+			if (tokens[2] == "scopeCards")
+			{
+				actual = juce::String (panel->trackCardCount());
+			}
+			else if (tokens[2] == "scopeColumns")
+			{
+				actual = juce::String (panel->columnCount());
+			}
+			else
+			{
+				actual = panel->isFallback() ? "true" : "false";
+			}
+
+			report (fieldMatches (actual, tokens[3], tokens[4]),
+					"engine." + tokens[2] + " " + tokens[3] + " '" + tokens[4] + "'   (was: " + actual + ")");
+			return;
+		}
+
 		// `assert menu.<entry> <field> <op> <value>` reads the menu, which is data rather than a
 		// component - that is what makes "the tick follows the page" a text assertion
 		if (tokens[1].startsWith ("menu."))
@@ -1216,6 +1251,7 @@ private:
 		std::printf ("            typeface is a Label/TextEditor; @systemUI resolves to the platform face\n");
 		std::printf ("            checked enabled label             (menu entries, as menu.<entryId>)\n");
 		std::printf ("    assert engine position <op> <value>   the transport, in seconds\n");
+		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback <op> <value>   the oscilloscope panel\n");
 		std::printf ("    ops: == != contains ~= (~= is numeric, within 0.05 = one block of slack)\n");
 	}
 

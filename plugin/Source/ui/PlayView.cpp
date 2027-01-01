@@ -52,6 +52,14 @@ PlayView::PlayView (toybox::PlaybackEngine& playback, bool syncAvailable)
 			onExportOptions ();
 		}
 	};
+
+	contentSlot.onOpenSettings = [this]
+	{
+		if (onOpenScopeSettings != nullptr)
+		{
+			onOpenScopeSettings ();
+		}
+	};
 }
 
 void PlayView::beginExport (const ExportOptions& options)

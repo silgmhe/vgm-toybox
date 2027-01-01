@@ -510,4 +510,33 @@ void drawDcBlockGlyph (juce::Graphics& g, juce::Rectangle<float> iconArea, juce:
 										iconArea.getWidth (), 0.8f));
 }
 
+void drawSettingsGlyph (juce::Graphics& g, juce::Rectangle<float> iconArea, juce::Colour colour)
+{
+	// A cog drawn as strokes rather than a filled polygon: a solid gear turns into a blob at the
+	// 16-20 px an icon button gives it. The ring, the eight teeth and the hub are the fewest
+	// shapes that still read as "settings" at that size.
+	g.setColour (colour);
+
+	const float side = juce::jmin (iconArea.getWidth (), iconArea.getHeight ());
+	const float cx = iconArea.getCentreX ();
+	const float cy = iconArea.getCentreY ();
+	const float thickness = juce::jmax (1.1f, side * 0.085f);
+	const float ringRadius = side * 0.28f;
+	const float toothOuter = side * 0.48f;
+	const float hubRadius = side * 0.11f;
+
+	g.drawEllipse (cx - ringRadius, cy - ringRadius, ringRadius * 2.0f, ringRadius * 2.0f, thickness);
+
+	for (int i = 0; i < 8; ++i)
+	{
+		const float angle = (float) i * juce::MathConstants<float>::twoPi / 8.0f;
+		const float dx = std::cos (angle);
+		const float dy = std::sin (angle);
+		g.drawLine (cx + dx * ringRadius, cy + dy * ringRadius,
+					cx + dx * toothOuter, cy + dy * toothOuter, thickness);
+	}
+
+	g.drawEllipse (cx - hubRadius, cy - hubRadius, hubRadius * 2.0f, hubRadius * 2.0f, thickness * 0.9f);
+}
+
 } // namespace toybox::ui
