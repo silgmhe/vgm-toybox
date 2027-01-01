@@ -3,7 +3,7 @@
 > 日期：2026-12-31
 > 分支：`feature/gym-visualisation`（基于 `master` `978d2a5`）
 > 范围：`libvgm` 后端已支持的 `.gym`（GYM / GYMX，YM2612 + SN76489）；目标与 VGM/VGZ、S98、DRO 同等的可视化、MIDI、波表与采样导出能力
-> 状态：**已交付**（2026-12-31，实现提交 `8415d6a`、`a509f46`、`c0a0d5a`；M0–M4 完成；D1–D8 均按推荐采纳，决策记录与落地区别见 `docs/desgin/2026-12-31-gym-visualisation.md` §4/§9/§11）
+> 状态：**已交付**（2026-12-31，实现提交 `8415d6a`、`a509f46`、`c0a0d5a`、`8780d41`；交付后修复 `968895a`、`8b3477f`；M0–M4 完成；D1–D8 均按推荐采纳，决策记录与落地区别见 `docs/desgin/2026-12-31-gym-visualisation.md` §4/§9/§11）
 > 基线（`master` `978d2a5` 实测）：`vgm_chip_test` 1336 OK / 0 FAIL；`ctest` 58 项；`uv run --project tools pytest` 48 passed
 
 ## 0. 结论先行
@@ -258,6 +258,8 @@ GYM 没有 `ir.roms`，也没有 `dacSeeks`。建议的改动**只有 `bankFor` 
 
 ## 6. 需要一起拍板的问题
 
+> 均已于 2026-12-31 确认并采纳（D1–D8），结论见 `docs/desgin/2026-12-31-gym-visualisation.md` §4；此处保留原始问题与推荐。
+
 1. **时基：60 Hz 帧还是 44 100 tick 网格？**
    - 推荐：`SongIr.tickRate = 44100.0`，每帧换算为 735 tick，PCM 在帧内按 libvgm 公式摊开。
    - 理由：`dac::Sampler::kSeparationSamples = 512`（`Ym2612DacSampler.h:27`）与 `OpnDecoder::kDacRateGap = 64`（`OpnDecoder.cpp:386`）都按 44.1 kHz tick 设计；若沿用原生 60 Hz，同帧多个 `0x2A` 写会共享同一个 tick（`dt == 0` 被 `pushDac` 丢弃），`dacBytesPerSecond` 会算成约 60 B/s 而不是 8～11 kHz，`kSeparationSamples` 又会变成 8.5 秒。而且文件本身每帧有 N 个字节摊在 735 个采样上，回成 60 Hz 是丢失信息。
@@ -295,12 +297,14 @@ GYM 没有 `ir.roms`，也没有 `dacSeeks`。建议的改动**只有 `bankFor` 
 
 ## 8. 建议里程碑（调研队列）
 
+> 本节是调研阶段的里程碑队列，与交付时的拆分（设计文档 §9 的 M0–M4）不同；最终状态以设计文档 §9/§11 为准：全部完成。
+
 | 阶段 | 内容 | 可数验收 | 状态 |
 |---|---|---|---|
-| M1 | `GymCommandReader` + `GymSongLoader`：GYMX/raw、zlib、命令、帧→44100、频率补全、PCM 帧内摊开与门控、边界拒绝；`Tests/formats/GymLoaderTest.cpp` 单测 | 新增断言覆盖头/命令/计时/补全/摊开/门控/损坏输入；`vgm_chip_test` 既有 1336 条全过 | 未开始 |
-| M2 | `SongIrLoader` 的 `FCC_GYM` 行 + `dac::bankFor` stream-as-bank + DAC 表/采集器单测 | `vgm_mixer_test` 加载真实 GYM：`canEmitMidi yes`、11 轨、`[4.8]` 11 通道；`dac::buildTable` 对 GYM 与 VGM 两种 IR 各有断言 | 未开始 |
-| M3 | `make_gym_song.py` + `gym_song.gym` 资产 + CMake `engine.gym` + `PlaybackEngineTest`（`expectsMidi`、`.gym` 容差、资产音符/样本断言）+ `tools/tests` 后缀 | `ctest` 58→59 全过；`pytest` 48→49 全过（新增 `gym` 生成器与资产逐字节一致） | 未开始 |
-| M4 | 6 首语料冒烟 + 全量验证 + 研究/设计/活文档回写（去掉"GYM 不支持"的表述） | 6/6 加载、MIDI、快照、无崩溃；`toybox-build --test` 与全量 `ctest` 全过；文档状态回写 | 未开始 |
+| M1 | `GymCommandReader` + `GymSongLoader`：GYMX/raw、zlib、命令、帧→44100、频率补全、PCM 帧内摊开与门控、边界拒绝；`Tests/formats/GymLoaderTest.cpp` 单测 | 新增断言覆盖头/命令/计时/补全/摊开/门控/损坏输入；`vgm_chip_test` 既有 1336 条全过 | 完成 |
+| M2 | `SongIrLoader` 的 `FCC_GYM` 行 + `dac::bankFor` stream-as-bank + DAC 表/采集器单测 | `vgm_mixer_test` 加载真实 GYM：`canEmitMidi yes`、11 轨、`[4.8]` 11 通道；`dac::buildTable` 对 GYM 与 VGM 两种 IR 各有断言 | 完成 |
+| M3 | `make_gym_song.py` + `gym_song.gym` 资产 + CMake `engine.gym` + `PlaybackEngineTest`（`expectsMidi`、`.gym` 容差、资产音符/样本断言）+ `tools/tests` 后缀 | `ctest` 58→59 全过；`pytest` 48→49 全过（新增 `gym` 生成器与资产逐字节一致） | 完成（另增 `gym_dac_long.gym` 与 `engine.gym-dac-long`，见设计 §11 交付后修复） |
+| M4 | 6 首语料冒烟 + 全量验证 + 研究/设计/活文档回写（去掉"GYM 不支持"的表述） | 6/6 加载、MIDI、快照、无崩溃；`toybox-build --test` 与全量 `ctest` 全过；文档状态回写 | 完成 |
 
 ## 9. 附：与 GYM 相关的关键代码位置
 

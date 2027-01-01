@@ -3,7 +3,7 @@
 > 日期：2026-12-31
 > 分支：`feature/gym-visualisation`（基于 `master` `978d2a5`）
 > 关联调研：`docs/research/2026-12-31-gym-visualisation.md`（格式事实、libvgm 行号、语料实测与决策清单）
-> 状态：**设计完成，决策已确认（D1–D8 全部采纳推荐），待实施**
+> 状态：**已交付**（2026-12-31；M0–M4 完成，提交 `8415d6a`、`a509f46`、`c0a0d5a`、`8780d41`；交付后修复 `968895a`、`8b3477f`；本地最终基线 `vgm_chip_test` 1472 OK / 0 FAIL、`ctest` 60/60、`uv run --project tools pytest` 49 passed；落地与验证见 §11）
 > 基线（`master` `978d2a5` 实测）：`vgm_chip_test` 1336 OK / 0 FAIL；`ctest` 58 项；`uv run --project tools pytest` 48 passed；真实语料 `test_file/gym` 6 首
 > 目标呈现：**尽量与 Sega Genesis 的 VGM/VGZ 一致**——同样的 YM2612 `FM 1..6` + `DAC` 与 SEGA PSG `1..3` + `Noise` 轨道、键盘页音色/波形、混音条、MIDI 音符、波形与采样导出；差异只来自格式本身没有的信息（无样本目录、无波表内存、无 `0xE0` 寻址表）
 
@@ -340,7 +340,8 @@ GYM 接入后不写任何 UI 代码；呈现完全走 VGM 的 YM2612/SN76489 同
 | M1 DAC 表扩展 | `dac::bankFor` 无 PCM 块时的 stream-as-bank + `buildTable` 传设备 + 单测（GYM 式 IR 与 VGM ROM 回归） | 新断言全过；`vgm_chip_test` 既有 1336 条不回归；VGM `dac.vgm` 输出不变 | **完成**（`8415d6a`；`ExportTest::testDacStreamBank` 22 条断言，VGM 行为不变） |
 | M2 格式层与分派 | `GymCommandReader.{h,cpp}`、`GymSongLoader.{h,cpp}`、`SongIrLoader` 的 `FCC_GYM` 行、CMake 加载器列表/zlib、`Tests/formats/GymLoaderTest.cpp`、`runGymTests()` | reader/loader 单测覆盖 §5.1 全矩阵；`vgm_chip_test` 0 FAIL；`vgm_mixer_test` 对真实 GYM：`canEmitMidi yes`、11 轨、`[4.8]` 11 通道 | **完成**（`a509f46`；`vgm_chip_test` 1470 OK / 0 FAIL，新增 112 条；`Stage Clear.gym` 报 `canEmitMidi yes` 与 11 通道快照） |
 | M3 资产与集成 | `make_gym_song.py` + `gym_song.gym` + `gym` 键 + `.gym` 后缀；CMake `engine.gym`；`PlaybackEngineTest`（`expectsMidi`、`.gym` 容差、资产音符/轨道/样本断言） | `gym_song.gym` 通过：11 轨、FM A4@0.00、PSG A4@0.50、DAC 样本 0/1@0.10/0.50、2 个采样名称/长度正确、`canEmitMidi yes`、快照合规；`ctest` 58→59 全过；`pytest` 48→49 全过且资产逐字节一致 | **完成**（`c0a0d5a`；`engine.gym` 通过，`ctest` 59 项、`pytest` 49 passed；资产中 PSG 分频移到帧 0，见 §11） |
-| M4 语料、验证与文档 | 6 首 `test_file/gym` 手动冒烟；干净构建 + 全量 `ctest`；回写调研/设计状态与活文档 | 6/6 加载、`canEmitMidi yes`、11 通道快照、采样段数符合调研 §4、无崩溃；`toybox-build --test` 全过；文档无 "GYM 不支持" 过时表述 | **完成**（本文件所在提交；6/6 通过，`toybox-build --no-deploy --test` 全过，`ctest` 59/59） |
+| M4 语料、验证与文档 | 6 首 `test_file/gym` 手动冒烟；干净构建 + 全量 `ctest`；回写调研/设计状态与活文档 | 6/6 加载、`canEmitMidi yes`、11 通道快照、采样段数符合调研 §4、无崩溃；`toybox-build --test` 全过；文档无 "GYM 不支持" 过时表述 | **完成**（`8780d41`；6/6 通过，`toybox-build --no-deploy --test` 全过，`ctest` 59/59；交付后修复见下一行） |
+| 交付后修复 | DAC 长段拖拽导出（`968895a`）；审查修复（`8b3477f`：raw 启发式窗口对齐 libvgm 的 `0x200`、latch 注释与不可达分支、拒绝原因断言） | 最终 `vgm_chip_test` 1472 OK / 0 FAIL；`ctest` 60/60；`pytest` 49 passed；审查记录 `docs/review/2027-01-01-gym-visualisation-review.md` | **完成**（2027-01-01） |
 
 ## 10. 风险与缓解
 
@@ -365,7 +366,7 @@ GYM 接入后不写任何 UI 代码；呈现完全走 VGM 的 YM2612/SN76489 同
 - `8415d6a` `feat(dac): build the DAC bank from stream bytes when a song has no PCM block`（M1）
 - `a509f46` `feat(gym): read Genecyst GYM streams into SongIr`（M2；含 `SongIrLoader` 表项、CMake 与单测）
 - `c0a0d5a` `feat(gym): add gym_song.gym asset and end-to-end integration checks`（M3；含 `PlaybackEngineTest` 与 `engine.gym`）
-- 本设计/调研/活文档回写所在提交（M4）
+- `8780d41` `docs(gym): record the delivered GYM feature and update live documentation`（M4）
 
 **与设计的差异**
 
@@ -384,10 +385,16 @@ GYM 接入后不写任何 UI 代码；呈现完全走 VGM 的 YM2612/SN76489 同
 - 真实语料 `test_file/gym` 6 首：`vgm_mixer_test <file> 1` 全部 **`Result : all checks passed`**，均为 11 轨、`canEmitMidi yes`、`[4.8]` 11 通道快照；`vgm_app_test` 的 `samples` 命令核对采样段数：`00` 0、`01-Konami` 0、`02-Locked` 1、`06-Crunchy` 37、`11-Eat` 97、`Stage Clear` 2，与调研 §4 一致。
 - `Stage Clear.gym` 的 `[4]` seek 在 `.gym` 0.012 s 容差下通过；6 首全部通过 `[3]` 等增益求和。
 - 加载耗时：`11-Eat My Shorts.gym`（3.8 MB、1.27 M 写、97 段）`vgm_mixer_test` 报告 `Loaded in 747.5 ms`，在可接受范围；未见重复解析。
-- **未做**：自动化不启动 GUI；界面/面板与键盘页的 Sega Genesis VGM 对照呈现留待用户实际打开确认（代码路径与 VGM 的 YM2612/SN76489 相同，`captureState` 已在 `vgm_mixer_test` 的 `[4.8]` 验证）。
+- **GUI 确认**：自动化不启动 GUI；用户于 2027-01-01 用本地 `dist` 构建实际打开 GYM 测试：键盘页 FM 模型（patch 波形）拖拽导出正常；DAC 行拖拽导出发现速度过快（菜单导出正常），修复（`968895a`）后确认“没问题了”。代码路径与 VGM 的 YM2612/SN76489 相同，`captureState` 已在 `vgm_mixer_test` 的 `[4.8]` 验证。
 
-**交付后修复（2026-01-01）：DAC 长段拖拽导出变快**
+**交付后修复（2027-01-01，`968895a`）：DAC 长段拖拽导出变快**
 
 - 现象：FM 行拖拽导出正常，DAC 行从键盘页拖出的采样比菜单 File → Export 快到 1–30 倍（用户实测 GYM）。
 - 根因：`LibvgmTrackPlayer::applyDacHit` 把行 `wave` 抽稀到 8 192 点供绘制，但 `sampleRate` 仍按整段长度计算；拖拽走 `writeSampleWav`，文件时长 = `wave.size() / sampleRate`，而菜单导出走收集器的完整 `DecodedSample`。GYM 的 DAC 段普遍超过 8 192 字节（`02-Locked` 235,592、`06` 最大 81,633、`11-Eat` 最大 267,758）。
 - 修复：`applyDacHit` 保留整段击打的 `wave`（绘制层已有 `decimateForDisplay` 均匀抽样），拖拽与菜单导出读同一份完整字节与速率；新增 `gym_dac_long.gym`（10,000 字节连续 DAC 段）与 `engine.gym-dac-long` 回归断言 DAC 行 `wave->size() == 10000` 且 `sampleRate` 与批量样本一致（`ctest` 59 → 60 项）。
+
+**审查修复（2027-01-01，`8b3477f`；记录见 `docs/review/2027-01-01-gym-visualisation-review.md`）**
+
+- raw GYM 的启发式窗口改为 `min(imageSize, 0x200)`，与 `GYMPlayer::PlayerCanLoadFile` 实际看到的前 `0x200` 字节一致（`gymplayer.cpp:90-96`、`DataLoader.c:32-34,77-82`）；补“窗口内合法、尾部 `0x03 0x3F`”用例与两条拒绝原因断言；删掉 `GymSongLoader` 中不可达的 `index >= count` 分支；尾随帧注释与 §3.2 对齐。
+- 同步修正本文与两份 DAC 设计文档的修复日期（2026-01-01 → 2027-01-01）、调研文档状态/里程碑表与最终测试数。
+- 验证：`vgm_chip_test` 1472 OK / 0 FAIL（新增 2 条断言）；`ctest` 60/60；`uv run --project tools pytest` 49 passed。
