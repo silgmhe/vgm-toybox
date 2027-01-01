@@ -335,6 +335,10 @@ public:
 	bool isTrackMuted (size_t trackIndex) const;
 	void setTrackSolo (size_t trackIndex, bool shouldBeSoloed);
 	bool isTrackSoloed (size_t trackIndex) const;
+	/** True when the track is heard after mute/solo: `!muted && !(anySolo && !soloed)` (D14).
+		The mix, MIDI and the scope display share this one rule. Chip-card mutes live in the
+		backend and are deliberately not part of it. */
+	bool isTrackAudible (size_t trackIndex) const;
 	/** Peak level of the track's isolated output in the last rendered block (0 = L, 1 = R). */
 	float getTrackPeak (size_t trackIndex, int channel) const;
 	/** Peak level of the final mix in the last rendered block (0 = L, 1 = R). */
@@ -419,6 +423,13 @@ public:
 				 playback::MidiBlockSink* midiSink = nullptr);
 
 private:
+	/** The single mute/solo audibility rule (D14): the audio mix, MIDI routing and the scope's
+		display decision all call this instead of spelling out the combination again. */
+	static bool trackIsAudible (bool muted, bool soloed, bool anySolo) noexcept
+	{
+		return ! muted && ! (anySolo && ! soloed);
+	}
+
 	struct TrackState
 	{
 		std::atomic<float> gain { 1.0f };

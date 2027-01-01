@@ -412,7 +412,8 @@ private:
 
 	Every control here is a display preference of the oscilloscope page; none touches the audio
 	path or the mixer. "Remove DC offset" is the display's per-window mean removal, not the mixer
-	card's audio DC blocker, and "Normalise amplitude" only scales the drawing. The mixer switch
+	card's audio DC blocker, and "Normalise amplitude" only scales the drawing. It also owns the
+	two per-notch wheel-step percentages and what muted/solo-excluded tiles draw. The mixer switch
 	and the audio DC blocker deliberately stay on the mixer card (D12).
 */
 class OscilloscopeSettingsPage : public View
@@ -434,6 +435,8 @@ private:
 	juce::ComboBox columnsBox;
 	juce::Label windowCaption;
 	juce::Slider windowSlider;
+	juce::Label windowWheelCaption;
+	juce::Slider windowWheelSlider;
 	juce::Label triggerCaption;
 	juce::ComboBox triggerBox;
 	juce::Label colorCaption;
@@ -444,6 +447,11 @@ private:
 	juce::Label removeDcHint;
 	juce::ToggleButton normaliseButton;
 	juce::Label normaliseHint;
+	juce::Label amplitudeWheelCaption;
+	juce::Slider amplitudeWheelSlider;
+	juce::Label mutedDisplayCaption;
+	juce::ComboBox mutedDisplayBox;
+	juce::Label mutedDisplayHint;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OscilloscopeSettingsPage)
 };

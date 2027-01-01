@@ -28,9 +28,12 @@ assert settings.language.rescan text contains 重新扫描
 # captions are refreshed by refreshLanguage(), not frozen at construction.
 assert settings.oscilloscope.columns text == 自动
 assert settings.oscilloscope.trigger text == 峰值
-assert settings.oscilloscope.colorMode text == 按通道类型
+assert settings.oscilloscope.colorMode text == 每个通道独立颜色
 assert settings.oscilloscope.removeDc text == "去直流（显示）"
 assert settings.oscilloscope.normalise text == 幅度归一化
+assert settings.oscilloscope.mutedDisplay text == "归零（平直线）"
+assert settings.oscilloscope.windowWheelStep value ~= 25
+assert settings.oscilloscope.amplitudeWheelStep value ~= 25
 
 # 2 = 简体中文 (my-chinese) - the external file wins for the keys it has ...
 set settings.language.select 2
@@ -50,6 +53,8 @@ assert menu.file.open label contains Open
 assert settings.language.source text contains Built-in
 assert settings.oscilloscope.trigger text == "Peak speed"
 assert settings.oscilloscope.removeDc text == "Remove DC offset (display)"
+assert settings.oscilloscope.colorMode text == "One colour per channel"
+assert settings.oscilloscope.mutedDisplay text == "Flat line (zero)"
 
 # **The View menu keeps its entries across a language switch.** It is built from the content-view
 # registry; a switch used to refill it from the window's page names instead - one page - so it collapsed

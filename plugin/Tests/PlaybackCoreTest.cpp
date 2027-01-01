@@ -1136,12 +1136,30 @@ int main (int /*argc*/, char* /*argv*/[])
 			   "scope.refreshHz defaults to 30 Hz");
 		check (settings.getScopeRemoveDc(), "scope.removeDc defaults on");
 		check (! settings.getScopeNormalise(), "scope.normalise defaults off");
+		check (settings.getScopeMutedDisplay() == toybox::playback::scope::MutedDisplayMode::zero,
+			   "scope.mutedDisplay defaults to zero (flat line)");
+		check (settings.getScopeWindowWheelStep() == scope::defaultWheelStepPercent,
+			   "scope.windowWheelStep defaults to 25 percent");
+		check (settings.getScopeAmplitudeWheelStep() == scope::defaultWheelStepPercent,
+			   "scope.amplitudeWheelStep defaults to 25 percent");
 
 		const auto* windowSetting = numericSetting ("scope.windowMs");
+		const auto* windowStepSetting = numericSetting ("scope.windowWheelStep");
+		const auto* amplitudeStepSetting = numericSetting ("scope.amplitudeWheelStep");
 		const auto* scopeRateSetting = numericSetting ("scope.refreshHz");
 		const auto* keyboardRateSetting = numericSetting ("keyboard.refreshHz");
 		check (windowSetting != nullptr && juce::String (windowSetting->suffix) == " ms",
 			   "scope.windowMs carries the ms suffix in the numeric settings table");
+		check (windowStepSetting != nullptr && juce::String (windowStepSetting->suffix) == " %"
+				   && windowStepSetting->minimum == scope::minWheelStepPercent
+				   && windowStepSetting->maximum == scope::maxWheelStepPercent
+				   && windowStepSetting->step == scope::wheelStepPercentStep,
+			   "scope.windowWheelStep is a 5..100 percent slider with step 5 and a % suffix");
+		check (amplitudeStepSetting != nullptr && juce::String (amplitudeStepSetting->suffix) == " %"
+				   && amplitudeStepSetting->minimum == scope::minWheelStepPercent
+				   && amplitudeStepSetting->maximum == scope::maxWheelStepPercent
+				   && amplitudeStepSetting->step == scope::wheelStepPercentStep,
+			   "scope.amplitudeWheelStep is a 5..100 percent slider with step 5 and a % suffix");
 		check (scopeRateSetting != nullptr && juce::String (scopeRateSetting->suffix) == " Hz",
 			   "scope.refreshHz carries the Hz suffix");
 		check (keyboardRateSetting != nullptr && juce::String (keyboardRateSetting->suffix) == " Hz",
@@ -1193,6 +1211,32 @@ int main (int /*argc*/, char* /*argv*/[])
 		check (! settings.getScopeRemoveDc(), "scope.removeDc round-trips");
 		settings.setScopeNormalise (true);
 		check (settings.getScopeNormalise(), "scope.normalise round-trips");
+
+		settings.setScopeMutedDisplay (toybox::playback::scope::MutedDisplayMode::freeze);
+		check (settings.getScopeMutedDisplay() == toybox::playback::scope::MutedDisplayMode::freeze,
+			   "scope.mutedDisplay round-trips freeze");
+		check (toybox::settings::SettingsStore::settingsFile().loadFileAsString().contains ("scope.mutedDisplay"),
+			   "scope.mutedDisplay reaches the file");
+
+		settings.setScopeWindowWheelStep (40);
+		check (settings.getScopeWindowWheelStep() == 40, "scope.windowWheelStep round-trips");
+		check (toybox::settings::SettingsStore::settingsFile().loadFileAsString().contains ("scope.windowWheelStep"),
+			   "scope.windowWheelStep reaches the file");
+		settings.setScopeWindowWheelStep (500);
+		check (settings.getScopeWindowWheelStep() == scope::maxWheelStepPercent,
+			   "scope.windowWheelStep clamps to 100 percent");
+		settings.setScopeWindowWheelStep (0);
+		check (settings.getScopeWindowWheelStep() == scope::minWheelStepPercent,
+			   "and to 5 percent below");
+
+		settings.setScopeAmplitudeWheelStep (15);
+		check (settings.getScopeAmplitudeWheelStep() == 15, "scope.amplitudeWheelStep round-trips");
+		settings.setScopeAmplitudeWheelStep (1000);
+		check (settings.getScopeAmplitudeWheelStep() == scope::maxWheelStepPercent,
+			   "scope.amplitudeWheelStep clamps to 100 percent");
+		settings.setScopeAmplitudeWheelStep (1);
+		check (settings.getScopeAmplitudeWheelStep() == scope::minWheelStepPercent,
+			   "and to 5 percent below");
 	}
 
 	{
@@ -1223,6 +1267,17 @@ int main (int /*argc*/, char* /*argv*/[])
 				   && Settings::toString (ColorMode::track) == "track"
 				   && Settings::toString (ColorMode::family) == "family",
 			   "the colour mode writes its readable spelling");
+
+		using MutedDisplayMode = toybox::playback::scope::MutedDisplayMode;
+		check (Settings::mutedDisplayFromString ("zero") == MutedDisplayMode::zero
+				   && Settings::mutedDisplayFromString ("freeze") == MutedDisplayMode::freeze,
+			   "every stored muted-display spelling reads back");
+		check (Settings::mutedDisplayFromString ("something else") == MutedDisplayMode::zero
+				   && Settings::mutedDisplayFromString ("") == MutedDisplayMode::zero,
+			   "an unknown or empty muted-display spelling falls back to zero");
+		check (Settings::toString (MutedDisplayMode::zero) == "zero"
+				   && Settings::toString (MutedDisplayMode::freeze) == "freeze",
+			   "the muted-display mode writes its readable spelling");
 	}
 
 	// A hand-edited file with invalid oscilloscope values: out-of-range numbers clamp on read,
@@ -1240,6 +1295,9 @@ int main (int /*argc*/, char* /*argv*/[])
 				   "  <VALUE name=\"scope.columns\" val=\"99\"/>\n"
 				   "  <VALUE name=\"scope.windowMs\" val=\"999\"/>\n"
 				   "  <VALUE name=\"scope.refreshHz\" val=\"1\"/>\n"
+				   "  <VALUE name=\"scope.mutedDisplay\" val=\"bogus\"/>\n"
+				   "  <VALUE name=\"scope.windowWheelStep\" val=\"999\"/>\n"
+				   "  <VALUE name=\"scope.amplitudeWheelStep\" val=\"1\"/>\n"
 				   "  <VALUE name=\"keyboard.refreshHz\" val=\"1\"/>\n"
 				   "  <VALUE name=\"ui.refreshHz\" val=\"55\"/>\n"
 				   "</PROPERTIES>\n"),
@@ -1248,9 +1306,13 @@ int main (int /*argc*/, char* /*argv*/[])
 		check (settings.getScopeTrigger() == TriggerMode::peak
 				   && settings.getScopeColorMode() == ColorMode::track,
 			   "invalid stored enum spellings fall back to peak and track");
+		check (settings.getScopeMutedDisplay() == toybox::playback::scope::MutedDisplayMode::zero,
+			   "an invalid stored muted-display spelling falls back to zero");
 		check (settings.getScopeColumns() == toybox::settings::scope::maxColumns
 				   && settings.getScopeWindowMs() == toybox::settings::scope::maxWindowMs
-				   && settings.getScopeRefreshHz() == toybox::settings::scope::minRefreshHz,
+				   && settings.getScopeRefreshHz() == toybox::settings::scope::minRefreshHz
+				   && settings.getScopeWindowWheelStep() == toybox::settings::scope::maxWheelStepPercent
+				   && settings.getScopeAmplitudeWheelStep() == toybox::settings::scope::minWheelStepPercent,
 			   "out-of-range stored oscilloscope numbers clamp on read");
 		check (settings.getKeyboardRefreshHz() == toybox::settings::keyboard::minRefreshHz,
 			   "the old ui.refreshHz key is ignored; the keyboard rate comes from keyboard.refreshHz");
@@ -1280,7 +1342,12 @@ int main (int /*argc*/, char* /*argv*/[])
 			"settings.oscilloscope.colorMode.track", "settings.oscilloscope.refreshHz",
 			"settings.oscilloscope.refreshHzTooltip", "settings.oscilloscope.removeDc",
 			"settings.oscilloscope.removeDcHint", "settings.oscilloscope.normalise",
-			"settings.oscilloscope.normaliseHint"
+			"settings.oscilloscope.normaliseHint",
+			"settings.oscilloscope.windowWheelStep", "settings.oscilloscope.windowWheelStepTooltip",
+			"settings.oscilloscope.amplitudeWheelStep", "settings.oscilloscope.amplitudeWheelStepTooltip",
+			"settings.oscilloscope.mutedDisplay", "settings.oscilloscope.mutedDisplay.zero",
+			"settings.oscilloscope.mutedDisplay.freeze", "settings.oscilloscope.mutedDisplayHint",
+			"visualiser.scopeNormalised", "visualiser.scopeReadoutHint"
 		};
 
 		bool allTranslated = true;

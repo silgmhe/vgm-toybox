@@ -21,6 +21,8 @@ assert engine scopeWindowSamples == 1584
 assert engine scopeTrigger == peak
 assert engine scopeRemoveDc == true
 assert engine scopeNormalise == false
+assert engine scopeMutedDisplay == zero
+assert engine scopeMsButtons == 22
 # Default colouring is one colour per channel: card 5 (FM 1) takes slot 5.
 assert engine scopeSlot.5 == 5
 
@@ -31,19 +33,27 @@ assert settings visible == true
 assert settings.page.oscilloscope visible == true
 assert settings.oscilloscope.columns visible == true
 assert settings.oscilloscope.windowMs visible == true
+assert settings.oscilloscope.windowWheelStep visible == true
 assert settings.oscilloscope.trigger visible == true
 assert settings.oscilloscope.colorMode visible == true
 assert settings.oscilloscope.refreshHz visible == true
 assert settings.oscilloscope.removeDc visible == true
 assert settings.oscilloscope.normalise visible == true
+assert settings.oscilloscope.amplitudeWheelStep visible == true
+assert settings.oscilloscope.mutedDisplay visible == true
 assert settings.oscilloscope.colorMode text == "One colour per channel"
+assert settings.oscilloscope.windowWheelStep value ~= 25
+assert settings.oscilloscope.amplitudeWheelStep value ~= 25
+assert settings.oscilloscope.mutedDisplay text == "Flat line (zero)"
 
-# Change all seven controls. Combo values are item indices: columns 2 = "2 columns",
-# trigger 1 = rising edge, colour 1 = by chip.
+# Change all ten controls. Combo values are item indices: columns 2 = "2 columns",
+# trigger 1 = rising edge, colour 1 = by chip, muted display 1 = freeze.
 set settings.oscilloscope.columns 2
 assert settings.oscilloscope.columns text == "2"
 set settings.oscilloscope.windowMs 80
 assert settings.oscilloscope.windowMs text == "80 ms"
+set settings.oscilloscope.windowWheelStep 40
+assert settings.oscilloscope.windowWheelStep text == "40 %"
 set settings.oscilloscope.trigger 1
 assert settings.oscilloscope.trigger text == "Rising edge"
 set settings.oscilloscope.colorMode 1
@@ -54,6 +64,10 @@ click settings.oscilloscope.removeDc
 click settings.oscilloscope.normalise
 assert settings.oscilloscope.removeDc checked == false
 assert settings.oscilloscope.normalise checked == true
+set settings.oscilloscope.amplitudeWheelStep 15
+assert settings.oscilloscope.amplitudeWheelStep text == "15 %"
+set settings.oscilloscope.mutedDisplay 1
+assert settings.oscilloscope.mutedDisplay text == "Freeze last frame"
 
 # Closing the overlay returns to the page, and the next tick applies every change.
 click settings.close
@@ -64,6 +78,7 @@ assert engine scopeWindowSamples == 3840
 assert engine scopeTrigger == rising
 assert engine scopeRemoveDc == false
 assert engine scopeNormalise == true
+assert engine scopeMutedDisplay == freeze
 # Track 5 is FM 1 (VRC7, chip entry 1): family slot 4 becomes chip slot 1.
 assert engine scopeSlot.5 == 1
 
@@ -74,10 +89,13 @@ assert settings visible == true
 assert settings.page.oscilloscope visible == true
 assert settings.oscilloscope.columns text == "2"
 assert settings.oscilloscope.windowMs value ~= 80
+assert settings.oscilloscope.windowWheelStep value ~= 40
 assert settings.oscilloscope.trigger text == "Rising edge"
 assert settings.oscilloscope.colorMode text == "By chip"
 assert settings.oscilloscope.refreshHz value ~= 45
 assert settings.oscilloscope.removeDc checked == false
 assert settings.oscilloscope.normalise checked == true
+assert settings.oscilloscope.amplitudeWheelStep value ~= 15
+assert settings.oscilloscope.mutedDisplay text == "Freeze last frame"
 click settings.close
 tick

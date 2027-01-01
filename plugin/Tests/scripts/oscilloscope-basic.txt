@@ -16,6 +16,7 @@ assert oscilloscope.settings visible == true
 assert engine scopeCards == 0
 assert engine scopeFallback == false
 assert engine scopeColumns == 0
+assert engine scopeMsButtons == 0
 
 load plugin/Tests/assets/vrc7_song.nsf
 tick
@@ -24,6 +25,7 @@ tick
 assert engine scopeCards == 11
 assert engine scopeFallback == false
 assert engine scopeColumns == 4
+assert engine scopeMsButtons == 22
 
 # Let the transport render a few blocks while the scope page is visible: the tiles still carry
 # one card per track after capture starts.
@@ -40,6 +42,7 @@ click mixer.enable
 tick
 assert engine scopeFallback == true
 assert engine scopeCards == 1
+assert engine scopeMsButtons == 0
 
 # And switching the mixer back on restores one card per track.
 click mixer.enable
@@ -53,3 +56,4 @@ tick
 assert engine scopeCards == 0
 assert engine scopeFallback == false
 assert engine scopeColumns == 0
+assert engine scopeMsButtons == 0

@@ -3,7 +3,7 @@
 #
 # Run:  mkdir build\shots  (if needed)
 #       build\plugin\vgm_app_test plugin\Tests\scripts\oscilloscope-shots.txt
-# Output: build/shots/oscilloscope-dark.png, oscilloscope-light.png,
+# Output: build/shots/oscilloscope-dark.png, oscilloscope-light.png, oscilloscope-muted.png,
 #         oscilloscope-narrow.png, oscilloscope-fallback.png
 
 size 1400 900
@@ -20,6 +20,10 @@ host 0.3 playing
 host 0.4 playing
 host 0.5 playing
 host 0.6 playing
+tick
+# One tile with its own wheel-adjusted window and amplitude, so the readout differs per tile.
+wheel oscilloscope.canvas 50 60 0.5 ctrl
+wheel oscilloscope.canvas 50 60 0.5 alt
 tick
 shot build/shots/oscilloscope-dark.png
 
@@ -57,6 +61,11 @@ tick
 shot build/shots/oscilloscope-narrow.png
 
 size 1400 900
+click oscilloscope.track.5.mute
+tick
+shot build/shots/oscilloscope-muted.png
+click oscilloscope.track.5.mute
+tick
 click mixer.enable
 tick
 shot build/shots/oscilloscope-fallback.png

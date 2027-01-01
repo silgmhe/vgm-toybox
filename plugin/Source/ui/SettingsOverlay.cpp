@@ -25,9 +25,10 @@ namespace
 	// window's own minimum height.
 	// Grown from 640 by 500 when both pages gained a row: General has five switches and the path
 	// block, and Keyboard carries five settings of its own. At the smaller height the footer
-	// buttons were pushed into each other.
+	// buttons were pushed into each other. Grown again to 620 when the oscilloscope page reached
+	// ten rows (two wheel-step sliders and the muted-display choice).
 	constexpr int kPanelWidth = 720;
-	constexpr int kPanelHeight = 560;
+	constexpr int kPanelHeight = 620;
 	constexpr int kPanelPadding = 18;
 	constexpr int kTitleHeight = 22;
 	constexpr int kTitleGap = 12;
@@ -1348,6 +1349,13 @@ namespace
 		{ 4, "settings.oscilloscope.colorMode.track",  toybox::playback::scope::ColorMode::track },
 	};
 
+	struct MutedDisplayItem { int id; const char* labelKey; toybox::playback::scope::MutedDisplayMode mode; };
+	const MutedDisplayItem kMutedDisplayItems[]
+	{
+		{ 1, "settings.oscilloscope.mutedDisplay.zero",   toybox::playback::scope::MutedDisplayMode::zero },
+		{ 2, "settings.oscilloscope.mutedDisplay.freeze", toybox::playback::scope::MutedDisplayMode::freeze },
+	};
+
 	template <typename Item, typename Enum>
 	int itemIdForMode (const Item* items, int count, Enum mode)
 	{
@@ -1394,9 +1402,12 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 
 	setUpCaption (columnsCaption);
 	setUpCaption (windowCaption);
+	setUpCaption (windowWheelCaption);
 	setUpCaption (triggerCaption);
 	setUpCaption (colorCaption);
 	setUpCaption (refreshCaption);
+	setUpCaption (amplitudeWheelCaption);
+	setUpCaption (mutedDisplayCaption);
 
 	columnsBox.setComponentID ("settings.oscilloscope.columns");
 	columnsBox.addItem (i18n::tr ("settings.oscilloscope.columnsAuto"), kColumnsAutoItemId);
@@ -1461,6 +1472,15 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 			.setScopeWindowMs ((int) std::lround (windowSlider.getValue()));
 	};
 
+	setUpSlider (windowWheelSlider, "settings.oscilloscope.windowWheelStep", "scope.windowWheelStep",
+				 toybox::settings::scope::minWheelStepPercent,
+				 toybox::settings::scope::maxWheelStepPercent, " %");
+	windowWheelSlider.onValueChange = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeWindowWheelStep ((int) std::lround (windowWheelSlider.getValue()));
+	};
+
 	triggerBox.setComponentID ("settings.oscilloscope.trigger");
 
 	for (const auto& item : kTriggerItems)
@@ -1517,6 +1537,32 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 	};
 	addAndMakeVisible (normaliseButton);
 
+	setUpSlider (amplitudeWheelSlider, "settings.oscilloscope.amplitudeWheelStep",
+				 "scope.amplitudeWheelStep",
+				 toybox::settings::scope::minWheelStepPercent,
+				 toybox::settings::scope::maxWheelStepPercent, " %");
+	amplitudeWheelSlider.onValueChange = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeAmplitudeWheelStep ((int) std::lround (amplitudeWheelSlider.getValue()));
+	};
+
+	mutedDisplayBox.setComponentID ("settings.oscilloscope.mutedDisplay");
+
+	for (const auto& item : kMutedDisplayItems)
+	{
+		mutedDisplayBox.addItem (i18n::tr (item.labelKey), item.id);
+	}
+
+	mutedDisplayBox.onChange = [this]
+	{
+		using Enum = toybox::playback::scope::MutedDisplayMode;
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeMutedDisplay (modeForItemId<MutedDisplayItem, Enum> (
+				kMutedDisplayItems, itemCount (kMutedDisplayItems), mutedDisplayBox.getSelectedId()));
+	};
+	addAndMakeVisible (mutedDisplayBox);
+
 	auto setUpHint = [this] (juce::Label& hint, const char* componentId)
 	{
 		hint.setComponentID (componentId);
@@ -1528,6 +1574,7 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 
 	setUpHint (removeDcHint, "settings.oscilloscope.removeDcHint");
 	setUpHint (normaliseHint, "settings.oscilloscope.normaliseHint");
+	setUpHint (mutedDisplayHint, "settings.oscilloscope.mutedDisplayHint");
 
 	refreshLanguage();
 	refresh();
@@ -1540,6 +1587,7 @@ void OscilloscopeSettingsPage::refresh (void)
 	columnsBox.setSelectedId (store.getScopeColumns() <= 0 ? kColumnsAutoItemId : store.getScopeColumns() + 1,
 							  juce::dontSendNotification);
 	windowSlider.setValue ((double) store.getScopeWindowMs(), juce::dontSendNotification);
+	windowWheelSlider.setValue ((double) store.getScopeWindowWheelStep(), juce::dontSendNotification);
 	triggerBox.setSelectedId (itemIdForMode (kTriggerItems, itemCount (kTriggerItems), store.getScopeTrigger()),
 							  juce::dontSendNotification);
 	colorBox.setSelectedId (itemIdForMode (kColorItems, itemCount (kColorItems), store.getScopeColorMode()),
@@ -1547,6 +1595,10 @@ void OscilloscopeSettingsPage::refresh (void)
 	refreshSlider.setValue ((double) store.getScopeRefreshHz(), juce::dontSendNotification);
 	removeDcButton.setToggleState (store.getScopeRemoveDc(), juce::dontSendNotification);
 	normaliseButton.setToggleState (store.getScopeNormalise(), juce::dontSendNotification);
+	amplitudeWheelSlider.setValue ((double) store.getScopeAmplitudeWheelStep(), juce::dontSendNotification);
+	mutedDisplayBox.setSelectedId (itemIdForMode (kMutedDisplayItems, itemCount (kMutedDisplayItems),
+												  store.getScopeMutedDisplay()),
+								   juce::dontSendNotification);
 }
 
 void OscilloscopeSettingsPage::paint (juce::Graphics& g)
@@ -1557,11 +1609,12 @@ void OscilloscopeSettingsPage::paint (juce::Graphics& g)
 
 void OscilloscopeSettingsPage::resized (void)
 {
-	// Two columns: the caption on the left, the control on the right. Seven rows fit one page
-	// this way where the keyword-above layout of the other pages would overflow the panel.
-	constexpr int kLabelWidth = 150;
+	// Two columns: the caption on the left, the control on the right. Ten rows fit one page this
+	// way (the panel grew to 620 px with them) where the keyword-above layout of the other pages
+	// would overflow the panel.
+	constexpr int kLabelWidth = 190;
 	constexpr int kRowHeight = 30;
-	constexpr int kRowGap = 8;
+	constexpr int kRowGap = 6;
 	auto area = pageContent (getLocalBounds(), kTwoLineHeadingHeight);
 
 	const auto placeCaption = [] (juce::Label& caption, juce::Rectangle<int>& row, int labelWidth)
@@ -1582,60 +1635,58 @@ void OscilloscopeSettingsPage::resized (void)
 		slider.setBounds (control.withSizeKeepingCentre (control.getWidth(), 26));
 	};
 
+	const auto placeComboRow = [&] (juce::Label& caption, juce::ComboBox& box)
 	{
 		auto row = area.removeFromTop (kRowHeight);
-		placeCaption (columnsCaption, row, kLabelWidth);
-		placeCombo (columnsBox, row);
+		placeCaption (caption, row, kLabelWidth);
+		placeCombo (box, row);
 		area.removeFromTop (kRowGap);
-	}
+	};
+
+	const auto placeSliderRow = [&] (juce::Label& caption, juce::Slider& slider)
 	{
 		auto row = area.removeFromTop (kRowHeight);
-		placeCaption (windowCaption, row, kLabelWidth);
-		placeSlider (windowSlider, row);
+		placeCaption (caption, row, kLabelWidth);
+		placeSlider (slider, row);
 		area.removeFromTop (kRowGap);
-	}
-	{
-		auto row = area.removeFromTop (kRowHeight);
-		placeCaption (triggerCaption, row, kLabelWidth);
-		placeCombo (triggerBox, row);
-		area.removeFromTop (kRowGap);
-	}
-	{
-		auto row = area.removeFromTop (kRowHeight);
-		placeCaption (colorCaption, row, kLabelWidth);
-		placeCombo (colorBox, row);
-		area.removeFromTop (kRowGap);
-	}
-	{
-		auto row = area.removeFromTop (kRowHeight);
-		placeCaption (refreshCaption, row, kLabelWidth);
-		placeSlider (refreshSlider, row);
-		area.removeFromTop (kRowGap);
-	}
+	};
+
+	placeComboRow (columnsCaption, columnsBox);
+	placeSliderRow (windowCaption, windowSlider);
+	placeSliderRow (windowWheelCaption, windowWheelSlider);
+	placeComboRow (triggerCaption, triggerBox);
+	placeComboRow (colorCaption, colorBox);
+	placeSliderRow (refreshCaption, refreshSlider);
 
 	const int controlWidth = juce::jmax (80, area.getWidth() - kLabelWidth);
 
+	const auto placeToggle = [&] (juce::ToggleButton& button, juce::Label& hint)
 	{
 		auto row = area.removeFromTop (22);
 		row.removeFromLeft (kLabelWidth);
 		auto control = row.removeFromLeft (juce::jmin (280, row.getWidth()));
-		removeDcButton.setBounds (control);
-		auto hintArea = area.removeFromTop (juce::jmax (16, wrappedHeight (removeDcHint.getText(),
-																		   removeDcHint.getFont(), controlWidth)));
+		button.setBounds (control);
+		auto hintArea = area.removeFromTop (juce::jmax (16, wrappedHeight (hint.getText(),
+																		   hint.getFont(), controlWidth)));
 		hintArea.removeFromLeft (kLabelWidth);
-		removeDcHint.setBounds (hintArea);
+		hint.setBounds (hintArea);
 		area.removeFromTop (kRowGap);
-	}
+	};
+
+	placeToggle (removeDcButton, removeDcHint);
+	placeToggle (normaliseButton, normaliseHint);
+
+	placeSliderRow (amplitudeWheelCaption, amplitudeWheelSlider);
 
 	{
-		auto row = area.removeFromTop (22);
-		row.removeFromLeft (kLabelWidth);
-		auto control = row.removeFromLeft (juce::jmin (280, row.getWidth()));
-		normaliseButton.setBounds (control);
-		auto hintArea = area.removeFromTop (juce::jmax (16, wrappedHeight (normaliseHint.getText(),
-																		   normaliseHint.getFont(), controlWidth)));
+		auto row = area.removeFromTop (kRowHeight);
+		placeCaption (mutedDisplayCaption, row, kLabelWidth);
+		placeCombo (mutedDisplayBox, row);
+		area.removeFromTop (2);
+		auto hintArea = area.removeFromTop (juce::jmax (16, wrappedHeight (mutedDisplayHint.getText(),
+																		   mutedDisplayHint.getFont(), controlWidth)));
 		hintArea.removeFromLeft (kLabelWidth);
-		normaliseHint.setBounds (hintArea);
+		mutedDisplayHint.setBounds (hintArea);
 	}
 }
 
@@ -1650,6 +1701,9 @@ void OscilloscopeSettingsPage::refreshLanguage (void)
 	columnsBox.changeItemText (kColumnsAutoItemId, i18n::tr ("settings.oscilloscope.columnsAuto"));
 
 	windowCaption.setText (i18n::tr ("settings.oscilloscope.windowMs"), juce::dontSendNotification);
+
+	windowWheelCaption.setText (i18n::tr ("settings.oscilloscope.windowWheelStep"), juce::dontSendNotification);
+	windowWheelSlider.setTooltip (i18n::tr ("settings.oscilloscope.windowWheelStepTooltip"));
 
 	triggerCaption.setText (i18n::tr ("settings.oscilloscope.trigger"), juce::dontSendNotification);
 
@@ -1674,8 +1728,21 @@ void OscilloscopeSettingsPage::refreshLanguage (void)
 	normaliseButton.setButtonText (i18n::tr ("settings.oscilloscope.normalise"));
 	normaliseHint.setText (i18n::tr ("settings.oscilloscope.normaliseHint"), juce::dontSendNotification);
 
+	amplitudeWheelCaption.setText (i18n::tr ("settings.oscilloscope.amplitudeWheelStep"), juce::dontSendNotification);
+	amplitudeWheelSlider.setTooltip (i18n::tr ("settings.oscilloscope.amplitudeWheelStepTooltip"));
+
+	mutedDisplayCaption.setText (i18n::tr ("settings.oscilloscope.mutedDisplay"), juce::dontSendNotification);
+
+	for (const auto& item : kMutedDisplayItems)
+	{
+		mutedDisplayBox.changeItemText (item.id, i18n::tr (item.labelKey));
+	}
+
+	mutedDisplayHint.setText (i18n::tr ("settings.oscilloscope.mutedDisplayHint"), juce::dontSendNotification);
+	mutedDisplayBox.setTooltip (i18n::tr ("settings.oscilloscope.mutedDisplayHint"));
+
 	// ComboBox::changeItemText updates the popup items only; setSelectedId() is what re-reads
-	// the selected item's text into the closed box (refresh() calls it for all three boxes).
+	// the selected item's text into the closed box (refresh() calls it for every box).
 	refresh();
 
 	if (getWidth() > 0)

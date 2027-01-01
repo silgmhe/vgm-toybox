@@ -112,6 +112,13 @@ constexpr int defaultRefreshHz = 30;
 constexpr bool removeDc = true;
 constexpr bool normalise = false;
 
+/** Wheel-step percentages for one Ctrl/Alt+wheel notch on a single tile (D17): the percentage
+	one notch changes the window length or the visual amplitude by. */
+constexpr int minWheelStepPercent = 5;
+constexpr int maxWheelStepPercent = 100;
+constexpr int wheelStepPercentStep = 5;
+constexpr int defaultWheelStepPercent = 25;
+
 } // namespace scope
 
 namespace view

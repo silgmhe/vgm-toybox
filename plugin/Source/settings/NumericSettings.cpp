@@ -55,9 +55,20 @@ const std::vector<NumericSetting>& numericSettings (void)
 		  scope::minWindowMs, scope::maxWindowMs, scope::windowStepMs,
 		  scope::defaultWindowMs, " ms" },
 
+		// How far one wheel notch moves a single tile's window or visual amplitude (D17).
+		{ "scope.windowWheelStep",
+		  "settings.oscilloscope.windowWheelStep", "settings.oscilloscope.windowWheelStepTooltip",
+		  scope::minWheelStepPercent, scope::maxWheelStepPercent, scope::wheelStepPercentStep,
+		  scope::defaultWheelStepPercent, " %" },
+
 		{ "scope.refreshHz", "settings.oscilloscope.refreshHz", "settings.oscilloscope.refreshHzTooltip",
 		  scope::minRefreshHz, scope::maxRefreshHz, scope::refreshStepHz,
 		  scope::defaultRefreshHz, " Hz" },
+
+		{ "scope.amplitudeWheelStep",
+		  "settings.oscilloscope.amplitudeWheelStep", "settings.oscilloscope.amplitudeWheelStepTooltip",
+		  scope::minWheelStepPercent, scope::maxWheelStepPercent, scope::wheelStepPercentStep,
+		  scope::defaultWheelStepPercent, " %" },
 	};
 
 	return table;

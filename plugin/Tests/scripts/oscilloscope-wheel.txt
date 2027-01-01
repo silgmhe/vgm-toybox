@@ -1,0 +1,140 @@
+# Per-tile Ctrl+wheel window length, Alt+wheel amplitude zoom, constant readout and the
+# two wheel-step settings (D15-D17). Uses the repository asset vrc7_song.nsf (11 tracks).
+#
+# Run:  build\plugin\vgm_app_test plugin\Tests\scripts\oscilloscope-wheel.txt
+#
+# JUCE's MouseWheelDetails::deltaY is positive for physically-up at isReversed=false, so the
+# wheel command below passes +0.5 for wheel up and -0.5 for wheel down.
+
+host 0.0 stopped
+size 1400 900
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+menu invoke view.oscilloscope
+tick
+assert engine scopeCards == 11
+assert engine scopeTileWindow.0 == 33
+assert engine scopeTileWindow.5 == 33
+assert engine scopeTileZoom.0 == 1.00
+assert engine scopeReadout.0 contains "33 ms"
+assert engine scopeReadout.0 contains "1.00"
+
+# Ctrl+wheel up shortens only the tile under the pointer; the setting stays 33 ms.
+wheel oscilloscope.canvas 50 60 0.5 ctrl
+assert engine scopeTileWindow.0 == 26
+assert engine scopeTileWindow.5 == 33
+assert engine scopeReadout.0 contains "26 ms"
+assert engine scopeWindowSamples == 1584
+wheel oscilloscope.canvas 50 60 -0.5 ctrl
+assert engine scopeTileWindow.0 == 33
+wheel oscilloscope.canvas 50 60 -0.5 ctrl
+assert engine scopeTileWindow.0 == 41
+wheel oscilloscope.canvas 50 60 0.5 ctrl
+assert engine scopeTileWindow.0 == 33
+
+# Alt+wheel up enlarges only that tile's visual amplitude; down reduces it.
+wheel oscilloscope.canvas 50 60 0.5 alt
+assert engine scopeTileZoom.0 == 1.25
+assert engine scopeTileZoom.5 == 1.00
+assert engine scopeReadout.0 contains "1.25"
+wheel oscilloscope.canvas 50 60 -0.5 alt
+assert engine scopeTileZoom.0 ~= 1.00
+wheel oscilloscope.canvas 50 60 -0.5 alt
+assert engine scopeTileZoom.0 ~= 0.80
+
+# A plain wheel is not consumed and changes neither window nor zoom.
+wheel oscilloscope.canvas 50 60 -0.5
+assert engine scopeTileWindow.0 == 33
+assert engine scopeTileZoom.0 ~= 0.80
+
+# A wheel over a child M/S button still reaches the canvas and adjusts that tile; the button
+# itself is not clicked.
+wheel oscilloscope.track.0.mute 5 5 0.5 ctrl
+assert engine scopeTileWindow.0 == 26
+assert oscilloscope.track.0.mute checked == false
+wheel oscilloscope.track.0.mute 5 5 -0.5 ctrl
+assert engine scopeTileWindow.0 == 33
+
+# The two step settings: 50% for the window, 10% for the amplitude.
+click oscilloscope.settings
+tick
+assert settings.oscilloscope.windowWheelStep value ~= 25
+assert settings.oscilloscope.amplitudeWheelStep value ~= 25
+set settings.oscilloscope.windowWheelStep 50
+assert settings.oscilloscope.windowWheelStep text == "50 %"
+set settings.oscilloscope.amplitudeWheelStep 10
+assert settings.oscilloscope.amplitudeWheelStep text == "10 %"
+click settings.oscilloscope.normalise
+assert settings.oscilloscope.normalise checked == true
+click settings.close
+tick
+
+# Normalise on: amplitude wheel is inactive (stored zoom stays), readout says Normalised, while
+# Ctrl+wheel still works with the new 50% step (33 / 1.5 = 22).
+assert engine scopeReadout.0 contains "Normalised"
+wheel oscilloscope.canvas 50 60 0.5 alt
+assert engine scopeTileZoom.0 ~= 0.80
+assert engine scopeReadout.0 contains "Normalised"
+wheel oscilloscope.canvas 50 60 0.5 ctrl
+assert engine scopeTileWindow.0 == 22
+assert engine scopeReadout.0 contains "22 ms"
+
+# Normalise off restores the stored amplitude zoom and the 10% step (0.80 * 1.1 = 0.88).
+click oscilloscope.settings
+tick
+click settings.oscilloscope.normalise
+click settings.close
+tick
+assert engine scopeReadout.0 contains "0.80"
+wheel oscilloscope.canvas 50 60 0.5 alt
+assert engine scopeTileZoom.0 ~= 0.88
+wheel oscilloscope.canvas 50 60 -0.5 ctrl
+assert engine scopeTileWindow.0 == 33
+
+# Pause / stop / seek / view switch keep the per-tile adjustments; only a new song resets them.
+engine pause
+tick
+wheel oscilloscope.canvas 50 60 0.5 ctrl
+assert engine scopeTileWindow.0 == 22
+engine stop
+tick
+assert engine scopeTileWindow.0 == 22
+assert engine scopeTileZoom.0 ~= 0.88
+press home
+sleep 100
+tick
+assert engine scopeTileWindow.0 == 22
+assert engine scopeTileZoom.0 ~= 0.88
+menu invoke view.mixer
+tick
+menu invoke view.oscilloscope
+tick
+assert engine scopeTileWindow.0 == 22
+assert engine scopeTileZoom.0 ~= 0.88
+
+# Readout row hover reports the gesture hint, and the rest of the tile keeps its own tooltip.
+hover oscilloscope.canvas 50 34
+assert engine scopeReadoutHover == true
+assert engine scopeTooltip contains "Ctrl+wheel"
+hover oscilloscope.canvas 50 60
+assert engine scopeReadoutHover == false
+assert engine scopeTooltip contains "Pulse 1"
+
+# Fallback card has no readout or wheel target; switching back keeps the tile state.
+click mixer.enable
+tick
+assert engine scopeFallback == true
+assert engine scopeMsButtons == 0
+wheel oscilloscope.canvas 50 60 0.5 ctrl
+click mixer.enable
+tick
+assert engine scopeTileWindow.0 == 22
+assert engine scopeTileZoom.0 ~= 0.88
+
+# A new song clears every per-tile override back to the settings values.
+load plugin/Tests/assets/gym_song.gym
+tick
+assert engine scopeTileWindow.0 == 33
+assert engine scopeTileZoom.0 == 1.00
+assert engine scopeReadout.0 contains "33 ms"

@@ -189,6 +189,12 @@ void ChannelStrip::setup (const juce::String& name, bool isMasterStrip, int trac
 	// reach either kind of strip without relying on tree order.
 	outputBox.setComponentID (master ? "mixer.master.output" : "mixer.output");
 
+	// M/S carry their track index for the same reason as the MIDI selector: the oscilloscope's
+	// tile buttons share this state, and a script asserts both sides against one engine fact.
+	muteButton.setComponentID (master ? "mixer.master.mute"
+									  : "mixer.track." + juce::String (trackIndex) + ".mute");
+	soloButton.setComponentID ("mixer.track." + juce::String (trackIndex) + ".solo");
+
 	// The MIDI selector is per track, so its ID carries the track index: a script has to be able
 	// to assert on the one-shot channel (a noise track, say) and not only on the first strip.
 	const juce::String midiID = master ? "mixer.master.midi"

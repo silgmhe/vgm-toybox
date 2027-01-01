@@ -234,6 +234,8 @@ language: English
 "visualiser.scopeNoTracks" = "This song has no tracks to display.";
 "visualiser.scopeMixerOff" = "Mixer is off — showing the combined waveform only. Turn the mixer on to see one trace per track.";
 "visualiser.scopeMixLabel" = "Mix";
+"visualiser.scopeNormalised" = "Normalised";
+"visualiser.scopeReadoutHint" = "Ctrl+wheel: window length (up shortens, down lengthens) · Alt+wheel: amplitude (up larger, down smaller; inactive with normalisation)";
 "oscilloscope.settingsTooltip" = "Oscilloscope settings";
 "visualiser.keyboard" = "Keyboard";
 "visualiser.keyboardUnavailable" = "This format does not report per-channel state yet.";
@@ -336,3 +338,11 @@ language: English
 "settings.oscilloscope.removeDcHint" = "Display only. This does not change the audio or the mixer.";
 "settings.oscilloscope.normalise" = "Normalise amplitude";
 "settings.oscilloscope.normaliseHint" = "Scale each track so its waveform fills the tile. Off uses a fixed full-scale view.";
+"settings.oscilloscope.windowWheelStep" = "Window wheel step";
+"settings.oscilloscope.windowWheelStepTooltip" = "Percentage each wheel notch changes a tile's display window (up shortens, down lengthens).";
+"settings.oscilloscope.amplitudeWheelStep" = "Amplitude wheel step";
+"settings.oscilloscope.amplitudeWheelStepTooltip" = "Percentage each wheel notch changes a tile's visual amplitude (up larger, down smaller; inactive while amplitude normalisation is on).";
+"settings.oscilloscope.mutedDisplay" = "Muted or solo-excluded tracks";
+"settings.oscilloscope.mutedDisplay.zero" = "Flat line (zero)";
+"settings.oscilloscope.mutedDisplay.freeze" = "Freeze last frame";
+"settings.oscilloscope.mutedDisplayHint" = "Display only: zero draws a flat line as soon as a track is muted or excluded by solo; freeze keeps its last waveform.";

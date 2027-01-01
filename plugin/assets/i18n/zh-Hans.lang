@@ -230,6 +230,8 @@ language: 简体中文
 "visualiser.scopeNoTracks" = "这首歌没有可显示的轨道。";
 "visualiser.scopeMixerOff" = "混音器已关闭 — 仅显示总混音波形。开启混音器后可查看逐轨波形。";
 "visualiser.scopeMixLabel" = "总混音";
+"visualiser.scopeNormalised" = "归一化";
+"visualiser.scopeReadoutHint" = "Ctrl+滚轮 调窗口长度（上短下长）· Alt+滚轮 调振幅（上大下小，归一化时无效）";
 "oscilloscope.settingsTooltip" = "示波器设置";
 "visualiser.keyboard" = "键盘";
 "visualiser.keyboardUnavailable" = "该格式暂未提供逐通道状态。";
@@ -332,3 +334,11 @@ language: 简体中文
 "settings.oscilloscope.removeDcHint" = "仅影响显示，不改变声音，也不影响混音器。";
 "settings.oscilloscope.normalise" = "幅度归一化";
 "settings.oscilloscope.normaliseHint" = "逐轨放大波形以便看清；关闭时按固定满幅刻度显示。";
+"settings.oscilloscope.windowWheelStep" = "窗口长度滚轮步进";
+"settings.oscilloscope.windowWheelStepTooltip" = "每个滚轮刻度改变单格窗口长度的百分比（向上变短，向下变长）。";
+"settings.oscilloscope.amplitudeWheelStep" = "振幅滚轮步进";
+"settings.oscilloscope.amplitudeWheelStepTooltip" = "每个滚轮刻度改变单格可视化振幅的百分比（向上变大，向下变小；归一化开启时不生效）。";
+"settings.oscilloscope.mutedDisplay" = "静音/独奏时的显示";
+"settings.oscilloscope.mutedDisplay.zero" = "归零（平直线）";
+"settings.oscilloscope.mutedDisplay.freeze" = "冻结最后一帧";
+"settings.oscilloscope.mutedDisplayHint" = "仅影响显示：归零在轨道被静音或独奏排除时立刻画平直线；冻结保留最后一帧波形。";

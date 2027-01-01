@@ -17,4 +17,10 @@ namespace toybox::ui
 	*/
 	inline constexpr int channelButtonHeight = 28;
 	inline constexpr int channelButtonGap = 6;
+
+	/** The oscilloscope tiles' M/S pair. A tile is a compact card and its title band is only
+		28 px high, so the pair uses a smaller face that fits inside that band without pushing
+		the plot area down; the mixer strips and keyboard rows keep the 28 px pair above. */
+	inline constexpr int compactButtonHeight = 22;
+	inline constexpr int compactButtonGap = 4;
 }

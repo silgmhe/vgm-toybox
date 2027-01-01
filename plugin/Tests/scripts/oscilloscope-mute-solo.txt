@@ -1,0 +1,191 @@
+# The per-tile M/S buttons (D13) and the muted/solo-excluded display mode (D14).
+#
+# Run:  build\plugin\vgm_app_test plugin\Tests\scripts\oscilloscope-mute-solo.txt
+#
+# Uses the repository asset vrc7_song.nsf (11 tracks: 2A03 x5 then VRC7 FM 1..6; FM 1 is card 5,
+# which is the audible track in the first second). Rendered blocks are 512 samples at 48 kHz.
+
+host 0.0 stopped
+size 1400 900
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+menu invoke view.oscilloscope
+tick
+assert engine scopeCards == 11
+assert engine scopeMsButtons == 22
+assert oscilloscope.track.5.mute visible == true
+assert oscilloscope.track.5.solo visible == true
+assert oscilloscope.track.5.mute text == M
+assert oscilloscope.track.5.solo text == S
+assert engine scopeMutedDisplay == zero
+
+# Play until FM 1 has a waveform while the idle 2A03 tracks stay flat.
+engine play
+host 0.1 playing
+host 0.2 playing
+host 0.3 playing
+host 0.4 playing
+host 0.5 playing
+host 0.6 playing
+host 0.7 playing
+host 0.8 playing
+host 0.9 playing
+host 1.0 playing
+host 1.1 playing
+host 1.2 playing
+tick
+assert engine scopeFlat.5 == false
+assert engine scopeFlat.0 == true
+
+# Zero mode also flattens immediately while paused; unmuting while paused returns to the frozen
+# last ring frame.
+engine pause
+tick
+click oscilloscope.track.5.mute
+tick
+assert oscilloscope.track.5.mute checked == true
+assert engine scopeFlat.5 == true
+click oscilloscope.track.5.mute
+tick
+assert oscilloscope.track.5.mute checked == false
+assert engine scopeFlat.5 == false
+engine play
+tick
+
+# Zero mode (default): clicking M silences that tile immediately and lights the button.
+click oscilloscope.track.5.mute
+tick
+assert oscilloscope.track.5.mute checked == true
+assert engine scopeFlat.5 == true
+assert engine scopeFlat.0 == true
+
+# The mixer strip shares the same engine state: it reads the tile's mute as checked, clears it
+# through its own button, and the tile follows when the page comes back.
+menu invoke view.mixer
+tick
+assert mixer.track.5.mute checked == true
+click mixer.track.5.mute
+tick
+assert mixer.track.5.mute checked == false
+menu invoke view.oscilloscope
+tick
+assert oscilloscope.track.5.mute checked == false
+
+# Refill FM 1, then solo a silent track: the excluded FM 1 tile flattens at once in zero mode.
+host 1.3 playing
+host 1.4 playing
+host 1.5 playing
+host 1.6 playing
+host 1.7 playing
+host 1.8 playing
+host 1.9 playing
+host 2.0 playing
+host 2.1 playing
+host 2.2 playing
+host 2.3 playing
+host 2.4 playing
+tick
+assert engine scopeFlat.5 == false
+click oscilloscope.track.0.solo
+tick
+assert oscilloscope.track.0.solo checked == true
+assert oscilloscope.track.5.solo checked == false
+assert engine scopeFlat.5 == true
+click oscilloscope.track.0.solo
+tick
+assert oscilloscope.track.0.solo checked == false
+
+# Refill FM 1 again.
+host 2.5 playing
+host 2.6 playing
+host 2.7 playing
+host 2.8 playing
+host 2.9 playing
+host 3.0 playing
+host 3.1 playing
+host 3.2 playing
+host 3.3 playing
+host 3.4 playing
+host 3.5 playing
+host 3.6 playing
+tick
+assert engine scopeFlat.5 == false
+
+# Switch the setting to freeze: muting keeps the last waveform instead of flattening it.
+click oscilloscope.settings
+tick
+set settings.oscilloscope.mutedDisplay 1
+assert settings.oscilloscope.mutedDisplay text == "Freeze last frame"
+click settings.close
+tick
+assert engine scopeMutedDisplay == freeze
+click oscilloscope.track.5.mute
+tick
+assert oscilloscope.track.5.mute checked == true
+assert engine scopeFlat.5 == false
+host 3.7 playing
+host 3.8 playing
+host 3.9 playing
+host 4.0 playing
+host 4.1 playing
+host 4.2 playing
+tick
+assert engine scopeFlat.5 == false
+engine pause
+tick
+assert engine scopeFlat.5 == false
+engine play
+tick
+
+# Unmute, refill, then solo another track: freeze keeps the excluded tile's last frame too.
+click oscilloscope.track.5.mute
+tick
+assert oscilloscope.track.5.mute checked == false
+host 4.3 playing
+host 4.4 playing
+host 4.5 playing
+host 4.6 playing
+host 4.7 playing
+host 4.8 playing
+host 4.9 playing
+host 5.0 playing
+host 5.1 playing
+host 5.2 playing
+host 5.3 playing
+host 5.4 playing
+tick
+assert engine scopeFlat.5 == false
+click oscilloscope.track.0.solo
+tick
+assert engine scopeFlat.5 == false
+click oscilloscope.track.0.solo
+tick
+
+# Back to zero: the same solo exclusion now flattens immediately.
+click oscilloscope.settings
+tick
+set settings.oscilloscope.mutedDisplay 0
+assert settings.oscilloscope.mutedDisplay text == "Flat line (zero)"
+click settings.close
+tick
+assert engine scopeMutedDisplay == zero
+click oscilloscope.track.0.solo
+tick
+assert engine scopeFlat.5 == true
+click oscilloscope.track.0.solo
+tick
+
+# Fallback and empty states carry no M/S buttons.
+click mixer.enable
+tick
+assert engine scopeFallback == true
+assert engine scopeCards == 1
+assert engine scopeMsButtons == 0
+click mixer.enable
+tick
+assert engine scopeMsButtons == 22
+menu invoke file.close
+tick
+assert engine scopeCards == 0
+assert engine scopeMsButtons == 0

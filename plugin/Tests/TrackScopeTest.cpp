@@ -477,6 +477,84 @@ namespace
 		}
 	}
 
+	// --- wheel stepping and per-tile amplitude zoom -----------------------------------------
+
+	void testWheelStepsAndAmplitudeZoom (void)
+	{
+		check (wheeledWindowMs (33, 1, 25) == 26,
+			   "one 25% wheel-up step shortens 33 ms to 26 ms");
+		check (wheeledWindowMs (33, -1, 25) == 41,
+			   "one 25% wheel-down step lengthens 33 ms to 41 ms");
+		check (wheeledWindowMs (26, -1, 25) == 33 && wheeledWindowMs (41, 1, 25) == 33,
+			   "opposite 25% steps return 26/41 ms to 33 ms");
+		check (wheeledWindowMs (33, 1, 50) == 22 && wheeledWindowMs (33, -1, 50) == 50,
+			   "a 50% step moves 33 ms to 22/50 ms");
+		check (wheeledWindowMs (33, 1, 100) == 17 && wheeledWindowMs (33, -1, 100) == 66,
+			   "a 100% step halves or doubles the window (rounded)");
+		check (wheeledWindowMs (22, 1, 5) == 21,
+			   "a 5% step rounds 22 ms to 21 ms");
+		check (wheeledWindowMs (10, 1, 25) == settings::scope::minWindowMs
+				   && wheeledWindowMs (100, -1, 25) == settings::scope::maxWindowMs,
+			   "window steps clamp at 10 ms and 100 ms");
+		check (wheeledWindowMs (5, 1, 25) == settings::scope::minWindowMs
+				   && wheeledWindowMs (500, -1, 25) == settings::scope::maxWindowMs,
+			   "an out-of-range window is clamped before stepping too");
+		check (wheeledWindowMs (55, 0, 25) == 55,
+			   "a zero-direction window step keeps the clamped value");
+
+		check (near (wheeledAmplitudeZoom (1.0, 1, 25), 1.25, 1e-9),
+			   "one 25% Alt+wheel-up step scales amplitude to 1.25x");
+		check (near (wheeledAmplitudeZoom (1.0, -1, 25), 0.80, 1e-9),
+			   "one 25% Alt+wheel-down step scales amplitude to 0.80x");
+		check (near (wheeledAmplitudeZoom (0.80, -1, 25), 0.64, 1e-9),
+			   "a second down step reaches 0.64x");
+		check (near (wheeledAmplitudeZoom (1.0, 1, 10), 1.10, 1e-9)
+				   && near (wheeledAmplitudeZoom (1.0, -1, 100), 0.50, 1e-9),
+			   "other step percentages scale the amplitude proportionally");
+		check (near (wheeledAmplitudeZoom (3.9, 1, 25), kMaxAmplitudeZoom, 1e-9)
+				   && near (wheeledAmplitudeZoom (0.26, -1, 25), kMinAmplitudeZoom, 1e-9),
+			   "amplitude zoom clamps at 0.25x and 4.0x");
+		check (near (wheeledAmplitudeZoom (10.0, 0, 25), kMaxAmplitudeZoom, 1e-9)
+				   && near (wheeledAmplitudeZoom (1.0, 0, 25), 1.0, 1e-9),
+			   "a zero-direction amplitude step keeps the clamped value");
+
+		const std::vector<float> history = makeAlternating (300, 0.25, 0.2, 5);
+		TraceState state;
+		TraceOptions options;
+		options.trigger = TriggerMode::off;
+		options.normalise = false;
+		options.amplitudeZoom = 2.0;
+
+		const Trace zoomed = computeTrace (history.data(), 300, 300, 100, 0.0, state, options);
+		check (near (zoomed.scale, 2.0, 1e-9),
+			   "fixed-scale mode multiplies by the per-tile amplitude zoom");
+		check (near (traceValue (zoomed, 0.45f, true), 0.4, 1e-5),
+			   "a 2x zoom doubles the drawn sample and still clamps to the tile");
+
+		options.amplitudeZoom = 10.0;
+		state = TraceState {};
+		const Trace capped = computeTrace (history.data(), 300, 300, 100, 0.0, state, options);
+		check (near (capped.scale, kMaxAmplitudeZoom, 1e-9),
+			   "computeTrace clamps an oversized amplitude zoom to 4x");
+
+		options.amplitudeZoom = 0.01;
+		state = TraceState {};
+		const Trace floored = computeTrace (history.data(), 300, 300, 100, 0.0, state, options);
+		check (near (floored.scale, kMinAmplitudeZoom, 1e-9),
+			   "and an undersized one to 0.25x");
+
+		options.normalise = true;
+		options.amplitudeZoom = 2.0;
+		state = TraceState {};
+		const Trace normalisedWithZoom = computeTrace (history.data(), 300, 300, 100, 0.0, state, options);
+		options.amplitudeZoom = 1.0;
+		state = TraceState {};
+		const Trace normalisedPlain = computeTrace (history.data(), 300, 300, 100, 0.0, state, options);
+		check (near (normalisedWithZoom.scale, normalisedPlain.scale, 1e-9)
+				   && near (normalisedWithZoom.scale, 0.86 / 0.2, 1e-3),
+			   "normalisation ignores the per-tile amplitude zoom entirely");
+	}
+
 	// --- colour slots ----------------------------------------------------------------------
 
 	void testColorSlot (void)
@@ -603,6 +681,25 @@ namespace
 		check (engine.readTrackScope (3, buffer.data(), readCount) == 0,
 			   "an out-of-range track index reads nothing");
 
+		// Audibility (D14): one rule for the mix, MIDI and the mute/solo tile display.
+		check (engine.isTrackAudible (0) && engine.isTrackAudible (1) && engine.isTrackAudible (2),
+			   "every track is audible without mute or solo");
+		check (! engine.isTrackAudible (3), "an out-of-range track is not audible");
+		engine.setTrackMute (1, true);
+		check (engine.isTrackAudible (0) && ! engine.isTrackAudible (1) && engine.isTrackAudible (2),
+			   "muting a track makes only that track inaudible");
+		engine.setTrackSolo (2, true);
+		check (! engine.isTrackAudible (0) && ! engine.isTrackAudible (1) && engine.isTrackAudible (2),
+			   "a solo excludes the other tracks while keeping the soloed one audible");
+		engine.setTrackSolo (0, true);
+		check (engine.isTrackAudible (0) && ! engine.isTrackAudible (1) && engine.isTrackAudible (2),
+			   "with two tracks soloed both stay audible");
+		engine.setTrackSolo (0, false);
+		engine.setTrackSolo (2, false);
+		engine.setTrackMute (1, false);
+		check (engine.isTrackAudible (0) && engine.isTrackAudible (1) && engine.isTrackAudible (2),
+			   "clearing solo and mute makes every track audible again");
+
 		// Gain and mute: the capture sits after gain and mute/solo (D2).
 		engine.setTrackMute (1, true);
 		engine.setTrackMute (2, true);
@@ -710,6 +807,7 @@ void runTrackScopeTests (void)
 	testRing();
 	testTriggerDetection();
 	testComputeTrace();
+	testWheelStepsAndAmplitudeZoom();
 	testColorSlot();
 	testEngineCapture();
 }

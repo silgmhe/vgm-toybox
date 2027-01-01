@@ -289,13 +289,21 @@ public:
 	void setScopeRemoveDc (bool remove);
 	bool getScopeNormalise (void) const;
 	void setScopeNormalise (bool normalise);
+	int getScopeWindowWheelStep (void) const;		// 5..100 %
+	void setScopeWindowWheelStep (int percent);
+	int getScopeAmplitudeWheelStep (void) const;	// 5..100 %
+	void setScopeAmplitudeWheelStep (int percent);
+	playback::scope::MutedDisplayMode getScopeMutedDisplay (void) const;
+	void setScopeMutedDisplay (playback::scope::MutedDisplayMode mode);
 
-	/** The spellings the file uses for the two oscilloscope enums; anything else reads back as
-		the default (`peak` / `family`), like `themeModeFromString` above. */
+	/** The spellings the file uses for the three oscilloscope enums; anything else reads back as
+		the default (`peak` / `track` / `zero`), like `themeModeFromString` above. */
 	static juce::String toString (playback::scope::TriggerMode mode);
 	static playback::scope::TriggerMode triggerModeFromString (const juce::String& text);
 	static juce::String toString (playback::scope::ColorMode mode);
 	static playback::scope::ColorMode colorModeFromString (const juce::String& text);
+	static juce::String toString (playback::scope::MutedDisplayMode mode);
+	static playback::scope::MutedDisplayMode mutedDisplayFromString (const juce::String& text);
 
 	/** The range the setting accepts is in `SettingsDefaults.h` (`settings::window`), with every
 		other preference default. It is not repeated here: the store, the slider and the engine all

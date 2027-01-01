@@ -366,6 +366,7 @@ private:
 		else if (command == "press") { commandPress (tokens); }
 		else if (command == "click" || command == "toggle") { commandClick (tokens, command == "toggle"); }
 		else if (command == "hover") { commandHover (tokens); }
+		else if (command == "wheel") { commandWheel (tokens); }
 		else if (command == "set") { commandSet (tokens); }
 		else if (command == "select") { commandSelect (tokens); }
 		else if (command == "dump") { commandDump (tokens); }
@@ -509,6 +510,60 @@ private:
 		target->mouseMove (event);
 
 		report (true, "hover " + tokens[1] + " " + tokens[2] + "," + tokens[3]);
+	}
+
+	/** `wheel <componentId> <x> <y> <deltaY> [ctrl|alt]` sends one wheel notch to a component.
+
+		The position is relative to that component, like hover. JUCE's `deltaY` is positive when
+		the wheel is pushed physically up at `isReversed = false`, so the scripts pass positive
+		values for up and negative for down.
+	*/
+	void commandWheel (const juce::StringArray& tokens)
+	{
+		if (tokens.size() < 5)
+		{
+			report (false, "wheel needs a component id, x, y and deltaY");
+			return;
+		}
+
+		auto* target = findByID (editor, tokens[1]);
+
+		if (target == nullptr)
+		{
+			report (false, "wheel: no component '" + tokens[1] + "'");
+			return;
+		}
+
+		juce::ModifierKeys mods;
+
+		if (tokens.size() > 5)
+		{
+			const auto name = tokens[5].toLowerCase();
+
+			if (name == "ctrl")
+			{
+				mods = mods.withFlags (juce::ModifierKeys::ctrlModifier);
+			}
+			else if (name == "alt")
+			{
+				mods = mods.withFlags (juce::ModifierKeys::altModifier);
+			}
+		}
+
+		const juce::Point<float> local ((float) tokens[2].getDoubleValue(),
+										(float) tokens[3].getDoubleValue());
+		const auto now = juce::Time::getCurrentTime();
+		const juce::MouseEvent event (juce::Desktop::getInstance().getMainMouseSource(),
+									  local, mods,
+									  0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+									  target, target,
+									  now, local, now, 1, false);
+		juce::MouseWheelDetails wheel {};
+		wheel.deltaY = (float) tokens[4].getDoubleValue();
+		target->mouseWheelMove (event, wheel);
+
+		report (true, "wheel " + tokens[1] + " deltaY=" + tokens[4]
+					   + (tokens.size() > 5 ? " " + tokens[5] : juce::String()));
 	}
 
 	void commandClick (const juce::StringArray& tokens, bool expectToggle)
@@ -1138,8 +1193,12 @@ private:
 			&& (tokens[2] == "scopeCards" || tokens[2] == "scopeColumns" || tokens[2] == "scopeFallback"
 				|| tokens[2] == "scopeWindowSamples" || tokens[2] == "scopeTrigger"
 				|| tokens[2] == "scopeRemoveDc" || tokens[2] == "scopeNormalise"
+				|| tokens[2] == "scopeMutedDisplay" || tokens[2] == "scopeMsButtons"
+				|| tokens[2] == "scopeReadoutHover" || tokens[2] == "scopeTooltip"
 				|| tokens[2] == "scopeEmpty"
-				|| tokens[2].startsWith ("scopeSlot.") || tokens[2].startsWith ("scopeFlat.")))
+				|| tokens[2].startsWith ("scopeSlot.") || tokens[2].startsWith ("scopeFlat.")
+				|| tokens[2].startsWith ("scopeTileWindow.") || tokens[2].startsWith ("scopeTileZoom.")
+				|| tokens[2].startsWith ("scopeReadout.")))
 		{
 			auto* panel = dynamic_cast<toybox::ui::OscilloscopePanel*> (findByID (editor, "view.oscilloscope"));
 
@@ -1175,6 +1234,22 @@ private:
 			{
 				actual = panel->normalises() ? "true" : "false";
 			}
+			else if (tokens[2] == "scopeMutedDisplay")
+			{
+				actual = panel->mutedDisplayName();
+			}
+			else if (tokens[2] == "scopeMsButtons")
+			{
+				actual = juce::String (panel->muteSoloButtonCount());
+			}
+			else if (tokens[2] == "scopeReadoutHover")
+			{
+				actual = panel->isReadoutHovered() ? "true" : "false";
+			}
+			else if (tokens[2] == "scopeTooltip")
+			{
+				actual = panel->tooltipText();
+			}
 			else if (tokens[2] == "scopeEmpty")
 			{
 				actual = panel->emptyStateKey();
@@ -1188,6 +1263,21 @@ private:
 			{
 				const int trackIndex = tokens[2].fromFirstOccurrenceOf (".", false, false).getIntValue();
 				actual = juce::String (panel->colourSlotForTrack (trackIndex));
+			}
+			else if (tokens[2].startsWith ("scopeTileWindow."))
+			{
+				const int trackIndex = tokens[2].fromFirstOccurrenceOf (".", false, false).getIntValue();
+				actual = juce::String (panel->tileWindowMs (trackIndex));
+			}
+			else if (tokens[2].startsWith ("scopeTileZoom."))
+			{
+				const int trackIndex = tokens[2].fromFirstOccurrenceOf (".", false, false).getIntValue();
+				actual = juce::String::formatted ("%.2f", panel->tileAmplitudeZoom (trackIndex));
+			}
+			else if (tokens[2].startsWith ("scopeReadout."))
+			{
+				const int trackIndex = tokens[2].fromFirstOccurrenceOf (".", false, false).getIntValue();
+				actual = panel->readoutTextForTrack (trackIndex);
 			}
 			else
 			{
@@ -1275,6 +1365,7 @@ private:
 	static void printHelp (void)
 	{
 		std::printf ("    load <path> | press <key> [unhandled] | click <id> | toggle <id> | set <id> <value>\n");
+		std::printf ("    hover <id> <x> <y> | wheel <id> <x> <y> <deltaY> [ctrl|alt]   point/wheel at a component\n");
 		std::printf ("    settings <pageId>                 open Settings on that page, for a shot\n");
 		std::printf ("    unhandled: the key must leave the editor (it is the host's)\n");
 		std::printf ("    menu | menu invoke <entryId> | tick | shot <path.png> | size <w> <h>\n");
@@ -1286,7 +1377,7 @@ private:
 		std::printf ("            typeface is a Label/TextEditor; @systemUI resolves to the platform face\n");
 		std::printf ("            checked enabled label             (menu entries, as menu.<entryId>)\n");
 		std::printf ("    assert engine position <op> <value>   the transport, in seconds\n");
-		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback|scopeWindowSamples|scopeTrigger|scopeRemoveDc|scopeNormalise|scopeEmpty|scopeSlot.<n>|scopeFlat.<n> <op> <value>\n");
+		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback|scopeWindowSamples|scopeTrigger|scopeRemoveDc|scopeNormalise|scopeMutedDisplay|scopeMsButtons|scopeReadoutHover|scopeTooltip|scopeEmpty|scopeSlot.<n>|scopeFlat.<n>|scopeTileWindow.<n>|scopeTileZoom.<n>|scopeReadout.<n> <op> <value>\n");
 		std::printf ("    ops: == != contains ~= (~= is numeric, within 0.05 = one block of slack)\n");
 	}
 

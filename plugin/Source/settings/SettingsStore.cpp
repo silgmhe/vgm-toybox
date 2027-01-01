@@ -52,6 +52,7 @@ namespace
 	constexpr const char* kScopeColorModeKey = "scope.colorMode";
 	constexpr const char* kScopeRemoveDcKey = "scope.removeDc";
 	constexpr const char* kScopeNormaliseKey = "scope.normalise";
+	constexpr const char* kScopeMutedDisplayKey = "scope.mutedDisplay";
 	constexpr const char* kLastSongKey = "standalone.lastSong";
 	constexpr const char* kNsfDurationKey = "nsf.durationSeconds";
 	constexpr const char* kDragCleanupKey = "export.dragCleanup";
@@ -579,6 +580,77 @@ void SettingsStore::setScopeNormalise (bool normalise)
 	}
 
 	file->setValue (kScopeNormaliseKey, normalise);
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
+	broadcastChange();
+}
+
+int SettingsStore::getScopeWindowWheelStep (void) const
+{
+	const auto* setting = numericSetting ("scope.windowWheelStep");
+	return setting != nullptr ? getNumericSetting (*setting) : scope::defaultWheelStepPercent;
+}
+
+void SettingsStore::setScopeWindowWheelStep (int percent)
+{
+	const auto* setting = numericSetting ("scope.windowWheelStep");
+
+	if (setting == nullptr)
+	{
+		return;
+	}
+
+	const int clamped = juce::jlimit (setting->minimum, setting->maximum, percent);
+
+	if (file == nullptr || clamped == getScopeWindowWheelStep())
+	{
+		return;
+	}
+
+	setNumericSetting (*setting, clamped);
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
+	broadcastChange();
+}
+
+int SettingsStore::getScopeAmplitudeWheelStep (void) const
+{
+	const auto* setting = numericSetting ("scope.amplitudeWheelStep");
+	return setting != nullptr ? getNumericSetting (*setting) : scope::defaultWheelStepPercent;
+}
+
+void SettingsStore::setScopeAmplitudeWheelStep (int percent)
+{
+	const auto* setting = numericSetting ("scope.amplitudeWheelStep");
+
+	if (setting == nullptr)
+	{
+		return;
+	}
+
+	const int clamped = juce::jlimit (setting->minimum, setting->maximum, percent);
+
+	if (file == nullptr || clamped == getScopeAmplitudeWheelStep())
+	{
+		return;
+	}
+
+	setNumericSetting (*setting, clamped);
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
+	broadcastChange();
+}
+
+playback::scope::MutedDisplayMode SettingsStore::getScopeMutedDisplay (void) const
+{
+	return mutedDisplayFromString (file != nullptr ? file->getValue (kScopeMutedDisplayKey) : juce::String());
+}
+
+void SettingsStore::setScopeMutedDisplay (playback::scope::MutedDisplayMode mode)
+{
+	if (file == nullptr || mode == getScopeMutedDisplay())
+	{
+		return;
+	}
+
+	file->setValue (kScopeMutedDisplayKey, toString (mode));
 	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
 	broadcastChange();
 }
@@ -1185,6 +1257,28 @@ playback::scope::ColorMode SettingsStore::colorModeFromString (const juce::Strin
 	}
 
 	return playback::scope::ColorMode::track;
+}
+
+juce::String SettingsStore::toString (playback::scope::MutedDisplayMode mode)
+{
+	switch (mode)
+	{
+		case playback::scope::MutedDisplayMode::freeze:	return "freeze";
+		case playback::scope::MutedDisplayMode::zero:	break;
+	}
+
+	return "zero";
+}
+
+playback::scope::MutedDisplayMode SettingsStore::mutedDisplayFromString (const juce::String& text)
+{
+	if (text.equalsIgnoreCase ("freeze"))
+	{
+		return playback::scope::MutedDisplayMode::freeze;
+	}
+
+	// "zero", an empty value and anything unknown all mean the default: a flat line.
+	return playback::scope::MutedDisplayMode::zero;
 }
 
 } // namespace toybox::settings

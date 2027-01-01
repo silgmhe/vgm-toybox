@@ -36,6 +36,37 @@ int windowSamplesFor (double sampleRate, int windowMs)
 	return (int) std::max (1LL, samples);
 }
 
+int wheeledWindowMs (int currentMs, int direction, int stepPercent)
+{
+	const int clamped = std::clamp (currentMs, settings::scope::minWindowMs, settings::scope::maxWindowMs);
+
+	if (direction == 0)
+	{
+		return clamped;
+	}
+
+	const double factor = 1.0 + (double) std::max (1, stepPercent) / 100.0;
+	const double scaled = direction > 0 ? (double) clamped / factor : (double) clamped * factor;
+
+	return std::clamp ((int) std::lround (scaled), settings::scope::minWindowMs,
+					   settings::scope::maxWindowMs);
+}
+
+double wheeledAmplitudeZoom (double currentZoom, int direction, int stepPercent)
+{
+	const double clamped = std::clamp (currentZoom, kMinAmplitudeZoom, kMaxAmplitudeZoom);
+
+	if (direction == 0)
+	{
+		return clamped;
+	}
+
+	const double factor = 1.0 + (double) std::max (1, stepPercent) / 100.0;
+	const double scaled = direction > 0 ? clamped * factor : clamped / factor;
+
+	return std::clamp (scaled, kMinAmplitudeZoom, kMaxAmplitudeZoom);
+}
+
 std::size_t ringCapacityFor (double sampleRate, int maxBlockSize)
 {
 	const double rate = sampleRate > 0.0 ? sampleRate : 44100.0;
@@ -352,9 +383,11 @@ Trace computeTrace (const float* history, int historyCount, uint64_t historyEndS
 	{
 		trace.flat = false;
 		trace.flatY = 0.0f;
+		const double amplitudeZoom = std::clamp (options.amplitudeZoom, kMinAmplitudeZoom,
+												 kMaxAmplitudeZoom);
 		trace.scale = options.normalise
 						  ? kAmplitudeFill / std::max (state.smoothedPeak, kMinFullScalePeak)
-						  : kFixedScale;
+						  : kFixedScale * amplitudeZoom;
 	}
 
 	return trace;

@@ -931,6 +931,17 @@ bool PlaybackEngine::isTrackSoloed (size_t trackIndex) const
 	return (trackIndex < tracks.size()) && tracks[trackIndex]->solo.load();
 }
 
+bool PlaybackEngine::isTrackAudible (size_t trackIndex) const
+{
+	if (trackIndex >= tracks.size())
+	{
+		return false;
+	}
+
+	const TrackState& state = *tracks[trackIndex];
+	return trackIsAudible (state.mute.load(), state.solo.load(), soloCount.load() > 0);
+}
+
 float PlaybackEngine::getTrackPeak (size_t trackIndex, int channel) const
 {
 	if (trackIndex >= tracks.size())
@@ -1941,7 +1952,7 @@ void PlaybackEngine::emitMidiForBlock (double blockStartSeconds, int numSamples,
 		}
 
 		const TrackState& track = *tracks[event.sourceTrack];
-		const bool audible = ! track.mute.load() && (! anySolo || track.solo.load());
+		const bool audible = trackIsAudible (track.mute.load(), track.solo.load(), anySolo);
 		if (! audible)
 		{
 			continue;
@@ -2189,8 +2200,8 @@ void PlaybackEngine::mixTracks (const playback::OutputBusBuffers* buses, int bus
 		}
 
 		// The gain the mix applies (mute/solo included), shared by the output and the scope copy.
-		const float effectiveGain = (state.mute.load() || (anySolo && ! state.solo.load()))
-									 ? 0.0f : state.gain.load();
+		const float effectiveGain = trackIsAudible (state.mute.load(), state.solo.load(), anySolo)
+									  ? state.gain.load() : 0.0f;
 		const float pan = juce::jlimit (-1.0f, 1.0f, state.pan.load());
 		// balance law: the centre keeps both sides at unity, panning attenuates the far side
 		const float gainL = effectiveGain * (pan > 0.0f ? 1.0f - pan : 1.0f);

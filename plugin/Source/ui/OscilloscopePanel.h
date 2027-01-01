@@ -51,6 +51,7 @@ public:
 
 	void paint (juce::Graphics& g) override;
 	void resized (void) override;
+	void lookAndFeelChanged (void) override;
 
 	/** How many waveform cards the page is showing: the track count while per-track capture is
 		available, 1 for the combined-card fallback, 0 when no song/track is shown. */
@@ -68,19 +69,33 @@ public:
 	/** The colour slot (0..31, or -1) of one track's tile, or -1 when that track has no tile. */
 	int colourSlotForTrack (int trackIndex) const;
 	juce::String triggerName (void) const;
+	juce::String mutedDisplayName (void) const;
 	bool removesDc (void) const { return appliedRemoveDc; }
 	bool normalises (void) const { return appliedNormalise; }
+	/** How many M/S buttons the tiles currently own: two per track, zero in fallback/empty. */
+	int muteSoloButtonCount (void) const;
 	/** The i18n key of the empty-state message being drawn, or empty while cards are shown. */
 	juce::String emptyStateKey (void) const;
 	/** Whether one card's last frame was drawn as a flat line (silent, stopped or DC-only). */
 	bool isCardFlat (int cardIndex) const;
+
+	/** Per-tile view overrides for the harness: effective window in ms and visual amplitude
+		multiplier (follow the settings / 1.0 when untouched). Invalid indices return 0 / 1.0. */
+	int tileWindowMs (int trackIndex) const;
+	double tileAmplitudeZoom (int trackIndex) const;
+	/** The text drawn in a track's readout row, or empty when that track has no tile. */
+	juce::String readoutTextForTrack (int trackIndex) const;
+	/** The tooltip the canvas would show for the current pointer position. */
+	juce::String tooltipText (void) const;
+	/** True while the pointer is over a tile's readout row (design doc D16). */
+	bool isReadoutHovered (void) const { return hoveredReadout; }
 
 private:
 	class Canvas;
 
 	enum class Mode { empty, tracks, fallback };
 
-	/** Everything one tile draws: its label/icon/colour and the current frame's trace. */
+	/** Everything one tile draws: its label/icon/colour, its M/S buttons and the current frame. */
 	struct Tile
 	{
 		int trackIndex = -1;
@@ -93,6 +108,15 @@ private:
 		juce::String tooltip;
 		playback::scope::Trace trace;
 		std::vector<float> points;		// normalised (-1..1) samples for the current window
+		std::unique_ptr<juce::TextButton> muteButton;
+		std::unique_ptr<juce::TextButton> soloButton;
+	};
+
+	/** Runtime-only per-track display overrides (D15): not persisted, cleared on songChanged. */
+	struct TrackViewState
+	{
+		int windowMsOverride = 0;		// 0 = follow settings::scope::windowMs
+		double amplitudeZoom = 1.0;		// fixed-scale visual multiplier
 	};
 
 	void rebuildTiles (const std::vector<playback::TrackInfo>& tracks, bool fallbackMode,
@@ -103,10 +127,22 @@ private:
 	void layoutCanvas (void);
 	/** Calls layoutCanvas() only when the track count, columns setting or viewport size moved. */
 	void layoutCanvasIfNeeded (void);
+	/** Places each tile's M/S buttons at the top-right of its cell; called after layoutCanvas(). */
+	void layoutTileButtons (void);
+	/** Applies the button colours for the current theme (called on creation and theme changes). */
+	void styleTileButton (juce::TextButton& button, bool mute) const;
 	void paintTiles (juce::Graphics& g, juce::Rectangle<int> area);
 	void paintTile (juce::Graphics& g, const Tile& tile, juce::Rectangle<int> area, bool hovered);
 	int tileIndexAt (juce::Point<int> canvasPosition) const;
-	void setHoveredTile (int index);
+	juce::Rectangle<int> tileCellArea (int tileIndex) const;
+	void updateHover (juce::Point<int> canvasPosition);
+	void clearHover (void);
+	/** Handles a Ctrl/Alt+wheel over a tile; returns true when the event was consumed (D15). */
+	bool handleWheel (juce::Point<int> canvasPosition, const juce::MouseWheelDetails& wheel,
+					  const juce::ModifierKeys& mods);
+	int effectiveWindowMs (int trackIndex) const;
+	double effectiveAmplitudeZoom (int trackIndex) const;
+	juce::String readoutText (const Tile& tile) const;
 
 	toybox::PlaybackEngine& engine;
 	IconButton settingsButton { "oscilloscope-settings", "Oscilloscope settings",
@@ -122,12 +158,15 @@ private:
 	// The display options the last refresh() fed to the pure pipeline (see the harness queries).
 	playback::scope::TriggerMode appliedTrigger = playback::scope::TriggerMode::peak;
 	bool appliedRemoveDc = true;
-	bool appliedNormalise = true;
+	bool appliedNormalise = false;
+	int appliedWindowMs = settings::scope::defaultWindowMs;
+	playback::scope::MutedDisplayMode appliedMutedDisplay = playback::scope::MutedDisplayMode::zero;
 
 	std::vector<Tile> tiles;
+	std::vector<TrackViewState> trackViews;
 	std::vector<playback::scope::TraceState> traceStates;
 	playback::scope::TraceState fallbackState;
-	std::vector<float> history;			// scratch for readTrackScope() / readScope(), 3W long
+	std::vector<float> history;			// scratch for readTrackScope() / readScope(), 3*maxW long
 	ScopeGrid grid;
 
 	int windowSamples = 0;
@@ -139,6 +178,7 @@ private:
 	uint32_t lastGeneration = 0;
 	double lastRefreshMs = 0.0;
 	int hoveredTile = -1;
+	bool hoveredReadout = false;
 
 	// What layoutCanvas() was last computed for (see layoutCanvasIfNeeded()).
 	int layoutCount = -1;

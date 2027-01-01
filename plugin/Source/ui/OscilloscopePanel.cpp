@@ -1,5 +1,7 @@
 #include "OscilloscopePanel.h"
 
+#include "ButtonPaint.h"
+#include "ChannelButtonMetrics.h"
 #include "ChannelGlyphs.h"
 #include "Theme.h"
 #include "i18n/LanguageManager.h"
@@ -22,23 +24,42 @@ namespace
 	constexpr int kNoticeHeight = 28;
 	constexpr int kNoticeGap = 8;
 
-	/** Inside a tile: 9 px labels, a 16 px label row, then a 3 px gap to the 28 px plot top. */
+	/** Inside a tile: a 22 px M/S row at the top right, then a 14 px centred readout row, then
+		the plot. The title + buttons fit the top 28 px (22 px buttons from y=4), the readout sits
+		just below (y=27..41), and the plot starts at 44 so neither can overlap it. At the minimum
+		108 px tile height the plot still has 54 px. */
 	constexpr int kTileLabelInset = 9;
 	constexpr int kTileLabelTop = 7;
 	constexpr int kTileLabelHeight = 16;
+	constexpr int kTileButtonTop = 4;
+	constexpr int kTileButtonLabelGap = 6;
+	constexpr int kTileReadoutTop = 27;
+	constexpr int kTileReadoutHeight = 14;
 	constexpr int kTilePlotInset = 10;
-	constexpr int kTilePlotTop = 28;
+	constexpr int kTilePlotTop = 44;
 
 	constexpr float kTileCornerRadius = 8.0f;
 	constexpr float kTileLabelFontSize = 11.5f;
+	constexpr float kTileReadoutFontSize = 10.0f;
 	constexpr float kTilePlotThickness = 2.0f;
 	constexpr float kFlatLineAlpha = 0.86f;
+
+	/** Width a track tile reserves on its right for M/S plus the gap before the labels. */
+	constexpr int kTileButtonPairWidth = compactButtonHeight * 2 + compactButtonGap + kTileButtonLabelGap;
 
 	juce::Colour tileBottomColour (void)
 	{
 		// The tile reads as recessed: its background runs from scopeTile towards the grid colour
 		// by about a quarter, which is the gradient the prototype's CSS drew.
 		return theme::scopeTile().interpolatedWith (theme::scopeGrid(), 0.25f);
+	}
+
+	/** The readout row in canvas coordinates: full inner width, 14 px high, hit-tested as one
+		strip so the hover hint is easy to reach (D16). */
+	juce::Rectangle<int> tileReadoutArea (juce::Rectangle<int> tileArea)
+	{
+		return { tileArea.getX() + kTileLabelInset, tileArea.getY() + kTileReadoutTop,
+				 juce::jmax (0, tileArea.getWidth() - 2 * kTileLabelInset), kTileReadoutHeight };
 	}
 }
 
@@ -52,6 +73,7 @@ public:
 		: owner (ownerToUse)
 	{
 		setOpaque (false);
+		setComponentID ("oscilloscope.canvas");
 	}
 
 	void paint (juce::Graphics& g) override
@@ -65,6 +87,11 @@ public:
 
 		if (index >= 0 && index < (int) owner.tiles.size())
 		{
+			if (owner.hoveredReadout)
+			{
+				return i18n::tr ("visualiser.scopeReadoutHint");
+			}
+
 			return owner.tiles[(size_t) index].tooltip;
 		}
 
@@ -73,12 +100,23 @@ public:
 
 	void mouseMove (const juce::MouseEvent& event) override
 	{
-		owner.setHoveredTile (owner.tileIndexAt (event.getPosition()));
+		owner.updateHover (event.getPosition());
 	}
 
 	void mouseExit (const juce::MouseEvent&) override
 	{
-		owner.setHoveredTile (-1);
+		owner.clearHover();
+	}
+
+	void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override
+	{
+		if (owner.handleWheel (event.getPosition(), wheel, event.mods))
+		{
+			return;
+		}
+
+		// Plain wheel: pass it up to the viewport so the tile list still scrolls.
+		juce::Component::mouseWheelMove (event, wheel);
 	}
 
 private:
@@ -121,6 +159,39 @@ OscilloscopePanel::~OscilloscopePanel (void)
 	viewport.setViewedComponent (nullptr, false);
 }
 
+void OscilloscopePanel::styleTileButton (juce::TextButton& button, bool mute) const
+{
+	// Same language as the mixer strip's M/S pair: mute red, solo amber, primary text on the
+	// amber face, and the neutral material face's label in the secondary colour when off.
+	button.setColour (juce::TextButton::buttonOnColourId, mute ? theme::mute() : theme::solo());
+	button.setColour (juce::TextButton::textColourOnId,
+					  mute ? theme::onAccent() : theme::primaryText());
+	button.setColour (juce::TextButton::textColourOffId, theme::secondaryText());
+}
+
+void OscilloscopePanel::lookAndFeelChanged (void)
+{
+	for (auto& tile : tiles)
+	{
+		if (tile.muteButton != nullptr)
+		{
+			styleTileButton (*tile.muteButton, true);
+		}
+
+		if (tile.soloButton != nullptr)
+		{
+			styleTileButton (*tile.soloButton, false);
+		}
+	}
+
+	if (canvas != nullptr)
+	{
+		canvas->repaint();
+	}
+
+	repaint();
+}
+
 void OscilloscopePanel::rebuildTiles (const std::vector<playback::TrackInfo>& tracks, bool fallbackMode,
 									  playback::scope::ColorMode colorMode)
 {
@@ -128,11 +199,14 @@ void OscilloscopePanel::rebuildTiles (const std::vector<playback::TrackInfo>& tr
 	traceStates.clear();
 	fallbackState = {};
 	hoveredTile = -1;
+	hoveredReadout = false;
+	layoutCount = -1;		// force layoutCanvas() to place the new tiles/buttons
 
 	if (fallbackMode)
 	{
 		Tile tile;
 		tile.mix = true;
+		tile.trace.flat = true;
 		tile.name = i18n::tr ("visualiser.scopeMixLabel");
 		tile.tooltip = tile.name;
 		tiles.push_back (std::move (tile));
@@ -144,16 +218,51 @@ void OscilloscopePanel::rebuildTiles (const std::vector<playback::TrackInfo>& tr
 	for (size_t i = 0; i < tracks.size(); ++i)
 	{
 		const auto& info = tracks[i];
+		const int trackIndex = (int) i;
 		Tile tile;
-		tile.trackIndex = (int) i;
+		tile.trackIndex = trackIndex;
 		tile.name = info.name;
 		tile.groupName = info.groupName;
 		tile.family = chips::familyOf (info.channelKind);
 		tile.chipIndex = info.chipIndex;
-		tile.colorSlot = playback::scope::colorSlot (colorMode, tile.family, tile.chipIndex, tile.trackIndex);
+		tile.colorSlot = playback::scope::colorSlot (colorMode, tile.family, tile.chipIndex, trackIndex);
 		tile.tooltip = tile.groupName.isNotEmpty()
 						   ? tile.name + " (" + tile.groupName + ")"
 						   : tile.name;
+		tile.trace.flat = true;
+
+		const auto makeToggle = [this, trackIndex] (const char* label, bool mute)
+		{
+			auto button = std::make_unique<juce::TextButton> (label);
+			button->setComponentID ("oscilloscope.track." + juce::String (trackIndex)
+									+ (mute ? ".mute" : ".solo"));
+			button->setTooltip (i18n::tr (mute ? "mixer.muteTooltip" : "mixer.soloTooltip"));
+			// The engine owns the state; refresh() mirrors it into the button. Not toggling the
+			// button itself avoids a second copy that could disagree with the mixer card.
+			button->setClickingTogglesState (false);
+			button->onClick = [this, trackIndex, mute]
+			{
+				const size_t index = (size_t) trackIndex;
+
+				if (mute)
+				{
+					engine.setTrackMute (index, ! engine.isTrackMuted (index));
+				}
+				else
+				{
+					engine.setTrackSolo (index, ! engine.isTrackSoloed (index));
+				}
+
+				refresh();
+			};
+			styleTileButton (*button, mute);
+			return button;
+		};
+
+		tile.muteButton = makeToggle ("M", true);
+		tile.soloButton = makeToggle ("S", false);
+		canvas->addAndMakeVisible (*tile.muteButton);
+		canvas->addAndMakeVisible (*tile.soloButton);
 		tiles.push_back (std::move (tile));
 	}
 
@@ -164,15 +273,17 @@ void OscilloscopePanel::refresh (void)
 {
 	const auto& store = settings::SettingsStore::getInstance();
 	columnsSetting = store.getScopeColumns();
-	const int windowMs = store.getScopeWindowMs();
+	appliedWindowMs = store.getScopeWindowMs();
 	const auto triggerMode = store.getScopeTrigger();
 	const auto colorMode = store.getScopeColorMode();
 	const bool removeDc = store.getScopeRemoveDc();
 	const bool normalise = store.getScopeNormalise();
+	const auto mutedDisplay = store.getScopeMutedDisplay();
 
 	appliedTrigger = triggerMode;
 	appliedRemoveDc = removeDc;
 	appliedNormalise = normalise;
+	appliedMutedDisplay = mutedDisplay;
 
 	const auto& tracks = engine.getTracks();
 	const bool loaded = engine.isLoaded();
@@ -216,6 +327,13 @@ void OscilloscopePanel::refresh (void)
 		}
 	}
 
+	// Per-tile overrides live beside the tiles, not inside them: a generation bump (seek, stop,
+	// rebuild) recreates tiles but must keep each track's chosen window/zoom (D15).
+	if (mode != Mode::empty && trackViews.size() != tracks.size())
+	{
+		trackViews.resize (tracks.size());
+	}
+
 	if (mode == Mode::empty)
 	{
 		const bool modeChanged = (mode != lastMode);
@@ -247,31 +365,41 @@ void OscilloscopePanel::refresh (void)
 
 	dt = juce::jmax (0.0, dt);
 
-	const int wantedWindow = playback::scope::windowSamplesFor (cachedSampleRate, windowMs);
-
-	if (wantedWindow != windowSamples)
-	{
-		windowSamples = wantedWindow;
-		history.assign ((size_t) (3 * windowSamples), 0.0f);
-	}
-
-	const int historyRequest = 3 * windowSamples;
-
-	if ((int) history.size() < historyRequest)
-	{
-		history.assign ((size_t) historyRequest, 0.0f);
-	}
+	windowSamples = playback::scope::windowSamplesFor (cachedSampleRate, appliedWindowMs);
 
 	playback::scope::TraceOptions options;
 	options.trigger = triggerMode;
 	options.removeDc = removeDc;
 	options.normalise = normalise;
 
+	int neededHistory = 3 * windowSamples;
+
+	if (mode == Mode::tracks)
+	{
+		for (const auto& tile : tiles)
+		{
+			if (tile.mix || tile.trackIndex < 0)
+			{
+				continue;
+			}
+
+			const int samples = playback::scope::windowSamplesFor (
+				cachedSampleRate, effectiveWindowMs (tile.trackIndex));
+			neededHistory = juce::jmax (neededHistory, 3 * samples);
+		}
+	}
+
+	if ((int) history.size() < neededHistory)
+	{
+		history.assign ((size_t) neededHistory, 0.0f);
+	}
+
 	if (mode == Mode::fallback)
 	{
 		if (! tiles.empty())
 		{
 			Tile& tile = tiles.front();
+			const int historyRequest = 3 * windowSamples;
 			const int count = engine.readScope (history.data(), historyRequest);
 
 			// readScope() does not report an absolute sample count to hold a trigger against, so
@@ -287,10 +415,52 @@ void OscilloscopePanel::refresh (void)
 		for (size_t i = 0; i < tiles.size() && i < traceStates.size(); ++i)
 		{
 			Tile& tile = tiles[i];
+			const size_t trackIndex = (size_t) tile.trackIndex;
+
+			if (tile.muteButton != nullptr)
+			{
+				const bool muted = engine.isTrackMuted (trackIndex);
+				if (tile.muteButton->getToggleState() != muted)
+				{
+					tile.muteButton->setToggleState (muted, juce::dontSendNotification);
+				}
+			}
+
+			if (tile.soloButton != nullptr)
+			{
+				const bool soloed = engine.isTrackSoloed (trackIndex);
+				if (tile.soloButton->getToggleState() != soloed)
+				{
+					tile.soloButton->setToggleState (soloed, juce::dontSendNotification);
+				}
+			}
+
+			if (! engine.isTrackAudible (trackIndex))
+			{
+				if (mutedDisplay == playback::scope::MutedDisplayMode::zero)
+				{
+					// Display-only override (D14): the ring still receives zeros, but the tile
+					// reads as silent at once, even while paused or frozen.
+					tile.trace = playback::scope::Trace {};
+					tile.trace.flat = true;
+					tile.points.clear();
+				}
+
+				// freeze: keep the last audible trace/points and do not advance this track's
+				// trigger or peak state while it is muted/excluded.
+				continue;
+			}
+
+			const int trackWindowSamples = playback::scope::windowSamplesFor (
+				cachedSampleRate, effectiveWindowMs (tile.trackIndex));
+			const int historyRequest = 3 * trackWindowSamples;
 			uint64_t endSample = 0;
-			const int count = engine.readTrackScope (i, history.data(), historyRequest, &endSample);
+			const int count = engine.readTrackScope (trackIndex, history.data(), historyRequest, &endSample);
+
+			playback::scope::TraceOptions tileOptions = options;
+			tileOptions.amplitudeZoom = effectiveAmplitudeZoom (tile.trackIndex);
 			tile.trace = playback::scope::computeTrace (history.data(), count, endSample,
-														windowSamples, dt, traceStates[i], options);
+														trackWindowSamples, dt, traceStates[i], tileOptions);
 			fillPoints (tile, removeDc);
 		}
 	}
@@ -342,6 +512,24 @@ void OscilloscopePanel::refreshLanguage (void)
 		tiles.front().tooltip = tiles.front().name;
 	}
 
+	for (auto& tile : tiles)
+	{
+		if (tile.muteButton != nullptr)
+		{
+			tile.muteButton->setTooltip (i18n::tr ("mixer.muteTooltip"));
+		}
+
+		if (tile.soloButton != nullptr)
+		{
+			tile.soloButton->setTooltip (i18n::tr ("mixer.soloTooltip"));
+		}
+	}
+
+	if (canvas != nullptr)
+	{
+		canvas->repaint();
+	}
+
 	repaint();
 }
 
@@ -357,6 +545,11 @@ void OscilloscopePanel::songChanged (void)
 	layoutColumns = -1;
 	layoutWidth = -1;
 	layoutHeight = -1;
+	hoveredTile = -1;
+	hoveredReadout = false;
+	// A new song starts from the settings values: per-tile window/amplitude tweaks are
+	// runtime-only and explicitly reset on a song change (D15).
+	trackViews.clear();
 	rebuildTiles ({}, false, playback::scope::ColorMode::family);
 
 	refresh();
@@ -395,6 +588,31 @@ juce::String OscilloscopePanel::triggerName (void) const
 	return settings::SettingsStore::toString (appliedTrigger);
 }
 
+juce::String OscilloscopePanel::mutedDisplayName (void) const
+{
+	return settings::SettingsStore::toString (appliedMutedDisplay);
+}
+
+int OscilloscopePanel::muteSoloButtonCount (void) const
+{
+	int count = 0;
+
+	for (const auto& tile : tiles)
+	{
+		if (tile.muteButton != nullptr)
+		{
+			++count;
+		}
+
+		if (tile.soloButton != nullptr)
+		{
+			++count;
+		}
+	}
+
+	return count;
+}
+
 juce::String OscilloscopePanel::emptyStateKey (void) const
 {
 	if (mode != Mode::empty)
@@ -413,6 +631,85 @@ bool OscilloscopePanel::isCardFlat (int cardIndex) const
 	}
 
 	return tiles[(size_t) cardIndex].trace.flat;
+}
+
+int OscilloscopePanel::effectiveWindowMs (int trackIndex) const
+{
+	if (trackIndex >= 0 && trackIndex < (int) trackViews.size()
+		&& trackViews[(size_t) trackIndex].windowMsOverride > 0)
+	{
+		return trackViews[(size_t) trackIndex].windowMsOverride;
+	}
+
+	return appliedWindowMs;
+}
+
+double OscilloscopePanel::effectiveAmplitudeZoom (int trackIndex) const
+{
+	if (trackIndex >= 0 && trackIndex < (int) trackViews.size())
+	{
+		return juce::jlimit (playback::scope::kMinAmplitudeZoom,
+							 playback::scope::kMaxAmplitudeZoom,
+							 trackViews[(size_t) trackIndex].amplitudeZoom);
+	}
+
+	return 1.0;
+}
+
+int OscilloscopePanel::tileWindowMs (int trackIndex) const
+{
+	if (mode != Mode::tracks || trackIndex < 0 || trackIndex >= (int) trackViews.size())
+	{
+		return 0;
+	}
+
+	return effectiveWindowMs (trackIndex);
+}
+
+double OscilloscopePanel::tileAmplitudeZoom (int trackIndex) const
+{
+	if (mode != Mode::tracks || trackIndex < 0 || trackIndex >= (int) trackViews.size())
+	{
+		return 1.0;
+	}
+
+	return effectiveAmplitudeZoom (trackIndex);
+}
+
+juce::String OscilloscopePanel::readoutText (const Tile& tile) const
+{
+	if (tile.mix || tile.trackIndex < 0)
+	{
+		return {};
+	}
+
+	const juce::String dot = juce::String::charToString ((juce::juce_wchar) 0x00B7);
+	const juce::String times = juce::String::charToString ((juce::juce_wchar) 0x00D7);
+
+	const juce::String amplitude = appliedNormalise
+									   ? i18n::tr ("visualiser.scopeNormalised")
+									   : juce::String::formatted ("%.2f", effectiveAmplitudeZoom (tile.trackIndex))
+											 + times;
+
+	return juce::String (effectiveWindowMs (tile.trackIndex)) + " ms " + dot + " " + amplitude;
+}
+
+juce::String OscilloscopePanel::readoutTextForTrack (int trackIndex) const
+{
+	for (const auto& tile : tiles)
+	{
+		if (! tile.mix && tile.trackIndex == trackIndex)
+		{
+			return readoutText (tile);
+		}
+	}
+
+	return {};
+}
+
+juce::String OscilloscopePanel::tooltipText (void) const
+{
+	return canvas != nullptr ? canvas->getTooltip() : juce::String();
 }
 
 void OscilloscopePanel::resized (void)
@@ -472,6 +769,34 @@ void OscilloscopePanel::layoutCanvas (void)
 		canvas->setBounds (0, 0, usableWidth, juce::jmax (grid.contentHeight, layoutHeight));
 		canvas->repaint();
 	}
+
+	layoutTileButtons();
+}
+
+void OscilloscopePanel::layoutTileButtons (void)
+{
+	const int count = juce::jmin ((int) tiles.size(), (int) grid.cells.size());
+	const int buttonSize = compactButtonHeight;
+
+	for (int i = 0; i < count; ++i)
+	{
+		Tile& tile = tiles[(size_t) i];
+
+		if (tile.mix || tile.muteButton == nullptr || tile.soloButton == nullptr)
+		{
+			continue;
+		}
+
+		const juce::Rectangle<int> cell = tileCellArea (i);
+		const int right = cell.getRight() - kTileLabelInset;
+		const int top = cell.getY() + kTileButtonTop;
+		const juce::Rectangle<int> soloArea (right - buttonSize, top, buttonSize, buttonSize);
+		const juce::Rectangle<int> muteArea (soloArea.getX() - compactButtonGap - buttonSize,
+											 top, buttonSize, buttonSize);
+
+		tile.muteButton->setBounds (muteArea);
+		tile.soloButton->setBounds (soloArea);
+	}
 }
 
 void OscilloscopePanel::layoutCanvasIfNeeded (void)
@@ -502,19 +827,105 @@ int OscilloscopePanel::tileIndexAt (juce::Point<int> canvasPosition) const
 	return -1;
 }
 
-void OscilloscopePanel::setHoveredTile (int index)
+juce::Rectangle<int> OscilloscopePanel::tileCellArea (int tileIndex) const
 {
-	if (index == hoveredTile)
+	if (tileIndex < 0 || tileIndex >= (int) grid.cells.size())
+	{
+		return {};
+	}
+
+	const auto& cell = grid.cells[(size_t) tileIndex];
+	return { cell.x, cell.y, cell.width, cell.height };
+}
+
+void OscilloscopePanel::updateHover (juce::Point<int> canvasPosition)
+{
+	const int index = tileIndexAt (canvasPosition);
+	const bool overReadout = index >= 0 && index < (int) tiles.size() && ! tiles[(size_t) index].mix
+							 && tileReadoutArea (tileCellArea (index)).contains (canvasPosition);
+	const bool tileChanged = (index != hoveredTile);
+
+	if (! tileChanged && overReadout == hoveredReadout)
 	{
 		return;
 	}
 
 	hoveredTile = index;
+	hoveredReadout = overReadout;
+
+	if (tileChanged && canvas != nullptr)
+	{
+		canvas->repaint();
+	}
+}
+
+void OscilloscopePanel::clearHover (void)
+{
+	if (hoveredTile == -1 && ! hoveredReadout)
+	{
+		return;
+	}
+
+	hoveredTile = -1;
+	hoveredReadout = false;
 
 	if (canvas != nullptr)
 	{
 		canvas->repaint();
 	}
+}
+
+bool OscilloscopePanel::handleWheel (juce::Point<int> canvasPosition, const juce::MouseWheelDetails& wheel,
+									 const juce::ModifierKeys& mods)
+{
+	const bool ctrl = mods.isCtrlDown();
+	const bool alt = mods.isAltDown();
+
+	if ((! ctrl && ! alt) || wheel.isInertial || std::abs (wheel.deltaY) < 0.01f)
+	{
+		return false;
+	}
+
+	const int tileIndex = tileIndexAt (canvasPosition);
+
+	if (tileIndex < 0 || tileIndex >= (int) tiles.size())
+	{
+		return false;
+	}
+
+	Tile& tile = tiles[(size_t) tileIndex];
+
+	if (tile.mix || tile.trackIndex < 0 || tile.trackIndex >= (int) trackViews.size())
+	{
+		return false;
+	}
+
+	// JUCE reports deltaY with the OS scroll direction appended via isReversed; "physically up"
+	// is what the user means by wheel up, regardless of natural scrolling (D15).
+	const bool physicallyUp = wheel.isReversed ? wheel.deltaY < 0.0f : wheel.deltaY > 0.0f;
+	const int direction = physicallyUp ? 1 : -1;
+	TrackViewState& view = trackViews[(size_t) tile.trackIndex];
+	const auto& store = settings::SettingsStore::getInstance();
+
+	if (ctrl)
+	{
+		const int current = view.windowMsOverride > 0 ? view.windowMsOverride : store.getScopeWindowMs();
+		view.windowMsOverride = playback::scope::wheeledWindowMs (current, direction,
+																  store.getScopeWindowWheelStep());
+		refresh();
+		return true;
+	}
+
+	// Alt+wheel: inactive while normalise is on, but consumed so nothing else reacts (D15).
+	if (appliedNormalise)
+	{
+		return true;
+	}
+
+	view.amplitudeZoom = playback::scope::wheeledAmplitudeZoom (view.amplitudeZoom, direction,
+																store.getScopeAmplitudeWheelStep());
+	refresh();
+	return true;
 }
 
 void OscilloscopePanel::paint (juce::Graphics& g)
@@ -591,10 +1002,22 @@ void OscilloscopePanel::paintTile (juce::Graphics& g, const Tile& tile,
 	g.setColour (hovered ? theme::accent() : theme::scopeGrid());
 	g.drawRoundedRectangle (tileArea.reduced (0.5f), kTileCornerRadius, 1.0f);
 
+	// A toggled M/S button glows; the glow reaches past the button's own bounds, so the container
+	// paints it before the child buttons draw themselves (ButtonPaint.h).
+	if (tile.muteButton != nullptr && tile.muteButton->getToggleState())
+	{
+		drawButtonGlow (g, tile.muteButton->getBounds(), theme::muteGlow(), theme::compactGlowBlur);
+	}
+
+	if (tile.soloButton != nullptr && tile.soloButton->getToggleState())
+	{
+		drawButtonGlow (g, tile.soloButton->getBounds(), theme::soloGlow(), theme::compactGlowBlur);
+	}
+
 	// --- the label row: icon + name (primary) + "(group)" (secondary, ellipsised) ---------------
 	{
 		auto labelArea = area.withTrimmedLeft (kTileLabelInset)
-							 .withTrimmedRight (kTileLabelInset)
+							 .withTrimmedRight (kTileLabelInset + (tile.mix ? 0 : kTileButtonPairWidth))
 							 .withTrimmedTop (kTileLabelTop)
 							 .withHeight (kTileLabelHeight);
 		auto textArea = labelArea;
@@ -629,6 +1052,19 @@ void OscilloscopePanel::paintTile (juce::Graphics& g, const Tile& tile,
 				g.drawText ("(" + tile.groupName + ")", textArea,
 							juce::Justification::centredLeft, true);
 			}
+		}
+	}
+
+	// --- the constant readout: effective window and amplitude (D16) -----------------------------
+	if (! tile.mix)
+	{
+		const auto readoutArea = tileReadoutArea (area);
+
+		if (readoutArea.getWidth() > 0 && readoutArea.getHeight() > 0)
+		{
+			g.setFont (juce::Font (juce::FontOptions (kTileReadoutFontSize)));
+			g.setColour (theme::secondaryText());
+			g.drawText (readoutText (tile), readoutArea, juce::Justification::centred, true);
 		}
 	}
 

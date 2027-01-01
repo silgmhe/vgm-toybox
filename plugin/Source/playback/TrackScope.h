@@ -31,6 +31,10 @@ constexpr double kMinFullScalePeak = 0.010;
 constexpr double kFixedScale = 1.0;
 constexpr double kMinHistorySeconds = 0.3;
 
+/** Per-tile visual amplitude zoom bounds (D15): fixed-scale multiplier from Alt+wheel. */
+constexpr double kMinAmplitudeZoom = 0.25;
+constexpr double kMaxAmplitudeZoom = 4.0;
+
 /** How many theme colours the oscilloscope palette has (Theme::scopeColor wraps modulo this). */
 constexpr int kScopeColorCount = 32;
 
@@ -51,6 +55,13 @@ enum class ColorMode
 	track		// the track's own index
 };
 
+/** What a track tile draws while its track is muted or excluded by another track's solo (D14). */
+enum class MutedDisplayMode
+{
+	zero,		// draw a centred flat line immediately
+	freeze		// keep the last audible frame without updating its trace state
+};
+
 /** Per-track state that persists between frames: the normaliser's decayed peak and the held
 	trigger position. Reset by the panel when the ring's generation changes. */
 struct TraceState
@@ -67,6 +78,8 @@ struct TraceOptions
 	TriggerMode trigger = TriggerMode::peak;
 	bool removeDc = true;
 	bool normalise = true;
+	/** Fixed-scale visual multiplier from Alt+wheel; ignored while `normalise` is on (D15). */
+	double amplitudeZoom = 1.0;
 };
 
 /** What one frame's trace looks like: which slice of `history` to draw and how to map it to -1..1. */
@@ -83,6 +96,20 @@ struct Trace
 /** Samples in a display window of `windowMs` milliseconds at `sampleRate` (clamped to the
 	settings bounds, so the ring is always large enough). */
 int windowSamplesFor (double sampleRate, int windowMs);
+
+/** One Ctrl+wheel notch on a tile's time window (D15/D17), in milliseconds.
+
+	`direction > 0` is the wheel pushed physically up: the window gets shorter (divide by
+	`1 + stepPercent/100`); `direction < 0` lengthens it. Rounded to whole milliseconds and clamped
+	to `settings::scope::minWindowMs..maxWindowMs`. Direction 0 returns the clamped input.
+*/
+int wheeledWindowMs (int currentMs, int direction, int stepPercent);
+
+/** One Alt+wheel notch on a tile's visual amplitude (D15/D17): `direction > 0` (up) scales the
+	trace up by `1 + stepPercent/100`, `direction < 0` scales it down, clamped to
+	`kMinAmplitudeZoom..kMaxAmplitudeZoom`. Direction 0 returns the clamped input.
+*/
+double wheeledAmplitudeZoom (double currentZoom, int direction, int stepPercent);
 
 /** The number of samples one track's ring holds. Derived from the largest window the settings
 	allow, not from an observed song: the ring has to hold three maximum windows for the trigger
@@ -167,7 +194,8 @@ int detectRisingEdgeTrigger (const float* samples, int begin, int end);
 	  are shown directly and the hold is ignored;
 	- the mean is always the window mean; with `normalise` on, `scale = kAmplitudeFill /
 	  max(smoothedPeak, kMinFullScalePeak)` and `smoothedPeak` decays with `kTriggerDecaySeconds`
-	  every frame (even while flat, so switching normalisation does not jump); off -> `kFixedScale`.
+	  every frame (even while flat, so switching normalisation does not jump); off -> `kFixedScale`
+	  times the clamped `options.amplitudeZoom`.
 */
 Trace computeTrace (const float* history, int historyCount, uint64_t historyEndSample,
 					int windowSamples, double dtSeconds, TraceState& state,
