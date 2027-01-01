@@ -40,7 +40,7 @@
 | D4 | 展示窗与触发 | 展示窗默认 **33 ms**，设置页可调 **10–100 ms**（滑块，带 `ms` 单位）；触发方式可选 **峰值速度（默认）/ 上升沿 / 关闭**，关闭时直接显示最近 W 个样本、不做对齐。三种模式已确认，不再增加下降沿/冻结 | FamiStudio 视频导出与实时工具栏都以实际样本做分析触发；本项目的 `ITrackPlayer` 没有统一相位触发接口，波形分析是唯一后端无关方案；窗口与触发作为示波器设置暴露 |
 | D5 | 去直流 | **显示层设置** `scope.removeDc`（默认开）：只影响绘制，窗口均值从绘制样本中减去；不改捕获、不改音频路径、不影响混音器；卡片右上角**不放按钮**，只在示波器设置页切换 | 既有测试确认 2A03 三角波静音时停在常数上（`PlaybackEngineTest.cpp:2100-2101`）；与混音器音频 DC blocker 语义不同，必须分开命名与归属 |
 | D6 | 幅度缩放 | 设置 `scope.normalise`（默认开）：开 = 逐轨自动归一化（窗口 AC 峰值经时间常数 0.45 s 衰减平滑，按 `0.86 / max(smoothedPeak, 0.010)` 缩放）；关 = 固定刻度（满幅 ±1.0 映射到绘制区 ±1，再 clamp）；只在设置页切换，不在卡片右上角放按钮 | 实测同曲 19 轨中有 11 轨为 0、有声轨 RMS 从 0.0044 到 0.2095；固定满幅看不清安静轨，逐窗峰值会抖动；门限防止把静音底噪放大 |
-| D7 | 配色 | 每个主题提供 **32 个变化色**（`Palette::scopeColors[32]`），示波器四种模式都从这里取色：**按通道类型 / 按芯片 / 单色 / 每个通道独立颜色**；超过 32 组循环取模；`chip` 模式分组数恒等于声音芯片卡片条目数（两个同型号芯片算两组；联动设备跟随主芯片条目，已确认）；格子底/边框新增 `scopeTile` / `scopeGrid`；禁用字面量颜色 | 用户决定：与声音芯片卡片同步（卡片有几个芯片就有几组）；`ChannelFamily` 已有单一映射（`ChipTypes.h:427`）；32 色也可供以后键盘页复用（见备忘录） |
+| D7 | 配色 | 每个主题提供 **32 个变化色**（`Palette::scopeColors[32]`），示波器四种模式都从这里取色：**按通道类型 / 按芯片 / 单色 / 每个通道独立颜色**，默认 **每个通道独立颜色**（`track`）；超过 32 组循环取模；`chip` 模式分组数恒等于声音芯片卡片条目数（两个同型号芯片算两组；联动设备跟随主芯片条目，已确认）；格子底/边框新增 `scopeTile` / `scopeGrid`；禁用字面量颜色 | 用户决定：与声音芯片卡片同步（卡片有几个芯片就有几组）；`ChannelFamily` 已有单一映射（`ChipTypes.h:427`）；32 色也可供以后键盘页复用（见备忘录） |
 | D8 | 网格布局 | 设置 `scope.columns`：默认**自动**（按最小格宽 220 px 求最大列数并限 5 列，再按 `rows = ceil(n / maxCols)`、`cols = ceil(n / rows)` 平衡：宽面板 12 轨 → 4×3、19 轨 → 5×4），也可显式选 1–5 列；行高不足最小 108 px 时纵向滚动；标签 `name (groupName)`，溢出省略 | 接近参考的等大网格且避免最后一行过度残缺；窄窗口/多轨仍可用 |
 | D9 | 降级与状态 | 混音器关闭或无逐轨数据时：顶部提示条 + 单张「总混音」卡片（复用现有 `readScope`）；未载入/无轨道显示空态；**暂停冻结最后一帧，停止/seek 清空并回到居中平直线**；进入示波器页才开启捕获 | 混音器关闭时只有一个未隔离播放器（`PlaybackEngine.cpp:1656-1663`、`2067-2077`），不能假装有逐轨数据；不自动改用户混音器开关 |
 | D10 | 刷新率 | **拆分并改名刷新率**：现有 `ui.refreshHz` 改为 `keyboard.refreshHz`（getter/setter 一并改名 `getKeyboardRefreshHz` / `setKeyboardRefreshHz`；默认 15 Hz，范围 10–60），文案明确为「键盘刷新率」；新增示波器设置 `scope.refreshHz`（默认 **30 Hz**，范围 10–60）；`ContentSlot` 定时器按当前视图选频率：示波器可见时用 `scope.refreshHz` 驱动 `refreshScope()`，键盘可见时用 `keyboard.refreshHz` 驱动 `refreshChipState()`。**不保留旧 key 的兼容读取**（开发阶段无外部用户，避免技术债） | 用户决定：名称优化、不留旧名称；示波器设置页单独调整自己的刷新率；一个语义只对应一个 key |
@@ -265,10 +265,10 @@ int readTrackScope (size_t trackIndex, float* dest, int maxSamples,
 
   | 模式 | 取值 | 槽位 |
   |---|---|---|
-  | `family`（按通道类型，默认） | `pulse` / `triangle` / `saw` / `noise` / `fm` / `wavetable` / `pcm` | 固定 `0..6`（与 `ChannelFamily` 顺序一致）；`ChannelFamily::none` 不取槽位，用 `secondaryText` |
+  | `family`（按通道类型） | `pulse` / `triangle` / `saw` / `noise` / `fm` / `wavetable` / `pcm` | 固定 `0..6`（与 `ChannelFamily` 顺序一致）；`ChannelFamily::none` 不取槽位，用 `secondaryText` |
   | `chip`（按芯片） | `engine.getChips()` 的第 i 个芯片卡片条目 | `i % 32`；**芯片卡片有几项就几组** |
   | `single`（单色） | 所有轨道 | `0` |
-  | `track`（每个通道独立颜色） | `engine.getTracks()` 的第 t 条轨道 | `t % 32` |
+  | `track`（每个通道独立颜色，默认） | `engine.getTracks()` 的第 t 条轨道 | `t % 32` |
   超过 32 组/32 轨按 `% 32` 循环。
 - **芯片分组的来源**：`chips` 卡片条目与轨道归属必须来自同一份构建结果。设计上给 `TrackInfo` 增加 `chipIndex`（轨道与芯片列表在同一次 `describeSong` / 后端构建中产生，填 `[0, chips.size())`；联动设备如 YM2610 的 SSG、OPL4 的 YMF262 跟随其主芯片卡片条目），颜色模式、芯片卡片与测试读同一个字段；不在 UI 里按名称字符串猜。`chip` 模式因此组数恒等于 `engine.getChips().size()`。
 - 颜色不是唯一分类依据：每条曲线始终伴随通道类型图标与文字标签（无障碍）。
@@ -329,7 +329,7 @@ int readTrackScope (size_t trackIndex, float* dest, int maxSamples,
 | `scope.columns` | int | `0`（自动） | `0` 自动；`1..5` 固定列数 | `0` 与显式列数都用整数存，非法值 clamp/回退 `0` |
 | `scope.windowMs` | int | `33` | `10..100`，步长 1 | 数值设置表，标签 `settings.oscilloscope.windowMs`，后缀 `" ms"` |
 | `scope.trigger` | enum/字符串 | `peak` | `peak` / `rising` / `off` | 字符串持久化便于阅读，非法值回退 `peak` |
-| `scope.colorMode` | enum/字符串 | `family` | `family` / `chip` / `single` / `track` | 非法值回退 `family` |
+| `scope.colorMode` | enum/字符串 | `track` | `family` / `chip` / `single` / `track` | 非法值回退 `track`（每个通道独立颜色） |
 | `scope.refreshHz` | int | `30` | `10..60`，步长 1 | 数值设置表，后缀 `" Hz"`；仅示波器可见时生效 |
 | `scope.removeDc` | bool | `true` | 开/关 | 仅显示层去均值（D5），不触碰音频 |
 | `scope.normalise` | bool | `true` | 开/关 | 逐轨自动归一化 / 固定刻度（D6） |
@@ -367,11 +367,11 @@ int readTrackScope (size_t trackIndex, float* dest, int maxSamples,
   1. 屏幕列数：自动 / 1 / 2 / 3 / 4 / 5；
   2. 展示窗口长度：10–100 ms 滑块，数值框带 `ms` 单位，默认 33 ms；
   3. 触发方式：峰值（默认）/ 上升沿 / 关闭；
-  4. 波形配色：按通道类型（默认）/ 按芯片 / 单色 / 每个通道独立颜色；
+  4. 波形配色：每个通道独立颜色（默认）/ 按通道类型 / 按芯片 / 单色；
   5. 示波器刷新率：10–60 Hz 滑块，带 `Hz` 单位，默认 30 Hz；
   6. 去直流（显示）：开/关，默认开；附「仅影响显示，不改变声音，也不影响混音器」提示；
   7. 幅度归一化：开/关，默认开；附固定满幅刻度说明。
-- 默认值：深/浅色跟随主题设置；列数自动；窗口 33 ms；触发峰值；配色按通道类型；示波器刷新率 30 Hz；显示去直流开；归一化开。
+- 默认值：深/浅色跟随主题设置；列数自动；窗口 33 ms；触发峰值；配色每个通道独立颜色；示波器刷新率 30 Hz；显示去直流开；归一化开。
 - 32 色：两套主题各 32 个变化色，所有示波器模式的颜色只来自这 32 个（`scope::colorSlot` → `theme::scopeColor`）；具体色值在更新原型时与 `Theme.cpp` 一起定稿。
 
 **原型的角色与同步完成状态**

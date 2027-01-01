@@ -1130,8 +1130,8 @@ int main (int /*argc*/, char* /*argv*/[])
 			   "scope.windowMs defaults to 33 ms");
 		check (settings.getScopeTrigger() == toybox::playback::scope::TriggerMode::peak,
 			   "scope.trigger defaults to peak");
-		check (settings.getScopeColorMode() == toybox::playback::scope::ColorMode::family,
-			   "scope.colorMode defaults to family");
+		check (settings.getScopeColorMode() == toybox::playback::scope::ColorMode::track,
+			   "scope.colorMode defaults to one colour per channel (track)");
 		check (settings.getScopeRefreshHz() == scope::defaultRefreshHz,
 			   "scope.refreshHz defaults to 30 Hz");
 		check (settings.getScopeRemoveDc(), "scope.removeDc defaults on");
@@ -1216,8 +1216,8 @@ int main (int /*argc*/, char* /*argv*/[])
 				   && Settings::colorModeFromString ("track") == ColorMode::track
 				   && Settings::colorModeFromString ("family") == ColorMode::family,
 			   "every stored colour-mode spelling reads back");
-		check (Settings::colorModeFromString ("something else") == ColorMode::family,
-			   "an unknown colour mode falls back to family");
+		check (Settings::colorModeFromString ("something else") == ColorMode::track,
+			   "an unknown colour mode falls back to one colour per channel (track)");
 		check (Settings::toString (ColorMode::chip) == "chip"
 				   && Settings::toString (ColorMode::single) == "single"
 				   && Settings::toString (ColorMode::track) == "track"
@@ -1246,8 +1246,8 @@ int main (int /*argc*/, char* /*argv*/[])
 			   "a hand-written file with invalid oscilloscope values can be put there");
 		check (settings.reload(), "and it loads");
 		check (settings.getScopeTrigger() == TriggerMode::peak
-				   && settings.getScopeColorMode() == ColorMode::family,
-			   "invalid stored enum spellings fall back to peak and family");
+				   && settings.getScopeColorMode() == ColorMode::track,
+			   "invalid stored enum spellings fall back to peak and track");
 		check (settings.getScopeColumns() == toybox::settings::scope::maxColumns
 				   && settings.getScopeWindowMs() == toybox::settings::scope::maxWindowMs
 				   && settings.getScopeRefreshHz() == toybox::settings::scope::minRefreshHz,

@@ -21,7 +21,8 @@ assert engine scopeWindowSamples == 1584
 assert engine scopeTrigger == peak
 assert engine scopeRemoveDc == true
 assert engine scopeNormalise == true
-assert engine scopeSlot.5 == 4
+# Default colouring is one colour per channel: card 5 (FM 1) takes slot 5.
+assert engine scopeSlot.5 == 5
 
 # The gear button opens Settings on the oscilloscope page, not on the last page visited.
 click oscilloscope.settings
@@ -35,6 +36,7 @@ assert settings.oscilloscope.colorMode visible == true
 assert settings.oscilloscope.refreshHz visible == true
 assert settings.oscilloscope.removeDc visible == true
 assert settings.oscilloscope.normalise visible == true
+assert settings.oscilloscope.colorMode text == "One colour per channel"
 
 # Change all seven controls. Combo values are item indices: columns 2 = "2 columns",
 # trigger 1 = rising edge, colour 1 = by chip.

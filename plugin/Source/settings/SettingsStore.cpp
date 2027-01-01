@@ -1157,8 +1157,18 @@ juce::String SettingsStore::toString (playback::scope::ColorMode mode)
 	return "family";
 }
 
+/**
+	The default waveform colouring is one colour per channel (`track`): adjacent tracks are easier
+	to tell apart at a glance than the seven family colours, where every FM voice shares a hue.
+	Anything empty or unknown reads back as that default.
+*/
 playback::scope::ColorMode SettingsStore::colorModeFromString (const juce::String& text)
 {
+	if (text.equalsIgnoreCase ("family"))
+	{
+		return playback::scope::ColorMode::family;
+	}
+
 	if (text.equalsIgnoreCase ("chip"))
 	{
 		return playback::scope::ColorMode::chip;
@@ -1174,8 +1184,7 @@ playback::scope::ColorMode SettingsStore::colorModeFromString (const juce::Strin
 		return playback::scope::ColorMode::track;
 	}
 
-	// "family", an empty value and anything unknown all mean the default.
-	return playback::scope::ColorMode::family;
+	return playback::scope::ColorMode::track;
 }
 
 } // namespace toybox::settings
