@@ -60,13 +60,13 @@ FM 模型导出正常，DAC 拖拽导出过快的问题在 `968895a` 修复后�
 
 | 编号 | 内容 | 严重度 | 状态 |
 |---|---|---|---|
-| P2-1 | raw GYM 的启发式检查覆盖整份镜像，而 libvgm 的 `PlayerCanLoadFile` 只检查前 `0x200` 字节；>512 字节的无头 GYM 可能“能播但没有可视化” | 中 | 待修复 |
-| P2-2 | 交付状态文档未回写：设计第 6 行仍“待实施”、§11 仍“留待用户实际打开确认”；调研 §8 里程碑表四行仍“未开始”；`ctest` 最终数 60 与文档里的 59 未统一 | 中 | 待修复 |
-| P3-1 | 三处修复日期写成 `2026-01-01`，提交 `968895a` 与本地构建时间是 `2027-01-01`（且早于 2026-12-31 的 feature 本身） | 低 | 待修复 |
-| P3-2 | `GymSongLoader.h:34-38` 说 libvgm “ends the song in the same ParseFile before rendering that frame”，实际 `Render` 仍渲染 1 个采样（可能写出尾随字节 0）才 break；设计 §3.2 的写法才准确 | 低 | 待修复 |
-| P3-3 | `GymSongLoader.cpp:135-140` 的 `if (index >= count)` 不可达（`offset < 735` 时 `floor(off * N / 735) ≤ N − 1`） | 低 | 可顺手修 |
-| P3-4 | 两条拒绝用例只断言 `!ok` 未断言错误文本；交付后修复与文档提交号未记入 §11/调研状态行 | 低 | 可选 |
-| INFO | DAC 行保留整段后，`applyDacHit` 单次长段分配可达约 1 MB（`11-Eat` 最长段 267,758 字节）、缓存上界约 4 MB bank × 4 B；正确性修复的合理取舍，记录即可 | 信息 | 记录 |
+| P2-1 | raw GYM 的启发式检查覆盖整份镜像，而 libvgm 的 `PlayerCanLoadFile` 只检查前 `0x200` 字节；>512 字节的无头 GYM 可能“能播但没有可视化” | 中 | ✅ `8b3477f` |
+| P2-2 | 交付状态文档未回写：设计第 6 行仍“待实施”、§11 仍“留待用户实际打开确认”；调研 §8 里程碑表四行仍“未开始”；`ctest` 最终数 60 与文档里的 59 未统一 | 中 | ✅ `a462451` |
+| P3-1 | 三处修复日期写成 `2026-01-01`，提交 `968895a` 与本地构建时间是 `2027-01-01`（且早于 2026-12-31 的 feature 本身） | 低 | ✅ `a462451` |
+| P3-2 | `GymSongLoader.h:34-38` 说 libvgm “ends the song in the same ParseFile before rendering that frame”，实际 `Render` 仍渲染 1 个采样（可能写出尾随字节 0）才 break；设计 §3.2 的写法才准确 | 低 | ✅ `8b3477f` |
+| P3-3 | `GymSongLoader.cpp:135-140` 的 `if (index >= count)` 不可达（`offset < 735` 时 `floor(off * N / 735) ≤ N − 1`） | 低 | ✅ `8b3477f` |
+| P3-4 | 两条拒绝用例只断言 `!ok` 未断言错误文本；交付后修复与文档提交号未记入 §11/调研状态行 | 低 | ✅ `8b3477f` / `a462451` |
+| INFO | DAC 行保留整段后，`applyDacHit` 单次长段分配可达约 1 MB（`11-Eat` 最长段 267,758 字节）、缓存上界约 4 MB bank × 4 B；正确性修复的合理取舍，记录即可 | 信息 | 已记录（本审查） |
 
 ### P2-1 raw 启发式窗口与 libvgm 不一致
 
@@ -201,3 +201,9 @@ if (! checkRawStream (raw, (std::min) (imageSize, kRawHeuristicBytes)))
 2. **文档提交（P2-2、P3-1、P3-4 的提交号）**：回写设计/调研状态与里程碑、用户手动确认记录、`2026-01-01 → 2027-01-01`、
    补齐 `8780d41`/`968895a` 与最终测试数。
 3. 完成后按惯例先做一次 CI 验证与干净构建，再决定合入 master；当前 `feature/gym-visualisation` 的 7 个提交尚未推送。
+
+## 七、修复结果（2027-01-01）
+
+- `8b3477f`（代码）：`GymCommandReader` raw 窗口对齐 libvgm 的 `0x200` 字节并补注释；删 `GymSongLoader` 不可达的 `index >= count` 分支；尾随帧注释与设计 §3.2 对齐；`GymLoaderTest` 补“窗口内合法 + 尾部 `0x03 0x3F`”用例、两条错误文本断言与 `N=3` 等价性说明。
+- `a462451`（文档）：设计状态改为已交付（最终基线写在状态行）、交付后修复行补入里程碑表、`8780d41` / `968895a` / `8b3477f` 提交号、§11 记录 2027-01-01 用户手动确认；调研 §6 标注已确认、§8 四行状态改为完成并指向设计 §9；三处 `2026-01-01` 改为 `2027-01-01`。
+- 验证：`vgm_chip_test` **1472 OK / 0 FAIL**（新增 2 条断言）；`uv run --project tools toybox-build --no-deploy --test` 全量构建与 **`ctest` 60/60** 通过；`uv run --project tools pytest` **49 passed**。
