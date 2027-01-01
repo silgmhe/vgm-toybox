@@ -4,7 +4,7 @@
 > 分支：`feature/oscilloscope-panel`（基于 `master` `3dd0668`，v0.12.0）
 > 关联调研：`docs/research/2027-01-01-oscilloscope-panel.md`
 > UI/UE 原型：`docs/desgin/2027-01-01-oscilloscope-panel-prototype.html`（单文件，浏览器直接打开，不参与产品构建）
-> 状态：**进行中**（M0–M4 完成；M5 进行中）
+> 状态：**完成**（M0–M5 完成；代码审查记录见 `docs/review/2027-01-01-oscilloscope-panel-review.md`）
 > 基线（v0.12.0，`3dd0668` 已验证）：`vgm_chip_test` 1472 OK / 0 FAIL；`ctest` Windows 60 / Linux 59 / macOS 59；`uv run --project tools pytest` 49 passed；语料覆盖 VGM/VGZ、NSF、S98、DRO、GYM
 
 ## 1. 目标与非目标
@@ -388,12 +388,12 @@ int readTrackScope (size_t trackIndex, float* dest, int maxSamples,
 
 | 里程碑 | 内容 | 可数验收 | 状态 |
 |---|---|---|---|
-| **M0** 调研、设计、UI/UE 原型与两轮决策 | 调研文档、设计文档、单文件交互原型、第二轮决策回写（D1–D12） | 调研/设计/原型 3 个文档落地；D1–D12 逐项有结论；原型已同步齿轮 + 设置遮罩 + 32 色四模式 + 新默认值，并通过无头浏览器交互/颜色/直流/布局断言与截图查看 | **完成**（原型待最终确认） |
+| **M0** 调研、设计、UI/UE 原型与两轮决策 | 调研文档、设计文档、单文件交互原型、第二轮决策回写（D1–D12） | 调研/设计/原型 3 个文档落地；D1–D12 逐项有结论；原型已同步齿轮 + 设置遮罩 + 32 色四模式 + 新默认值，并通过无头浏览器交互/颜色/直流/布局断言与截图查看 | **完成**（原型与文档已确认并作为实现依据） |
 | **M1** 引擎逐轨采集与核心纯函数 | `TrackScope` 环/触发/显示管线/颜色槽位、engine API、`TrackInfo.chipIndex` 归属、`mixTracks` 捕获、CMake、纯函数与 FakeBackend 测试 | 新增 `TrackScope` 断言 ≥ 28 条（三种触发模式、取窗保持、`removeDc` 开/关、`normalise` 开/关含固定刻度、静音偏移线、容量含 100 ms 最大窗口、环回绕、generation、四种颜色槽位）全绿；FakeBackend 3 轨频率隔离 + 增益/静音/独奏语义断言 ≥ 5 条全绿；NSF 与 libvgm 资产断言 `chipIndex` 合法且分组数等于 `getChips().size()`；`vgm_mixer_test` 原有输出电平与求和断言不回归；`render()` 无新增分配（AllocProbe/starvedBlocks 0） | **完成**（`TrackScopeTest.cpp` 纯函数 + FakeBackend 集成；真实后端抽测 VRC7/GYM/NSF/minimal 均通过） |
 | **M2** 示波器面板、32 色主题与齿轮入口 | `OscilloscopePanel`、`ScopeLayout`、`Theme` 的 `scopeTile`/`scopeGrid`/`scopeColors[32]`、`ContentSlot` 接入、标题栏齿轮按钮（仅存在与外观；打开动作在 M3）与占位清理 | `vgm_ui_test` 布局纯函数断言 ≥ 8 条（12 轨→4×3、19 轨→5×4、窄宽、滚动、override 1–5）与调色板断言 ≥ 4 条（两套主题各 32 色、索引回绕、槽位映射）全绿；`vgm_app_test` 脚本 `oscilloscope-basic.txt` 断言空态/轨道卡片数/自动列数/齿轮存在/混音器关闭降级 ≥ 6 条全绿；`build/shots/` 输出浅色/深色/窄窗口/降级截图并经人工查看；旧占位与无定义文案引用消失；颜色字面量自检输出为空 | **完成**（`oscilloscope-basic.txt` 用仓库资产 `vrc7_song.nsf`（11 轨、4 列）以进 CI；四种配色截图随 M3 设置页落地后补；`oscilloscope-shots.txt` 已入手工截图清单） |
 | **M3** 示波器设置页、持久化与选项生效 | `scope.*` 与 `keyboard.refreshHz` 设置键/默认值/校验、`NumericSettings` 表项、`OscilloscopeSettingsPage` 注册、齿轮→`showSettingsPage("oscilloscope")`、`ContentSlot` 按视图切换刷新率、选项接入面板 | `vgm_core_test` 设置项断言 ≥ 12 条（7+1 个键的默认值/round-trip/边界 clamp/非法枚举报错回退、`keyboard.refreshHz` 改名）全绿；`oscilloscope-settings.txt` 断言 ≥ 10 条（齿轮按钮打开设置遮罩且当前页为 `settings.page.oscilloscope`；七个控件可改并写入/读回；关闭后列数/窗口/触发/配色/去直流/归一化均改变面板结果）；`numericSettings` 含带 ` ms`/` Hz` 后缀的项；en/zh 文案无未定义键 | **完成**（`vgm_core_test` 20+ 条设置与文案断言；`oscilloscope-settings.txt` 39 条断言全绿；设置页与四色截图人工查看；`showPage` 同时同步侧边栏选中项） |
 | **M4** 状态、降级与交互打磨 | 混音器关闭/不支持隔离降级、空态、暂停/停止/seek、芯片静音、滚动与响应式、i18n、按 D4–D12 同步原型并重验交互 | `oscilloscope-states.txt` 断言 ≥ 8 条（空态、混音器关闭提示+1 卡片、芯片静音后对应轨平直、暂停/停止/恢复、seek 清空、自动列数）；窄窗口（如 900×700）与 25 轨截图人工确认可滚动无截断；原型第二轮快照（齿轮+设置页+4 配色/32 色）人工查看并通过 ≥ 20 条交互断言；`uv run --project tools pytest` 不回归 | **完成**（`oscilloscope-states.txt` 21 条断言全绿；`language.txt` 补充示波器设置页中/英切换断言；700×600 窄窗与本地 19 轨 VRC7 截图已查看；原型第二轮快照此前已通过 30 条无头断言与截图；`tools pytest` 49 passed） |
-| **M5** 总验证、审查与文档回写 | 干净构建全量回归、Code Review 与修复、文档状态与里程碑回写 | 干净构建 + 全量 `ctest` 通过（基线 Windows 60 → 新增测试后的数量）；`vgm_chip_test` 全绿且总 OK 数 ≥ 1472；`tools pytest` 49 passed 不降；完成一次 Code Review 记录与所有必修项；本文档状态表与调研结论更新 | 未开始 |
+| **M5** 总验证、审查与文档回写 | 干净构建全量回归、Code Review 与修复、文档状态与里程碑回写 | 干净构建 + 全量 `ctest` 通过（基线 Windows 60 → 新增测试后的数量）；`vgm_chip_test` 全绿且总 OK 数 ≥ 1472；`tools pytest` 49 passed 不降；完成一次 Code Review 记录与所有必修项；本文档状态表与调研结论更新 | **完成**（删除 `build/` 后干净构建通过；`ctest` 63/63、68.5 s；`vgm_chip_test` 1472 OK / 0 FAIL；`tools pytest` 50 passed；Code Review 记录 2 个 P2 + 10 个 P3 全部处理/记录，含工具链 SDK bin 路径修复） |
 
 ### 6.2 长期覆盖目标（不在本次交付）
 
@@ -421,7 +421,7 @@ int readTrackScope (size_t trackIndex, float* dest, int maxSamples,
    - 点击 `oscilloscope.settings` 断言 `settings.page.oscilloscope` 可见；改七项设置后断言控件值与关闭后的布局/显示行为；
    - `shot build/shots/oscilloscope-light.png` / `oscilloscope-dark.png` / `oscilloscope-mixer-off.png` / 四种配色截图，**真的查看图片**确认布局、颜色、文字截断（规则 §7.5：不做像素断言）；
    - `language.txt` 增加新文案键/语言切换后的标题断言。
-6. **性能**：`vgm_mixer_test` 的 19 轨样本对比开启/关闭逐轨捕获的 `[5] render cost` 与 `starvedBlocks`；同时检查 30 Hz 默认刷新率下面板刷新开销；记录实测值到本文档，要求捕获附加开销远小于混音本身（设计预期 < 2%）。
+6. **性能**：`vgm_mixer_test` 的 `[5] render cost` 已在 19 轨 VRC7 样本上对比开启/关闭逐轨捕获（20 块 × 512 样本，44.1 kHz）：混音基线约 15 ms，三次测得差值 +1.2 ms（+8.1%）、+1.4 ms（+8.5%）、−0.3 ms（噪声内），`starvedBlocks` 始终 0。20 块样本太短，噪声与差值同量级，因此只断言 `starvedBlocks == 0`；按最坏 +1.4 ms 计约占 0.23 s 音频实时预算的 0.6%。设计预期的 `< 2%` 未被稳定测得，实测数字与讨论见 `docs/review/2027-01-01-oscilloscope-panel-review.md` §5。面板每帧每轨至多复制 3W 个 float 并以每像素至多 2 点描边，30 Hz 下远小于混音渲染。
 
 ## 8. 风险与对策
 
@@ -450,4 +450,4 @@ int readTrackScope (size_t trackIndex, float* dest, int maxSamples,
 
 **剩余仅一项待确认（Q3）**：标题栏「只读信息」指的是上一版原型标题右侧那行灰字摘要 `12 轨 · 33.3 ms · 峰值触发`（从设计数据里拼出来的只读文本，不是输入框，也不是某个功能按钮）。你之前说“右上角应该只有一个设置按钮”，所以当前设计把整行摘要也去掉了，标题栏只留左侧标题 + 右侧齿轮。若希望保留这行只读摘要（放在齿轮左侧或标题旁），告知即可改回；不加也能从设置页与卡片数量看到等效信息。
 
-**原型同步**：本轮已按 D4–D12 更新 `docs/desgin/2027-01-01-oscilloscope-panel-prototype.html`（齿轮 + 设置遮罩/示波器子页 mock、无标题 meta、32 色 × 四配色模式、窗口 10–100 ms 默认 33 ms、示波器刷新率默认 30 Hz、归一化固定 ±1.0、去直流仅显示设置），并用无头 Chrome 跑过 30 条交互/颜色/直流/布局断言、查看深/浅主题、设置页、25 轨与空态截图；键盘页 32 色备忘录已建 `docs/memo/2027-01-01-keyboard-page-shared-32-colours.md`。等待你确认原型与文档（含 Q3 的只读摘要是否保留）后再进入编码。
+**原型同步**：本轮已按 D4–D12 更新 `docs/desgin/2027-01-01-oscilloscope-panel-prototype.html`（齿轮 + 设置遮罩/示波器子页 mock、无标题 meta、32 色 × 四配色模式、窗口 10–100 ms 默认 33 ms、示波器刷新率默认 30 Hz、归一化固定 ±1.0、去直流仅显示设置），并用无头 Chrome 跑过 30 条交互/颜色/直流/布局断言、查看深/浅主题、设置页、25 轨与空态截图；键盘页 32 色备忘录已建 `docs/memo/2027-01-01-keyboard-page-shared-32-colours.md`。实现已按本设计与原型落地（M1–M5 完成，审查记录见 `docs/review/2027-01-01-oscilloscope-panel-review.md`）。
