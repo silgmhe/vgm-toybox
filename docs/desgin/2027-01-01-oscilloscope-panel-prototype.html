@@ -145,13 +145,32 @@
 	.scope-tile:hover { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 	.scope-tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 7px; }
 	.tile-head {
-		position: absolute; left: 9px; top: 7px; right: 9px; z-index: 2;
+		position: absolute; left: 9px; top: 4px; right: 9px; height: 22px; z-index: 2;
 		display: flex; align-items: center; gap: 5px; min-width: 0; pointer-events: none; user-select: none;
 	}
 	.tile-icon { flex: none; width: 15px; height: 15px; color: var(--secondary-text); display: inline-flex; }
 	.tile-icon svg { width: 100%; height: 100%; display: block; }
 	.tile-name { flex: none; font-size: 11.5px; font-weight: 600; color: var(--primary-text); white-space: nowrap; letter-spacing: 0.005em; }
 	.tile-group { font-size: 11.5px; font-weight: 400; color: var(--secondary-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+	.tile-readout {
+		position: absolute; left: 9px; right: 9px; top: 27px; height: 14px; z-index: 2;
+		line-height: 14px; text-align: center; font-size: 10px; color: var(--secondary-text);
+		font-variant-numeric: tabular-nums; letter-spacing: 0.01em; white-space: nowrap;
+		overflow: hidden; text-overflow: ellipsis; pointer-events: auto; user-select: none; cursor: default;
+	}
+	.tile-ms { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px; pointer-events: auto; }
+	.ms-btn {
+		width: 22px; height: 22px; padding: 0; margin: 0; flex: none;
+		display: inline-grid; place-content: center;
+		border-radius: 6px; border: 1px solid var(--button-hairline);
+		background: var(--button); color: var(--secondary-text);
+		font: inherit; font-size: 10.5px; font-weight: 700; line-height: 1; cursor: pointer;
+		box-shadow: 0 1px 2px var(--button-shadow);
+	}
+	.ms-btn:hover { border-color: var(--accent); color: var(--primary-text); }
+	.ms-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.ms-btn.mute.on { background: var(--mute); border-color: var(--mute); color: var(--on-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mute) 42%, transparent); }
+	.ms-btn.solo.on { background: var(--solo); border-color: var(--solo); color: var(--primary-text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--solo) 42%, transparent); }
 
 	.empty-state {
 		flex: 1; min-height: 120px; display: flex; align-items: center; justify-content: center;
@@ -244,7 +263,7 @@
 		padding: 22px; background: rgba(0, 0, 0, 0.42);
 	}
 	.settings-panel {
-		width: min(760px, 100%); height: min(560px, 100%); background: var(--card); color: var(--primary-text);
+		width: min(760px, 100%); height: min(780px, 100%); background: var(--card); color: var(--primary-text);
 		border: 1px solid var(--card-border); border-radius: 10px;
 		box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; overflow: hidden;
 	}
@@ -273,6 +292,7 @@
 	}
 	.settings-row:last-child { border-bottom: 0; }
 	.row-label { font-size: 12px; color: var(--primary-text); }
+	.row-label-top { align-self: start; padding-top: 7px; }
 	.row-control { min-width: 0; }
 	.row-slider { display: flex; align-items: center; gap: 10px; }
 	.row-slider .slider { flex: 1; }
@@ -474,6 +494,13 @@
 										</div>
 									</div>
 									<div class="settings-row">
+										<label class="row-label" for="setWindowWheelStep" id="lblWindowWheelStep"></label>
+										<div class="row-control row-slider">
+											<input class="slider filled" type="range" id="setWindowWheelStep" min="5" max="100" step="5" value="25">
+											<span class="value-box" id="setWindowWheelStepValue">25 %</span>
+										</div>
+									</div>
+									<div class="settings-row">
 										<label class="row-label" for="setTrigger" id="lblTrigger"></label>
 										<div class="row-control"><span class="select-wrap"><select class="select settings-select" id="setTrigger"></select></span></div>
 									</div>
@@ -500,6 +527,20 @@
 										<div class="row-control row-toggle">
 											<label class="switch"><input type="checkbox" id="setNormalise"><span class="switch-track"></span></label>
 											<span class="row-hint" id="hintNormalise"></span>
+										</div>
+									</div>
+									<div class="settings-row">
+										<label class="row-label" for="setAmplitudeWheelStep" id="lblAmplitudeWheelStep"></label>
+										<div class="row-control row-slider">
+											<input class="slider filled" type="range" id="setAmplitudeWheelStep" min="5" max="100" step="5" value="25">
+											<span class="value-box" id="setAmplitudeWheelStepValue">25 %</span>
+										</div>
+									</div>
+									<div class="settings-row">
+										<label class="row-label row-label-top" for="setMutedDisplay" id="lblMutedDisplay"></label>
+										<div class="row-control row-toggle">
+											<span class="select-wrap"><select class="select settings-select" id="setMutedDisplay"></select></span>
+											<span class="row-hint" id="hintMutedDisplay"></span>
 										</div>
 									</div>
 								</div>
@@ -529,7 +570,7 @@
 		<div class="inspector-note">仅用于演示外部状态，不属于正式界面。原型不发声，波形为确定性模拟。示波器配置请用卡片右上角齿轮或菜单“选项 &gt; 设置”。</div>
 		<div id="inspectorBody"></div>
 		<div class="inspector-foot">
-			芯片卡片可取消勾选以模拟静音；走带按钮可播放、暂停、停止与回开头；拖动位置滑块模拟 seek。原型支持 URL 参数（如 ?theme=light&amp;t=2.4、?mixer=off、?song=ensemble、?color=chip、?settings=oscilloscope）方便评审截图。
+			芯片卡片可取消勾选以模拟静音；格子右上角 M/S 可静音/独奏该轨（静音或独奏排除后的显示由设置页「静音/独奏时的显示」决定）；鼠标在格子上 Ctrl+滚轮 调该格窗口长度（上短下长）、Alt+滚轮 调该格振幅（上大下小，归一化开启时无效），顶部读数为常驻显示；走带按钮可播放、暂停、停止与回开头；拖动位置滑块模拟 seek。原型支持 URL 参数（如 ?theme=light&amp;t=2.4、?mixer=off、?song=ensemble、?color=chip、?settings=oscilloscope、?muted=freeze、?mute=5、?solo=5、?winwheel=25、?ampwheel=25）方便评审截图。
 		</div>
 	</aside>
 	<button class="inspector-show" id="inspectorShow" type="button" hidden>原型控制</button>
@@ -626,6 +667,15 @@
 			refreshHz: '示波器刷新率', refreshHint: '每秒重绘次数；默认 30 Hz。',
 			removeDc: '去直流（显示）', removeDcHint: '仅影响显示，不改变声音，也不影响混音器。',
 			normalise: '幅度归一化', normaliseHint: '逐轨放大波形以便看清；关闭时按固定满幅（±1.0）显示。',
+			windowWheelStep: '窗口长度滚轮步进', windowWheelStepHint: '每个滚轮刻度改变单格窗口长度的百分比（向上变短，向下变长）。',
+			amplitudeWheelStep: '振幅滚轮步进', amplitudeWheelStepHint: '每个滚轮刻度改变单格可视化振幅的百分比（向上变大，向下变小；归一化开启时不生效）。',
+			normalisedShort: '归一化',
+			scopeReadoutHint: 'Ctrl+滚轮 调窗口长度（上短下长）· Alt+滚轮 调振幅（上大下小，归一化时无效）',
+			mutedDisplay: '静音/独奏时的显示',
+			mutedDisplayZero: '归零（平直线）', mutedDisplayFreeze: '冻结最后一帧',
+			mutedDisplayHint: '仅影响显示：轨道被静音或被独奏排除时，归零立刻画平直线，冻结保留最后一帧。',
+			muteTooltip: '静音此轨道',
+			soloTooltip: '独奏此轨道（未独奏的轨道全部静音）',
 			otherSettings: '此原型只实现示波器设置页。',
 			statusPlaying: '播放中', statusPaused: '已暂停', statusStopped: '已停止',
 			noneSong: '未载入歌曲',
@@ -663,6 +713,15 @@
 			refreshHz: 'Oscilloscope refresh rate', refreshHint: 'Redraws per second; 30 Hz by default.',
 			removeDc: 'Remove DC offset (display)', removeDcHint: 'Display only. This does not change the audio or the mixer.',
 			normalise: 'Normalise amplitude', normaliseHint: 'Scale each track so its waveform fills the tile. Off uses a fixed full-scale (±1.0) view.',
+			windowWheelStep: 'Window wheel step', windowWheelStepHint: 'Percentage each wheel notch changes a tile\'s display window (up shortens, down lengthens).',
+			amplitudeWheelStep: 'Amplitude wheel step', amplitudeWheelStepHint: 'Percentage each wheel notch changes a tile\'s visual amplitude (up larger, down smaller; inactive while amplitude normalisation is on).',
+			normalisedShort: 'Normalised',
+			scopeReadoutHint: 'Ctrl+wheel: window length (up shortens, down lengthens) · Alt+wheel: amplitude (up larger, down smaller; inactive with normalisation)',
+			mutedDisplay: 'Muted or solo-excluded tracks',
+			mutedDisplayZero: 'Flat line (zero)', mutedDisplayFreeze: 'Freeze last frame',
+			mutedDisplayHint: 'Display only: zero draws a flat line as soon as a track is muted or excluded by solo; freeze keeps its last waveform.',
+			muteTooltip: 'Mute this track',
+			soloTooltip: 'Solo this track (silences every track that is not soloed)',
 			otherSettings: 'This prototype only implements the Oscilloscope settings page.',
 			statusPlaying: 'Playing', statusPaused: 'Paused', statusStopped: 'Stopped',
 			noneSong: 'No song loaded',
@@ -834,13 +893,34 @@
 		theme: 'dark', lang: 'zh', view: 'oscilloscope', songId: 'vrc7',
 		mixerKey: 'on',
 		columns: 0, windowMs: 33, trigger: 'peak', colorMode: 'track',
-		refreshHz: 30, removeDc: true, normalise: false,
+		refreshHz: 30, removeDc: true, normalise: false, mutedDisplay: 'zero',
+		windowWheelStep: 25, amplitudeWheelStep: 25,
+		muted: {}, soloed: {}, tileWindowMs: {}, tileZoom: {},
 		transport: 'playing', songTime: 0, scrubReset: false,
 		chipMuted: {}, runtime: new Map(), inspectorOpen: true,
 		settingsOpen: false, settingsPage: 'oscilloscope'
 	};
 
 	function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+	const WIN_MIN = 10, WIN_MAX = 100, ZOOM_MIN = 0.25, ZOOM_MAX = 4.0;
+	function tileWindowMsFor(item) {
+		const ov = state.tileWindowMs[item.track.id];
+		return typeof ov === 'number' ? ov : state.windowMs;
+	}
+	function tileZoomFor(item) {
+		const z = state.tileZoom[item.track.id];
+		return typeof z === 'number' ? z : 1.0;
+	}
+	function wheelWindow(currentMs, direction, stepPercent) {
+		const factor = 1 + stepPercent / 100;
+		const next = direction > 0 ? Math.round(currentMs / factor) : Math.round(currentMs * factor);
+		return clamp(next, WIN_MIN, WIN_MAX);
+	}
+	function wheelZoom(current, direction, stepPercent) {
+		const factor = 1 + stepPercent / 100;
+		const next = direction > 0 ? current * factor : current / factor;
+		return clamp(next, ZOOM_MIN, ZOOM_MAX);
+	}
 
 	function applyQueryState() {
 		const p = new URLSearchParams(window.location.search);
@@ -851,7 +931,8 @@
 		const strMap = [
 			['theme', ['light', 'dark'], 'theme'], ['lang', ['zh', 'en'], 'lang'],
 			['view', ['oscilloscope', 'mixer', 'keyboard'], 'view'], ['mixer', ['on', 'off'], 'mixerKey'],
-			['trigger', ['peak', 'rising', 'off'], 'trigger'], ['color', ['family', 'chip', 'single', 'track'], 'colorMode']
+			['trigger', ['peak', 'rising', 'off'], 'trigger'], ['color', ['family', 'chip', 'single', 'track'], 'colorMode'],
+			['muted', ['zero', 'freeze'], 'mutedDisplay']
 		];
 		for (const [param, allowed, prop] of strMap) {
 			const v = pick(param, allowed);
@@ -868,8 +949,24 @@
 		if (dc !== null) state.removeDc = dc === 'on';
 		const norm = pick('norm', ['auto', 'fixed']);
 		if (norm !== null) state.normalise = norm === 'auto';
+		const snapStep = (raw) => {
+			const v = parseInt(raw, 10);
+			if (!isFinite(v)) return null;
+			return clamp(Math.round(v / 5) * 5, 5, 100);
+		};
+		const winStep = snapStep(p.get('winwheel'));
+		if (winStep !== null) state.windowWheelStep = winStep;
+		const ampStep = snapStep(p.get('ampwheel'));
+		if (ampStep !== null) state.amplitudeWheelStep = ampStep;
 		const song = p.get('song');
 		if (song && Object.prototype.hasOwnProperty.call(SONGS, song)) state.songId = song;
+		const songData = SONGS[state.songId];
+		const markMs = (param, map) => {
+			const idx = parseInt(p.get(param), 10);
+			if (songData && isFinite(idx) && idx >= 0 && idx < songData.tracks.length) map[songData.tracks[idx].id] = true;
+		};
+		markMs('mute', state.muted);
+		markMs('solo', state.soloed);
 		const tParam = parseFloat(p.get('t'));
 		if (isFinite(tParam) && tParam >= 0) state.songTime = tParam;
 		if (state.songId === 'none') state.transport = 'stopped';
@@ -898,7 +995,19 @@
 	function palette() { return PALETTES[state.theme]; }
 	function columnsOverride() { return state.columns; }
 	function mixerOn() { return state.mixerKey === 'on'; }
-	function resetRuntime() { state.runtime = new Map(); }
+	function resetRuntime() {
+	state.runtime = new Map();
+	for (const item of TILES) delete item.frozen;
+}
+function isTrackMutedByMs(track) { return !!state.muted[track.id]; }
+function isTrackSoloedByMs(track) { return !!state.soloed[track.id]; }
+function anyTrackSoloed() {
+	const song = currentSong();
+	return !!song && song.tracks.some((tr) => !!state.soloed[tr.id]);
+}
+function isTrackExcludedByMs(track) {
+	return isTrackMutedByMs(track) || (anyTrackSoloed() && !isTrackSoloedByMs(track));
+}
 	function runtimeFor(key) {
 		let rt = state.runtime.get(key);
 		if (!rt) { rt = { smoothPeak: 0, hasTrigger: false, lastTriggerSample: 0 }; state.runtime.set(key, rt); }
@@ -950,8 +1059,8 @@
 		for (let i = 0; i < H; i++) arr[i] = getSample(startT + i / FS);
 		return arr;
 	}
-	function computeTrace(getSample, tNow, dt, rt) {
-		const W = Math.max(16, Math.round(FS * state.windowMs / 1000));
+	function computeTrace(getSample, tNow, dt, rt, windowMs, amplitudeZoom) {
+		const W = Math.max(16, Math.round(FS * windowMs / 1000));
 		const H = W * 3;
 		const hist = buildHistory(getSample, tNow, H);
 		const endSample = Math.round(tNow * FS);
@@ -990,11 +1099,11 @@
 		if (rt.smoothPeak < 1e-6) rt.smoothPeak = 0;
 		const flat = acPeak < 0.0005;
 		const flatY = state.removeDc ? 0 : clamp(mean, -1, 1);
-		const scale = state.normalise ? (0.86 / Math.max(rt.smoothPeak, 0.010)) : 1.0;
+		const scale = state.normalise ? (0.86 / Math.max(rt.smoothPeak, 0.010)) : (1.0 * amplitudeZoom);
 		return { hist, W, start, mean, acPeak, scale, flat, flatY };
 	}
 	function trackSampleFn(track) {
-		if (state.chipMuted[track.chip]) return function () { return 0; };
+		if (state.chipMuted[track.chip] || isTrackExcludedByMs(track)) return function () { return 0; };
 		return function (t) { return waveAt(track, t); };
 	}
 	function mixSampleFn(t) {
@@ -1081,6 +1190,45 @@
 			group.textContent = '(' + item.groupLabel + ')';
 			head.appendChild(group);
 		}
+		if (!item.mix && item.track) {
+			const ms = document.createElement('span');
+			ms.className = 'tile-ms';
+			const addMs = (cls, letter, tooltipKey, on, toggle) => {
+				const b = document.createElement('button');
+				b.type = 'button'; b.className = 'ms-btn ' + cls; b.textContent = letter;
+				b.title = t(tooltipKey); b.setAttribute('aria-label', t(tooltipKey));
+				b.setAttribute('aria-pressed', on ? 'true' : 'false');
+				if (on) b.classList.add('on');
+				b.addEventListener('click', (ev) => { ev.stopPropagation(); toggle(); });
+				ms.appendChild(b);
+				return b;
+			};
+			item.muteBtn = addMs('mute', 'M', 'muteTooltip', isTrackMutedByMs(item.track), () => toggleTrackMute(item));
+			item.soloBtn = addMs('solo', 'S', 'soloTooltip', isTrackSoloedByMs(item.track), () => toggleTrackSolo(item));
+			head.appendChild(ms);
+			const readout = document.createElement('span');
+			readout.className = 'tile-readout';
+			readout.title = t('scopeReadoutHint');
+			readout.setAttribute('aria-label', t('scopeReadoutHint'));
+			item.readoutEl = readout;
+			tile.appendChild(readout);
+			tile.addEventListener('wheel', (ev) => {
+				const dir = ev.deltaY < 0 ? 1 : (ev.deltaY > 0 ? -1 : 0);
+				if (dir === 0) return;
+				if (ev.ctrlKey) {
+					ev.preventDefault();
+					state.tileWindowMs[item.track.id] = wheelWindow(tileWindowMsFor(item), dir, state.windowWheelStep);
+					syncTileReadouts();
+					markDirty();
+				} else if (ev.altKey) {
+					ev.preventDefault();
+					if (state.normalise) return;
+					state.tileZoom[item.track.id] = wheelZoom(tileZoomFor(item), dir, state.amplitudeWheelStep);
+					syncTileReadouts();
+					markDirty();
+				}
+			}, { passive: false });
+		}
 		const canvas = document.createElement('canvas');
 		tile.appendChild(canvas);
 		tile.appendChild(head);
@@ -1133,7 +1281,7 @@
 		if (!prep) return;
 		const { ctx, cw, ch } = prep;
 		const p = palette();
-		const left = 10, right = 10, top = 25, bottom = 10;
+		const left = 10, right = 10, top = 44, bottom = 10;
 		const cy = (top + ch - bottom) / 2;
 		const half = Math.max(4, (ch - top - bottom) / 2);
 		const rightX = cw - right;
@@ -1150,7 +1298,7 @@
 		if (!prep) return;
 		const { ctx, cw, ch } = prep;
 		const p = palette();
-		const left = 10, right = 10, top = 25, bottom = 10;
+		const left = 10, right = 10, top = 44, bottom = 10;
 		const plotW = Math.max(20, cw - left - right);
 		const cy = (top + ch - bottom) / 2;
 		const half = Math.max(4, (ch - top - bottom) / 2);
@@ -1183,10 +1331,20 @@
 		ctx.restore();
 	}
 	let lastDrawAt = performance.now();
+	function syncTileReadouts() {
+		for (const item of TILES) {
+			if (item.mix || !item.track || !item.readoutEl) continue;
+			const win = tileWindowMsFor(item);
+			const amp = state.normalise ? t('normalisedShort') : (tileZoomFor(item).toFixed(2) + '×');
+			const text = win + ' ms · ' + amp;
+			if (item.readoutEl.textContent !== text) item.readoutEl.textContent = text;
+		}
+	}
 	function drawAll(now) {
 		if (state.view !== 'oscilloscope') return;
 		if (!hasSong() || TILES.length === 0) return;
 		applyGridLayout();
+		syncTileReadouts();
 		const dt = state.transport === 'playing' ? Math.min(0.2, Math.max(0, (now - lastDrawAt) / 1000)) : 0;
 		lastDrawAt = now;
 		for (const item of TILES) {
@@ -1195,11 +1353,50 @@
 				drawFlat(item.canvas, color, 0);
 				continue;
 			}
+			const silenced = !item.mix && isTrackExcludedByMs(item.track);
+			if (silenced) {
+				if (state.mutedDisplay === 'freeze' && item.frozen) {
+					drawTrace(item.canvas, color, item.frozen);
+				} else {
+					drawFlat(item.canvas, color, 0);
+				}
+				continue;
+			}
 			const rt = runtimeFor(item.key);
 			const getSample = item.mix ? mixSampleFn : trackSampleFn(item.track);
-			const data = computeTrace(getSample, state.songTime, dt, rt);
+			const winMs = item.mix ? state.windowMs : tileWindowMsFor(item);
+			const zoom = item.mix ? 1.0 : tileZoomFor(item);
+			const data = computeTrace(getSample, state.songTime, dt, rt, winMs, zoom);
+			if (!item.mix) item.frozen = data;
 			drawTrace(item.canvas, color, data);
 		}
+	}
+	function syncTileMsButtons() {
+		for (const item of TILES) {
+			if (!item.track) continue;
+			if (item.muteBtn) {
+				const on = isTrackMutedByMs(item.track);
+				item.muteBtn.classList.toggle('on', on);
+				item.muteBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+			}
+			if (item.soloBtn) {
+				const on = isTrackSoloedByMs(item.track);
+				item.soloBtn.classList.toggle('on', on);
+				item.soloBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+			}
+		}
+	}
+	function toggleTrackMute(item) {
+		const id = item.track.id;
+		if (state.muted[id]) delete state.muted[id]; else state.muted[id] = true;
+		syncTileMsButtons();
+		markDirty();
+	}
+	function toggleTrackSolo(item) {
+		const id = item.track.id;
+		if (state.soloed[id]) delete state.soloed[id]; else state.soloed[id] = true;
+		syncTileMsButtons();
+		markDirty();
 	}
 
 	// ======================================================================
@@ -1340,8 +1537,14 @@
 		document.getElementById('lblRefresh').textContent = t('refreshHz');
 		document.getElementById('lblRemoveDc').textContent = t('removeDc');
 		document.getElementById('lblNormalise').textContent = t('normalise');
+		document.getElementById('lblWindowWheelStep').textContent = t('windowWheelStep');
+		document.getElementById('lblAmplitudeWheelStep').textContent = t('amplitudeWheelStep');
+		document.getElementById('lblWindowWheelStep').title = t('windowWheelStepHint');
+		document.getElementById('lblAmplitudeWheelStep').title = t('amplitudeWheelStepHint');
+		document.getElementById('lblMutedDisplay').textContent = t('mutedDisplay');
 		document.getElementById('hintRemoveDc').textContent = t('removeDcHint');
 		document.getElementById('hintNormalise').textContent = t('normaliseHint');
+		document.getElementById('hintMutedDisplay').textContent = t('mutedDisplayHint');
 
 		fillSelect(document.getElementById('setColumns'), [
 			['auto', t('columnsAuto')], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']
@@ -1352,15 +1555,26 @@
 		fillSelect(document.getElementById('setColor'), [
 			['family', t('colorFamily')], ['chip', t('colorChip')], ['single', t('colorSingle')], ['track', t('colorTrack')]
 		], state.colorMode);
+		fillSelect(document.getElementById('setMutedDisplay'), [
+			['zero', t('mutedDisplayZero')], ['freeze', t('mutedDisplayFreeze')]
+		], state.mutedDisplay);
 
 		const winSlider = document.getElementById('setWindow');
 		winSlider.value = String(state.windowMs);
 		document.getElementById('setWindowValue').textContent = state.windowMs + ' ms';
 		syncSliderFill(winSlider);
+		const winStepSlider = document.getElementById('setWindowWheelStep');
+		winStepSlider.value = String(state.windowWheelStep);
+		document.getElementById('setWindowWheelStepValue').textContent = state.windowWheelStep + ' %';
+		syncSliderFill(winStepSlider);
 		const refSlider = document.getElementById('setRefresh');
 		refSlider.value = String(state.refreshHz);
 		document.getElementById('setRefreshValue').textContent = state.refreshHz + ' Hz';
 		syncSliderFill(refSlider);
+		const ampStepSlider = document.getElementById('setAmplitudeWheelStep');
+		ampStepSlider.value = String(state.amplitudeWheelStep);
+		document.getElementById('setAmplitudeWheelStepValue').textContent = state.amplitudeWheelStep + ' %';
+		syncSliderFill(ampStepSlider);
 		document.getElementById('setRemoveDc').checked = state.removeDc;
 		document.getElementById('setNormalise').checked = state.normalise;
 	}
@@ -1411,12 +1625,28 @@
 			document.getElementById('setRefreshValue').textContent = state.refreshHz + ' Hz';
 			syncSliderFill(refSlider);
 		});
+		const winStepSlider = document.getElementById('setWindowWheelStep');
+		winStepSlider.addEventListener('input', () => {
+			state.windowWheelStep = clamp(parseInt(winStepSlider.value, 10), 5, 100);
+			document.getElementById('setWindowWheelStepValue').textContent = state.windowWheelStep + ' %';
+			syncSliderFill(winStepSlider);
+		});
+		const ampStepSlider = document.getElementById('setAmplitudeWheelStep');
+		ampStepSlider.addEventListener('input', () => {
+			state.amplitudeWheelStep = clamp(parseInt(ampStepSlider.value, 10), 5, 100);
+			document.getElementById('setAmplitudeWheelStepValue').textContent = state.amplitudeWheelStep + ' %';
+			syncSliderFill(ampStepSlider);
+		});
 		document.getElementById('setRemoveDc').addEventListener('change', (ev) => {
 			state.removeDc = ev.target.checked;
 			markDirty();
 		});
 		document.getElementById('setNormalise').addEventListener('change', (ev) => {
 			state.normalise = ev.target.checked;
+			markDirty();
+		});
+		document.getElementById('setMutedDisplay').addEventListener('change', (ev) => {
+			state.mutedDisplay = ev.target.value;
 			markDirty();
 		});
 		document.getElementById('settingsClose').addEventListener('click', closeSettings);
@@ -1630,7 +1860,9 @@
 	function setLang(lang) { state.lang = lang; updateChrome(); }
 	function setView(view) { state.view = view; updateChrome(); requestAnimationFrame(() => { applyGridLayout(); markDirty(); }); }
 	function setSong(id) {
-		state.songId = id; state.chipMuted = {}; state.songTime = 0; state.scrubReset = false;
+		state.songId = id; state.chipMuted = {}; state.muted = {}; state.soloed = {};
+		state.tileWindowMs = {}; state.tileZoom = {};
+		state.songTime = 0; state.scrubReset = false;
 		state.transport = id === 'none' ? 'stopped' : 'playing';
 		tileSignature = ''; resetRuntime(); updateChrome();
 		lastDrawAt = performance.now(); markDirty();
