@@ -106,9 +106,11 @@ constexpr int maxRefreshHz = 60;
 constexpr int refreshStepHz = 1;
 constexpr int defaultRefreshHz = 30;
 
-/** Display-only preferences: neither touches the audio path or the mixer (D5/D6). */
+/** Display-only preferences: neither touches the audio path or the mixer (D5/D6).
+	`normalise` defaults off so the trace shows the track's real level; turning it on is the
+	explicit opt-in to scale each quiet track to fill its tile. */
 constexpr bool removeDc = true;
-constexpr bool normalise = true;
+constexpr bool normalise = false;
 
 } // namespace scope
 

@@ -1135,7 +1135,7 @@ int main (int /*argc*/, char* /*argv*/[])
 		check (settings.getScopeRefreshHz() == scope::defaultRefreshHz,
 			   "scope.refreshHz defaults to 30 Hz");
 		check (settings.getScopeRemoveDc(), "scope.removeDc defaults on");
-		check (settings.getScopeNormalise(), "scope.normalise defaults on");
+		check (! settings.getScopeNormalise(), "scope.normalise defaults off");
 
 		const auto* windowSetting = numericSetting ("scope.windowMs");
 		const auto* scopeRateSetting = numericSetting ("scope.refreshHz");
@@ -1191,8 +1191,8 @@ int main (int /*argc*/, char* /*argv*/[])
 
 		settings.setScopeRemoveDc (false);
 		check (! settings.getScopeRemoveDc(), "scope.removeDc round-trips");
-		settings.setScopeNormalise (false);
-		check (! settings.getScopeNormalise(), "scope.normalise round-trips");
+		settings.setScopeNormalise (true);
+		check (settings.getScopeNormalise(), "scope.normalise round-trips");
 	}
 
 	{

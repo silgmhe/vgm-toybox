@@ -20,7 +20,7 @@ assert engine scopeColumns == 4
 assert engine scopeWindowSamples == 1584
 assert engine scopeTrigger == peak
 assert engine scopeRemoveDc == true
-assert engine scopeNormalise == true
+assert engine scopeNormalise == false
 # Default colouring is one colour per channel: card 5 (FM 1) takes slot 5.
 assert engine scopeSlot.5 == 5
 
@@ -53,7 +53,7 @@ assert settings.oscilloscope.refreshHz text == "45 Hz"
 click settings.oscilloscope.removeDc
 click settings.oscilloscope.normalise
 assert settings.oscilloscope.removeDc checked == false
-assert settings.oscilloscope.normalise checked == false
+assert settings.oscilloscope.normalise checked == true
 
 # Closing the overlay returns to the page, and the next tick applies every change.
 click settings.close
@@ -63,7 +63,7 @@ assert engine scopeColumns == 2
 assert engine scopeWindowSamples == 3840
 assert engine scopeTrigger == rising
 assert engine scopeRemoveDc == false
-assert engine scopeNormalise == false
+assert engine scopeNormalise == true
 # Track 5 is FM 1 (VRC7, chip entry 1): family slot 4 becomes chip slot 1.
 assert engine scopeSlot.5 == 1
 
@@ -78,6 +78,6 @@ assert settings.oscilloscope.trigger text == "Rising edge"
 assert settings.oscilloscope.colorMode text == "By chip"
 assert settings.oscilloscope.refreshHz value ~= 45
 assert settings.oscilloscope.removeDc checked == false
-assert settings.oscilloscope.normalise checked == false
+assert settings.oscilloscope.normalise checked == true
 click settings.close
 tick
