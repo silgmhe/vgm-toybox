@@ -1174,11 +1174,24 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 	refreshSlider.setSliderStyle (juce::Slider::LinearHorizontal);
 	refreshSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 76, 22);
 	colourSliderTextBox (refreshSlider);
+
+	// The range, step and unit suffix come from the numeric settings table, the same descriptor
+	// the store reads and writes through (keyboard.refreshHz).
+	const auto* refreshSetting = toybox::settings::numericSetting ("keyboard.refreshHz");
 	refreshSlider.setRange ((double) toybox::settings::keyboard::minRefreshHz,
 							(double) toybox::settings::keyboard::maxRefreshHz, 1.0);
-	refreshSlider.textFromValueFunction = [] (double value)
+
+	if (refreshSetting != nullptr)
 	{
-		return juce::String ((int) std::lround (value)) + " Hz";
+		refreshSlider.setRange ((double) refreshSetting->minimum, (double) refreshSetting->maximum,
+								(double) refreshSetting->step);
+	}
+
+	const juce::String refreshSuffix = refreshSetting != nullptr ? juce::String (refreshSetting->suffix)
+																 : juce::String (" Hz");
+	refreshSlider.textFromValueFunction = [refreshSuffix] (double value)
+	{
+		return juce::String ((int) std::lround (value)) + refreshSuffix;
 	};
 	// A box with no digits in it - typed over, or cleared on the way to a new number - keeps the
 	// value it had. Reading it as zero would be silently clamped up to the minimum, which looks
@@ -1312,36 +1325,61 @@ void KeyboardSettingsPage::refreshLanguage (void)
 
 namespace
 {
-	// Combo item ids are positional within one box; the mapping functions are the one place
-	// that turns between them and the stored enum, so refresh() and onClick cannot disagree.
-	int columnsItemId (int columns)
-	{
-		return columns <= 0 ? 1 : columns + 1;
-	}
+	// One table per combo: the item id, its label key and the enum value it stores. The box's
+	// item list, the onChange reverse lookup, refresh()'s selection and refreshLanguage()'s text
+	// update all read this one description, so adding or reordering an item cannot desync them.
+	// The column box uses id = columns + 1 (id 1 = automatic) from settings::scope::maxColumns.
+	constexpr int kColumnsAutoItemId = 1;
 
-	int triggerItemId (toybox::playback::scope::TriggerMode mode)
+	struct TriggerItem { int id; const char* labelKey; toybox::playback::scope::TriggerMode mode; };
+	const TriggerItem kTriggerItems[]
 	{
-		switch (mode)
+		{ 1, "settings.oscilloscope.trigger.peak",   toybox::playback::scope::TriggerMode::peak },
+		{ 2, "settings.oscilloscope.trigger.rising", toybox::playback::scope::TriggerMode::rising },
+		{ 3, "settings.oscilloscope.trigger.off",    toybox::playback::scope::TriggerMode::off },
+	};
+
+	struct ColorItem { int id; const char* labelKey; toybox::playback::scope::ColorMode mode; };
+	const ColorItem kColorItems[]
+	{
+		{ 1, "settings.oscilloscope.colorMode.family", toybox::playback::scope::ColorMode::family },
+		{ 2, "settings.oscilloscope.colorMode.chip",   toybox::playback::scope::ColorMode::chip },
+		{ 3, "settings.oscilloscope.colorMode.single", toybox::playback::scope::ColorMode::single },
+		{ 4, "settings.oscilloscope.colorMode.track",  toybox::playback::scope::ColorMode::track },
+	};
+
+	template <typename Item, typename Enum>
+	int itemIdForMode (const Item* items, int count, Enum mode)
+	{
+		for (int i = 0; i < count; ++i)
 		{
-			case toybox::playback::scope::TriggerMode::rising:	return 2;
-			case toybox::playback::scope::TriggerMode::off:		return 3;
-			case toybox::playback::scope::TriggerMode::peak:	break;
+			if (items[i].mode == mode)
+			{
+				return items[i].id;
+			}
 		}
 
-		return 1;
+		return items[0].id;
 	}
 
-	int colorModeItemId (toybox::playback::scope::ColorMode mode)
+	template <typename Item, typename Enum>
+	Enum modeForItemId (const Item* items, int count, int id)
 	{
-		switch (mode)
+		for (int i = 0; i < count; ++i)
 		{
-			case toybox::playback::scope::ColorMode::chip:		return 2;
-			case toybox::playback::scope::ColorMode::single:	return 3;
-			case toybox::playback::scope::ColorMode::track:	return 4;
-			case toybox::playback::scope::ColorMode::family:	break;
+			if (items[i].id == id)
+			{
+				return items[i].mode;
+			}
 		}
 
-		return 1;
+		return items[0].mode;
+	}
+
+	template <typename Item, int N>
+	int itemCount (const Item (&)[N])
+	{
+		return N;
 	}
 }
 
@@ -1361,7 +1399,7 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 	setUpCaption (refreshCaption);
 
 	columnsBox.setComponentID ("settings.oscilloscope.columns");
-	columnsBox.addItem (i18n::tr ("settings.oscilloscope.columnsAuto"), 1);
+	columnsBox.addItem (i18n::tr ("settings.oscilloscope.columnsAuto"), kColumnsAutoItemId);
 
 	for (int columns = 1; columns <= toybox::settings::scope::maxColumns; ++columns)
 	{
@@ -1372,7 +1410,7 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 	{
 		const int id = columnsBox.getSelectedId();
 		toybox::settings::SettingsStore::getInstance ()
-			.setScopeColumns (id <= 1 ? 0 : id - 1);
+			.setScopeColumns (id <= kColumnsAutoItemId ? 0 : id - 1);
 	};
 	addAndMakeVisible (columnsBox);
 
@@ -1424,31 +1462,34 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 	};
 
 	triggerBox.setComponentID ("settings.oscilloscope.trigger");
-	triggerBox.addItem (i18n::tr ("settings.oscilloscope.trigger.peak"), 1);
-	triggerBox.addItem (i18n::tr ("settings.oscilloscope.trigger.rising"), 2);
-	triggerBox.addItem (i18n::tr ("settings.oscilloscope.trigger.off"), 3);
+
+	for (const auto& item : kTriggerItems)
+	{
+		triggerBox.addItem (i18n::tr (item.labelKey), item.id);
+	}
+
 	triggerBox.onChange = [this]
 	{
-		using toybox::playback::scope::TriggerMode;
-		const auto mode = triggerBox.getSelectedId() == 2 ? TriggerMode::rising
-						  : (triggerBox.getSelectedId() == 3 ? TriggerMode::off : TriggerMode::peak);
-		toybox::settings::SettingsStore::getInstance ().setScopeTrigger (mode);
+		using Enum = toybox::playback::scope::TriggerMode;
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeTrigger (modeForItemId<TriggerItem, Enum> (kTriggerItems, itemCount (kTriggerItems),
+															   triggerBox.getSelectedId()));
 	};
 	addAndMakeVisible (triggerBox);
 
 	colorBox.setComponentID ("settings.oscilloscope.colorMode");
-	colorBox.addItem (i18n::tr ("settings.oscilloscope.colorMode.family"), 1);
-	colorBox.addItem (i18n::tr ("settings.oscilloscope.colorMode.chip"), 2);
-	colorBox.addItem (i18n::tr ("settings.oscilloscope.colorMode.single"), 3);
-	colorBox.addItem (i18n::tr ("settings.oscilloscope.colorMode.track"), 4);
+
+	for (const auto& item : kColorItems)
+	{
+		colorBox.addItem (i18n::tr (item.labelKey), item.id);
+	}
+
 	colorBox.onChange = [this]
 	{
-		using toybox::playback::scope::ColorMode;
-		const int id = colorBox.getSelectedId();
-		const auto mode = id == 2 ? ColorMode::chip
-						  : (id == 3 ? ColorMode::single
-									 : (id == 4 ? ColorMode::track : ColorMode::family));
-		toybox::settings::SettingsStore::getInstance ().setScopeColorMode (mode);
+		using Enum = toybox::playback::scope::ColorMode;
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeColorMode (modeForItemId<ColorItem, Enum> (kColorItems, itemCount (kColorItems),
+															   colorBox.getSelectedId()));
 	};
 	addAndMakeVisible (colorBox);
 
@@ -1496,10 +1537,13 @@ void OscilloscopeSettingsPage::refresh (void)
 {
 	const auto& store = toybox::settings::SettingsStore::getInstance();
 
-	columnsBox.setSelectedId (columnsItemId (store.getScopeColumns()), juce::dontSendNotification);
+	columnsBox.setSelectedId (store.getScopeColumns() <= 0 ? kColumnsAutoItemId : store.getScopeColumns() + 1,
+							  juce::dontSendNotification);
 	windowSlider.setValue ((double) store.getScopeWindowMs(), juce::dontSendNotification);
-	triggerBox.setSelectedId (triggerItemId (store.getScopeTrigger()), juce::dontSendNotification);
-	colorBox.setSelectedId (colorModeItemId (store.getScopeColorMode()), juce::dontSendNotification);
+	triggerBox.setSelectedId (itemIdForMode (kTriggerItems, itemCount (kTriggerItems), store.getScopeTrigger()),
+							  juce::dontSendNotification);
+	colorBox.setSelectedId (itemIdForMode (kColorItems, itemCount (kColorItems), store.getScopeColorMode()),
+							juce::dontSendNotification);
 	refreshSlider.setValue ((double) store.getScopeRefreshHz(), juce::dontSendNotification);
 	removeDcButton.setToggleState (store.getScopeRemoveDc(), juce::dontSendNotification);
 	normaliseButton.setToggleState (store.getScopeNormalise(), juce::dontSendNotification);
@@ -1603,20 +1647,23 @@ void OscilloscopeSettingsPage::lookAndFeelChanged (void)
 void OscilloscopeSettingsPage::refreshLanguage (void)
 {
 	columnsCaption.setText (i18n::tr ("settings.oscilloscope.columns"), juce::dontSendNotification);
-	columnsBox.changeItemText (1, i18n::tr ("settings.oscilloscope.columnsAuto"));
+	columnsBox.changeItemText (kColumnsAutoItemId, i18n::tr ("settings.oscilloscope.columnsAuto"));
 
 	windowCaption.setText (i18n::tr ("settings.oscilloscope.windowMs"), juce::dontSendNotification);
 
 	triggerCaption.setText (i18n::tr ("settings.oscilloscope.trigger"), juce::dontSendNotification);
-	triggerBox.changeItemText (1, i18n::tr ("settings.oscilloscope.trigger.peak"));
-	triggerBox.changeItemText (2, i18n::tr ("settings.oscilloscope.trigger.rising"));
-	triggerBox.changeItemText (3, i18n::tr ("settings.oscilloscope.trigger.off"));
+
+	for (const auto& item : kTriggerItems)
+	{
+		triggerBox.changeItemText (item.id, i18n::tr (item.labelKey));
+	}
 
 	colorCaption.setText (i18n::tr ("settings.oscilloscope.colorMode"), juce::dontSendNotification);
-	colorBox.changeItemText (1, i18n::tr ("settings.oscilloscope.colorMode.family"));
-	colorBox.changeItemText (2, i18n::tr ("settings.oscilloscope.colorMode.chip"));
-	colorBox.changeItemText (3, i18n::tr ("settings.oscilloscope.colorMode.single"));
-	colorBox.changeItemText (4, i18n::tr ("settings.oscilloscope.colorMode.track"));
+
+	for (const auto& item : kColorItems)
+	{
+		colorBox.changeItemText (item.id, i18n::tr (item.labelKey));
+	}
 
 	refreshCaption.setText (i18n::tr ("settings.oscilloscope.refreshHz"), juce::dontSendNotification);
 	refreshSlider.setTooltip (i18n::tr ("settings.oscilloscope.refreshHzTooltip"));

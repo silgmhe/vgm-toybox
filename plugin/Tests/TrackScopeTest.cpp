@@ -177,6 +177,15 @@ namespace
 		ring.writeMixed (left, right, 1.0f, 0);
 		ring.write (nullptr, 4);
 		check (ring.readLatest (dest.data(), 1) == 1, "empty or invalid writes do not advance the ring");
+
+		// A moved-from ring reports no capacity and reads/writes nothing (it used to keep the old
+		// size while its buffer was null).
+		ScopeRing moved (std::move (ring));
+		check (moved.capacity() == 16 && ring.capacity() == 0,
+			   "moving a ring transfers its capacity and leaves the source empty");
+		check (ring.readLatest (dest.data(), 4) == 0, "a moved-from ring reads nothing");
+		ring.write (left, 2);
+		check (ring.readLatest (dest.data(), 4) == 0, "and writing to it is a no-op");
 	}
 
 	// --- trigger detection -----------------------------------------------------------------
@@ -419,6 +428,52 @@ namespace
 			check (trace.startIndex == 200 && trace.flat,
 				   "with no trigger and no held one the newest window is shown");
 			check (! state.hasTrigger, "a frame without a trigger does not invent one");
+		}
+
+		// 10. Partially filled history (W <= count < 3W): the first frames after a seek still
+		// draw a window from what has been captured instead of collapsing to flat.
+		{
+			const std::vector<float> partial = makeAlternating (150, 0.25, 0.2, 5);
+			state = TraceState {};
+			options = TraceOptions {};
+			options.trigger = TriggerMode::off;
+
+			const Trace trace = computeTrace (partial.data(), 150, 150, 100, 0.0, state, options);
+			check (! trace.flat && trace.startIndex == 50 && trace.count == 100,
+				   "a partially filled history shows the newest complete window");
+			check (near (trace.mean, 0.25, 1e-5), "using only the samples that exist");
+
+			// With a trigger mode the search range is [count - W, count - W/2); a positive
+			// crossing there still aligns the window and stays inside the partial history.
+			std::vector<float> lips (150, 0.0f);
+			lips[80] = 1.0f;
+			lips[81] = 2.0f;
+			lips[82] = 1.0f;
+			state = TraceState {};
+			options.trigger = TriggerMode::peak;
+			const Trace aligned = computeTrace (lips.data(), 150, 150, 100, 0.0, state, options);
+			check (aligned.startIndex == 80 - 49 && aligned.count == 100,
+				   "a trigger inside a partial history centres its window without leaving the history");
+		}
+
+		// 11. Odd window lengths still produce a window strictly inside the history, both with a
+		// trigger and on the newest-window fallback.
+		{
+			const std::vector<float> silence (300, 0.0f);
+			state = TraceState {};
+			options = TraceOptions {};
+			const Trace fallback = computeTrace (silence.data(), 300, 300, 101, 0.0, state, options);
+			check (fallback.startIndex == 199 && fallback.count == 101,
+				   "an odd window width on the fallback path uses the newest W samples");
+
+			std::vector<float> history (300, 0.0f);
+			history[220] = 1.0f;
+			history[221] = 2.0f;
+			history[222] = 1.0f;
+			state = TraceState {};
+			const Trace aligned = computeTrace (history.data(), 300, 300, 101, 0.0, state, options);
+			check (aligned.startIndex == 220 - 50 && aligned.count == 101,
+				   "an odd window width centres the trigger crossing symmetrically");
 		}
 	}
 

@@ -1,7 +1,18 @@
 #include "Theme.h"
 
+#include <tuple>
+
+#include "playback/TrackScope.h"
+
 namespace toybox::ui::theme
 {
+
+// `playback::scope::colorSlot()` wraps its result modulo kScopeColorCount; the palette array
+// has to be at least that long or two slots would silently share a colour. One assertion keeps
+// the two declarations from drifting.
+static_assert (toybox::playback::scope::kScopeColorCount
+				   == (int) std::tuple_size<decltype (Palette::scopeColors)>::value,
+			   "Palette::scopeColors must hold kScopeColorCount entries");
 
 /** The light palette. Every one of these was a literal in the getters in Theme.h before there was
 	a second palette, and the values are unchanged on purpose: the light look is the one the

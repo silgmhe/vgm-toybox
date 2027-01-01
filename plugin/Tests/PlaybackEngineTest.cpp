@@ -1254,6 +1254,27 @@ int main (int argc, char* argv[])
 	engine.play();
 	const double mixerTime = timeRender();
 
+	// Per-track oscilloscope capture: the same 20 blocks with the ring copy off vs on. The ratio
+	// is a measurement for the design doc (§7.6), not a gate - it varies with the machine; the
+	// deterministic gate is that capture never starves a block.
+	engine.setTrackScopeWanted (false);
+	engine.setPositionSeconds (0.0);
+	engine.play();
+	const double mixerNoScope = timeRender();
+
+	engine.setTrackScopeWanted (true);
+	engine.setPositionSeconds (0.0);
+	engine.play();
+	const double mixerWithScope = timeRender();
+	engine.setTrackScopeWanted (false);
+
+	const double scopeOverheadPercent = mixerNoScope > 0.0
+		? (mixerWithScope / mixerNoScope - 1.0) * 100.0 : 0.0;
+	std::printf ("    mixer with scope off %.1f ms vs on %.1f ms (%+.2f%%), starved blocks %d\n",
+				 mixerNoScope * 1000.0, mixerWithScope * 1000.0, scopeOverheadPercent,
+				 engine.getStarvedBlocks());
+	check (engine.getStarvedBlocks() == 0, "per-track scope capture adds no starved blocks");
+
 	std::printf ("    plain %.1f ms vs mixer %.1f ms (x%.2f, %d tracks)\n",
 				 plainTime * 1000.0, mixerTime * 1000.0,
 				 (plainTime > 0.0) ? mixerTime / plainTime : 0.0, (int) tracks.size());

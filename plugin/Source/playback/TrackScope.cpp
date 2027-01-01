@@ -69,6 +69,10 @@ ScopeRing::ScopeRing (ScopeRing&& other) noexcept
 	  indexMask (other.indexMask),
 	  written (other.written.load (std::memory_order_relaxed))
 {
+	// A moved-from ring must answer "empty", not keep a capacity it can no longer address.
+	other.ringSize = 0;
+	other.indexMask = 0;
+	other.written.store (0, std::memory_order_relaxed);
 }
 
 ScopeRing& ScopeRing::operator= (ScopeRing&& other) noexcept
@@ -79,6 +83,9 @@ ScopeRing& ScopeRing::operator= (ScopeRing&& other) noexcept
 		ringSize = other.ringSize;
 		indexMask = other.indexMask;
 		written.store (other.written.load (std::memory_order_relaxed), std::memory_order_relaxed);
+		other.ringSize = 0;
+		other.indexMask = 0;
+		other.written.store (0, std::memory_order_relaxed);
 	}
 
 	return *this;

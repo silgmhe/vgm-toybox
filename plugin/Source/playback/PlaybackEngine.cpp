@@ -576,6 +576,9 @@ void PlaybackEngine::play (void)
 	{
 		setPositionSeconds (0.0);	// restart a finished song
 	}
+	// Resuming from pause deliberately keeps the rings: a paused block does not advance them, so
+	// the first ~3W samples after resuming blend the pre-pause tail with the new audio (a brief
+	// seam, display only). Stop and seek are the operations that clear them (D9).
 	playing = true;
 	paused = false;
 	midiResetGeneration.fetch_add (1);
@@ -1336,6 +1339,7 @@ void PlaybackEngine::installSong (LoadedSong&& built)
 	}
 
 	trackScopeGeneration.fetch_add (1, std::memory_order_release);
+	resetMixScope ();
 
 	positionSeconds = 0.0;
 	finished = false;
@@ -1440,6 +1444,7 @@ void PlaybackEngine::resetState (void)
 	trackScopes.clear();
 	trackScopesUsable = false;
 	trackScopeGeneration.fetch_add (1, std::memory_order_release);
+	resetMixScope ();
 	soloCount = 0;
 	midiSequence.store (nullptr, std::memory_order_release);
 	midiCursor = 0;
@@ -2456,6 +2461,19 @@ int PlaybackEngine::readScope (float* dest, int maxSamples) const
 //==============================================================================
 // the per-track scope (the Oscilloscope page)
 
+void PlaybackEngine::resetMixScope (void)
+{
+	// The combined ring has no write counter that readScope() clamps against: it always returns
+	// the last kScopeSamples slots. Clearing it therefore means zeroing those slots, not just
+	// rewinding scopeWrite - otherwise a stop or seek would expose older samples from the wrap.
+	for (auto& sample : scopeSamples)
+	{
+		sample.store (0.0f, std::memory_order_relaxed);
+	}
+
+	scopeWrite.store (0, std::memory_order_relaxed);
+}
+
 void PlaybackEngine::resetTrackScopes (void)
 {
 	for (auto& ring : trackScopes)
@@ -2463,6 +2481,7 @@ void PlaybackEngine::resetTrackScopes (void)
 		ring.reset ();
 	}
 
+	resetMixScope ();
 	trackScopeGeneration.fetch_add (1, std::memory_order_release);
 }
 

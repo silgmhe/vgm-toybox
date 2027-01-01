@@ -117,6 +117,22 @@ tick
 assert engine scopeFallback == true
 assert engine scopeCards == 1
 
+# The combined ring clears on stop too: after rendering with the mixer off the single card shows
+# a waveform, and stopping returns it to a flat line instead of freezing the old trace.
+engine play
+host 4.9 playing
+host 5.0 playing
+host 5.1 playing
+host 5.2 playing
+host 5.3 playing
+host 5.4 playing
+host 5.5 playing
+tick
+assert engine scopeFlat.0 == false
+engine stop
+tick
+assert engine scopeFlat.0 == true
+
 click mixer.enable
 tick
 assert engine scopeFallback == false

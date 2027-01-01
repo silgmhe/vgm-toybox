@@ -582,22 +582,19 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 	//
 	// Which card entry each device belongs to is recorded at the same time, so the track rows
 	// below (and later the oscilloscope's "by chip" colouring) read one fact instead of matching
-	// names. The hidden half of a T6W28 points at the entry the shown half created.
+	// names. The hidden half of a T6W28 is mapped to its sibling after the loop, by device
+	// type/instance rather than by loop order.
 	std::map<playback::DeviceId, int> chipIndexById;
-	int lastChipIndex = -1;
+	const auto isHiddenT6W28Half = [] (const PLR_DEV_INFO& device)
+	{
+		return device.type == DEVID_SN76496 && device.devCfg != nullptr
+			   && (device.devCfg->flags & 0x01) != 0 && (device.instance & 0x01) != 0;
+	};
 
 	for (const auto& device : devices)
 	{
-		if (! isTrackDevice (device))
+		if (! isTrackDevice (device) || isHiddenT6W28Half (device))
 		{
-			continue;
-		}
-		if (device.type == DEVID_SN76496 && (device.devCfg->flags & 0x01) && (device.instance & 0x01))
-		{
-			if (lastChipIndex >= 0)
-			{
-				chipIndexById[device.id] = lastChipIndex;
-			}
 			continue;
 		}
 
@@ -607,8 +604,31 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 		chip.core = fccToString (device.core);
 		chip.deviceId = device.id;
 		chipIndexById[device.id] = (int) result.info.chips.size();
-		lastChipIndex = (int) result.info.chips.size();
 		result.info.chips.push_back (chip);
+	}
+
+	// The hidden half of a T6W28 shares the card entry of its even-instance sibling.
+	for (const auto& device : devices)
+	{
+		if (! isTrackDevice (device) || ! isHiddenT6W28Half (device))
+		{
+			continue;
+		}
+
+		for (const auto& sibling : devices)
+		{
+			if (sibling.type == device.type && sibling.devCfg == device.devCfg
+				&& (sibling.instance & ~1u) == (device.instance & ~1u))
+			{
+				const auto it = chipIndexById.find (sibling.id);
+
+				if (it != chipIndexById.end ())
+				{
+					chipIndexById[device.id] = it->second;
+					break;
+				}
+			}
+		}
 	}
 
 	// the mixer tracks: one per channel, or one for the whole device when the core the song

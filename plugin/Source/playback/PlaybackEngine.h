@@ -694,6 +694,9 @@ private:
 
 
 	void captureScope (const float* left, int numSamples);	// mixer master (master strip fader)
+	/** Empties the combined (master mix) scope ring. Caller must hold the lock; called with the
+		per-track rings so stop/seek/song swap clear the fallback card too (D9). */
+	void resetMixScope (void);
 
 	// song facts for the lock-free getters - written on the message thread while the lock is
 	// held (load / loop / fade / sample-rate changes), read without the lock

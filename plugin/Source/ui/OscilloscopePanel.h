@@ -132,6 +132,10 @@ private:
 
 	int windowSamples = 0;
 	int columnsSetting = 0;
+	/** Sample rate of the current build, read only when the generation changes (outputSampleRate()
+		takes the engine lock, so polling it every frame would stall the UI against the audio
+		thread). Every rate change rebuilds the players and so bumps the generation. */
+	double cachedSampleRate = 44100.0;
 	uint32_t lastGeneration = 0;
 	double lastRefreshMs = 0.0;
 	int hoveredTile = -1;

@@ -190,6 +190,7 @@ void OscilloscopePanel::refresh (void)
 	if (needsRebuild)
 	{
 		lastGeneration = generation;
+		cachedSampleRate = engine.outputSampleRate();
 		mode = wantedMode;
 		emptyIsNoTracks = loaded;
 
@@ -246,7 +247,7 @@ void OscilloscopePanel::refresh (void)
 
 	dt = juce::jmax (0.0, dt);
 
-	const int wantedWindow = playback::scope::windowSamplesFor (engine.outputSampleRate(), windowMs);
+	const int wantedWindow = playback::scope::windowSamplesFor (cachedSampleRate, windowMs);
 
 	if (wantedWindow != windowSamples)
 	{

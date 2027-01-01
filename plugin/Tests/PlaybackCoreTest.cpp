@@ -1225,6 +1225,37 @@ int main (int /*argc*/, char* /*argv*/[])
 			   "the colour mode writes its readable spelling");
 	}
 
+	// A hand-edited file with invalid oscilloscope values: out-of-range numbers clamp on read,
+	// invalid enum spellings fall back to their defaults, and the old `ui.refreshHz` key is not
+	// read at all (the keyboard rate therefore comes out at the minimum its own key is clamped to).
+	{
+		using TriggerMode = toybox::playback::scope::TriggerMode;
+		using ColorMode = toybox::playback::scope::ColorMode;
+
+		check (toybox::settings::SettingsStore::settingsFile().replaceWithText (
+				   "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+				   "<PROPERTIES>\n"
+				   "  <VALUE name=\"scope.trigger\" val=\"bogus\"/>\n"
+				   "  <VALUE name=\"scope.colorMode\" val=\"bogus\"/>\n"
+				   "  <VALUE name=\"scope.columns\" val=\"99\"/>\n"
+				   "  <VALUE name=\"scope.windowMs\" val=\"999\"/>\n"
+				   "  <VALUE name=\"scope.refreshHz\" val=\"1\"/>\n"
+				   "  <VALUE name=\"keyboard.refreshHz\" val=\"1\"/>\n"
+				   "  <VALUE name=\"ui.refreshHz\" val=\"55\"/>\n"
+				   "</PROPERTIES>\n"),
+			   "a hand-written file with invalid oscilloscope values can be put there");
+		check (settings.reload(), "and it loads");
+		check (settings.getScopeTrigger() == TriggerMode::peak
+				   && settings.getScopeColorMode() == ColorMode::family,
+			   "invalid stored enum spellings fall back to peak and family");
+		check (settings.getScopeColumns() == toybox::settings::scope::maxColumns
+				   && settings.getScopeWindowMs() == toybox::settings::scope::maxWindowMs
+				   && settings.getScopeRefreshHz() == toybox::settings::scope::minRefreshHz,
+			   "out-of-range stored oscilloscope numbers clamp on read");
+		check (settings.getKeyboardRefreshHz() == toybox::settings::keyboard::minRefreshHz,
+			   "the old ui.refreshHz key is ignored; the keyboard rate comes from keyboard.refreshHz");
+	}
+
 	check (settings.resetToDefaults(), "the scope checks leave the store at its defaults");
 
 	// The oscilloscope's new keys are complete in both built-in packs. Switching to Simplified
