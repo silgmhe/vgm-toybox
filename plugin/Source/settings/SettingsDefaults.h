@@ -68,6 +68,15 @@ constexpr int defaultStartNote = -1;
 /** Whether the keyboard draws the range hints under its keys. */
 constexpr bool rangeHints = true;
 
+/** How often the keyboard and mixer views redraw, in hertz (`keyboard.refreshHz`).
+
+	Separate from `settings::scope::refreshHz`: the oscilloscope has its own rate, and one key
+	must name one view's preference.
+*/
+constexpr int minRefreshHz = 10;
+constexpr int maxRefreshHz = 60;
+constexpr int defaultRefreshHz = 15;
+
 } // namespace keyboard
 
 namespace scope
@@ -326,11 +335,6 @@ constexpr bool closeToTray = false;
 
 /** Print paint counters into the status line - a diagnostic, not something a listener wants. */
 constexpr bool paintStats = false;
-
-/** The Keyboard page's redraw rate, in hertz. */
-constexpr int minRefreshHz = 10;
-constexpr int maxRefreshHz = 60;
-constexpr int defaultRefreshHz = 15;
 
 } // namespace window
 

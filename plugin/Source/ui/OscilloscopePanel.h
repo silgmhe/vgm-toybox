@@ -61,6 +61,16 @@ public:
 	/** Columns in the current layout, or 0 in the empty state. */
 	int columnCount (void) const;
 
+	/** What the last refresh() applied, for the harness: the panel reads these from the settings
+		store, so asserting them proves the settings page's changes reached the drawing rather
+		than only the file. */
+	int displayWindowSamples (void) const { return windowSamples; }
+	/** The colour slot (0..31, or -1) of one track's tile, or -1 when that track has no tile. */
+	int colourSlotForTrack (int trackIndex) const;
+	juce::String triggerName (void) const;
+	bool removesDc (void) const { return appliedRemoveDc; }
+	bool normalises (void) const { return appliedNormalise; }
+
 private:
 	class Canvas;
 
@@ -104,6 +114,11 @@ private:
 	Mode mode = Mode::empty;
 	Mode lastMode = Mode::empty;
 	bool emptyIsNoTracks = false;
+
+	// The display options the last refresh() fed to the pure pipeline (see the harness queries).
+	playback::scope::TriggerMode appliedTrigger = playback::scope::TriggerMode::peak;
+	bool appliedRemoveDc = true;
+	bool appliedNormalise = true;
 
 	std::vector<Tile> tiles;
 	std::vector<playback::scope::TraceState> traceStates;

@@ -162,14 +162,19 @@ private:
 		called from the same two clocks (the timer and the headless `tick`). */
 	void refreshScope (void);
 
+	/** The refresh rate the current view wants: the oscilloscope's own `scope.refreshHz` while
+		that page is up, otherwise the keyboard/mixer rate `keyboard.refreshHz`. One timer, so the
+		rate has to follow the view. */
+	int wantedRefreshHz (void) const;
+
 	toybox::PlaybackEngine& engine;
 	ContentView current = ContentView::mixer;
 
 	playback::ChipStateSnapshot snapshot;
 	int lastChannelCount = -1;
 
-	/** The rate the refresh timer currently runs at, read from the settings and re-read on every
-		tick (see timerCallback). Zero until the constructor has asked. */
+	/** The rate the refresh timer currently runs at, read from the settings for the current view
+		and re-read on every tick (see timerCallback). Zero until the constructor has asked. */
 	int refreshHz = 0;
 
 	std::unique_ptr<MixerPanel> mixer;

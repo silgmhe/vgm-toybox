@@ -170,6 +170,10 @@ void OscilloscopePanel::refresh (void)
 	const bool removeDc = store.getScopeRemoveDc();
 	const bool normalise = store.getScopeNormalise();
 
+	appliedTrigger = triggerMode;
+	appliedRemoveDc = removeDc;
+	appliedNormalise = normalise;
+
 	const auto& tracks = engine.getTracks();
 	const bool loaded = engine.isLoaded();
 	const bool hasTracks = loaded && ! tracks.empty();
@@ -370,6 +374,24 @@ bool OscilloscopePanel::isFallback (void) const
 int OscilloscopePanel::columnCount (void) const
 {
 	return mode == Mode::empty ? 0 : grid.columns;
+}
+
+int OscilloscopePanel::colourSlotForTrack (int trackIndex) const
+{
+	for (const auto& tile : tiles)
+	{
+		if (! tile.mix && tile.trackIndex == trackIndex)
+		{
+			return tile.colorSlot;
+		}
+	}
+
+	return -1;
+}
+
+juce::String OscilloscopePanel::triggerName (void) const
+{
+	return settings::SettingsStore::toString (appliedTrigger);
 }
 
 void OscilloscopePanel::resized (void)

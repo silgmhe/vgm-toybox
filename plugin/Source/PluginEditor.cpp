@@ -131,6 +131,10 @@ ToyboxAudioProcessorEditor::ToyboxAudioProcessorEditor (ToyboxAudioProcessor& p)
 
 	playPage->onSampleDragFailed = [this] { showDragFailure (); };
 
+	// The oscilloscope card's gear button opens Settings on the oscilloscope page. Forwarded as a
+	// callback because the card does not know the settings overlay.
+	playPage->onOpenScopeSettings = [this] { showSettingsPage ("oscilloscope"); };
+
 	playPage->onExportOptions = [this]
 	{
 		const auto& store = settings::SettingsStore::getInstance ();

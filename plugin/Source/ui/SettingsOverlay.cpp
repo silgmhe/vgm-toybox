@@ -1174,8 +1174,8 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 	refreshSlider.setSliderStyle (juce::Slider::LinearHorizontal);
 	refreshSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 76, 22);
 	colourSliderTextBox (refreshSlider);
-	refreshSlider.setRange ((double) toybox::settings::window::minRefreshHz,
-							(double) toybox::settings::window::maxRefreshHz, 1.0);
+	refreshSlider.setRange ((double) toybox::settings::keyboard::minRefreshHz,
+							(double) toybox::settings::keyboard::maxRefreshHz, 1.0);
 	refreshSlider.textFromValueFunction = [] (double value)
 	{
 		return juce::String ((int) std::lround (value)) + " Hz";
@@ -1192,7 +1192,7 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 	refreshSlider.onValueChange = [this]
 	{
 		toybox::settings::SettingsStore::getInstance ()
-			.setRefreshHz ((int) std::lround (refreshSlider.getValue ()));
+			.setKeyboardRefreshHz ((int) std::lround (refreshSlider.getValue ()));
 	};
 	addAndMakeVisible (refreshSlider);
 
@@ -1232,7 +1232,7 @@ void KeyboardSettingsPage::refresh (void)
 	rangeHints.setToggleState (toybox::settings::SettingsStore::getInstance ().getKeyboardRangeHints (),
 							   juce::dontSendNotification);
 
-	refreshSlider.setValue ((double) toybox::settings::SettingsStore::getInstance ().getRefreshHz (),
+	refreshSlider.setValue ((double) toybox::settings::SettingsStore::getInstance ().getKeyboardRefreshHz (),
 							juce::dontSendNotification);
 }
 
@@ -1304,6 +1304,334 @@ void KeyboardSettingsPage::refreshLanguage (void)
 
 	refreshCaption.setText (i18n::tr ("settings.keyboard.refreshHz"), juce::dontSendNotification);
 	refreshSlider.setTooltip (i18n::tr ("settings.keyboard.refreshHzTooltip"));
+	repaint ();
+}
+
+//==============================================================================
+// The oscilloscope page
+
+namespace
+{
+	// Combo item ids are positional within one box; the mapping functions are the one place
+	// that turns between them and the stored enum, so refresh() and onClick cannot disagree.
+	int columnsItemId (int columns)
+	{
+		return columns <= 0 ? 1 : columns + 1;
+	}
+
+	int triggerItemId (toybox::playback::scope::TriggerMode mode)
+	{
+		switch (mode)
+		{
+			case toybox::playback::scope::TriggerMode::rising:	return 2;
+			case toybox::playback::scope::TriggerMode::off:		return 3;
+			case toybox::playback::scope::TriggerMode::peak:	break;
+		}
+
+		return 1;
+	}
+
+	int colorModeItemId (toybox::playback::scope::ColorMode mode)
+	{
+		switch (mode)
+		{
+			case toybox::playback::scope::ColorMode::chip:		return 2;
+			case toybox::playback::scope::ColorMode::single:	return 3;
+			case toybox::playback::scope::ColorMode::track:	return 4;
+			case toybox::playback::scope::ColorMode::family:	break;
+		}
+
+		return 1;
+	}
+}
+
+OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
+{
+	auto setUpCaption = [this] (juce::Label& caption)
+	{
+		caption.setFont (juce::Font (juce::FontOptions (12.5f)));
+		caption.setJustificationType (juce::Justification::centredLeft);
+		addAndMakeVisible (caption);
+	};
+
+	setUpCaption (columnsCaption);
+	setUpCaption (windowCaption);
+	setUpCaption (triggerCaption);
+	setUpCaption (colorCaption);
+	setUpCaption (refreshCaption);
+
+	columnsBox.setComponentID ("settings.oscilloscope.columns");
+	columnsBox.addItem (i18n::tr ("settings.oscilloscope.columnsAuto"), 1);
+
+	for (int columns = 1; columns <= toybox::settings::scope::maxColumns; ++columns)
+	{
+		columnsBox.addItem (juce::String (columns), columns + 1);
+	}
+
+	columnsBox.onChange = [this]
+	{
+		const int id = columnsBox.getSelectedId();
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeColumns (id <= 1 ? 0 : id - 1);
+	};
+	addAndMakeVisible (columnsBox);
+
+	auto setUpSlider = [this] (juce::Slider& slider, const char* componentId, const char* settingKey,
+							   int fallbackMin, int fallbackMax, const char* fallbackSuffix)
+	{
+		slider.setComponentID (componentId);
+		slider.setSliderStyle (juce::Slider::LinearHorizontal);
+		slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 76, 22);
+		colourSliderTextBox (slider);
+
+		int minimum = fallbackMin;
+		int maximum = fallbackMax;
+		juce::String suffix (fallbackSuffix);
+
+		if (const auto* setting = toybox::settings::numericSetting (settingKey))
+		{
+			minimum = setting->minimum;
+			maximum = setting->maximum;
+			suffix = setting->suffix;
+			slider.setRange ((double) setting->minimum, (double) setting->maximum, (double) setting->step);
+		}
+		else
+		{
+			slider.setRange ((double) minimum, (double) maximum, 1.0);
+		}
+
+		// The suffix comes from the one table that states the unit, and the number is rounded so
+		// a step of 1 never shows "33.000000" in the box.
+		slider.textFromValueFunction = [suffix] (double value)
+		{
+			return juce::String ((int) std::lround (value)) + suffix;
+		};
+		slider.valueFromTextFunction = [&slider] (const juce::String& text)
+		{
+			const auto digits = text.retainCharacters ("0123456789");
+
+			return digits.isEmpty() ? slider.getValue() : digits.getDoubleValue();
+		};
+		addAndMakeVisible (slider);
+	};
+
+	setUpSlider (windowSlider, "settings.oscilloscope.windowMs", "scope.windowMs",
+				 toybox::settings::scope::minWindowMs, toybox::settings::scope::maxWindowMs, " ms");
+	windowSlider.onValueChange = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeWindowMs ((int) std::lround (windowSlider.getValue()));
+	};
+
+	triggerBox.setComponentID ("settings.oscilloscope.trigger");
+	triggerBox.addItem (i18n::tr ("settings.oscilloscope.trigger.peak"), 1);
+	triggerBox.addItem (i18n::tr ("settings.oscilloscope.trigger.rising"), 2);
+	triggerBox.addItem (i18n::tr ("settings.oscilloscope.trigger.off"), 3);
+	triggerBox.onChange = [this]
+	{
+		using toybox::playback::scope::TriggerMode;
+		const auto mode = triggerBox.getSelectedId() == 2 ? TriggerMode::rising
+						  : (triggerBox.getSelectedId() == 3 ? TriggerMode::off : TriggerMode::peak);
+		toybox::settings::SettingsStore::getInstance ().setScopeTrigger (mode);
+	};
+	addAndMakeVisible (triggerBox);
+
+	colorBox.setComponentID ("settings.oscilloscope.colorMode");
+	colorBox.addItem (i18n::tr ("settings.oscilloscope.colorMode.family"), 1);
+	colorBox.addItem (i18n::tr ("settings.oscilloscope.colorMode.chip"), 2);
+	colorBox.addItem (i18n::tr ("settings.oscilloscope.colorMode.single"), 3);
+	colorBox.addItem (i18n::tr ("settings.oscilloscope.colorMode.track"), 4);
+	colorBox.onChange = [this]
+	{
+		using toybox::playback::scope::ColorMode;
+		const int id = colorBox.getSelectedId();
+		const auto mode = id == 2 ? ColorMode::chip
+						  : (id == 3 ? ColorMode::single
+									 : (id == 4 ? ColorMode::track : ColorMode::family));
+		toybox::settings::SettingsStore::getInstance ().setScopeColorMode (mode);
+	};
+	addAndMakeVisible (colorBox);
+
+	setUpSlider (refreshSlider, "settings.oscilloscope.refreshHz", "scope.refreshHz",
+				 toybox::settings::scope::minRefreshHz, toybox::settings::scope::maxRefreshHz, " Hz");
+	refreshSlider.onValueChange = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeRefreshHz ((int) std::lround (refreshSlider.getValue()));
+	};
+
+	removeDcButton.setComponentID ("settings.oscilloscope.removeDc");
+	removeDcButton.onClick = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeRemoveDc (removeDcButton.getToggleState());
+	};
+	addAndMakeVisible (removeDcButton);
+
+	normaliseButton.setComponentID ("settings.oscilloscope.normalise");
+	normaliseButton.onClick = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeNormalise (normaliseButton.getToggleState());
+	};
+	addAndMakeVisible (normaliseButton);
+
+	auto setUpHint = [this] (juce::Label& hint, const char* componentId)
+	{
+		hint.setComponentID (componentId);
+		hint.setFont (juce::Font (juce::FontOptions (11.0f)));
+		hint.setJustificationType (juce::Justification::topLeft);
+		hint.setMinimumHorizontalScale (1.0f);
+		addAndMakeVisible (hint);
+	};
+
+	setUpHint (removeDcHint, "settings.oscilloscope.removeDcHint");
+	setUpHint (normaliseHint, "settings.oscilloscope.normaliseHint");
+
+	refreshLanguage();
+	refresh();
+}
+
+void OscilloscopeSettingsPage::refresh (void)
+{
+	const auto& store = toybox::settings::SettingsStore::getInstance();
+
+	columnsBox.setSelectedId (columnsItemId (store.getScopeColumns()), juce::dontSendNotification);
+	windowSlider.setValue ((double) store.getScopeWindowMs(), juce::dontSendNotification);
+	triggerBox.setSelectedId (triggerItemId (store.getScopeTrigger()), juce::dontSendNotification);
+	colorBox.setSelectedId (colorModeItemId (store.getScopeColorMode()), juce::dontSendNotification);
+	refreshSlider.setValue ((double) store.getScopeRefreshHz(), juce::dontSendNotification);
+	removeDcButton.setToggleState (store.getScopeRemoveDc(), juce::dontSendNotification);
+	normaliseButton.setToggleState (store.getScopeNormalise(), juce::dontSendNotification);
+}
+
+void OscilloscopeSettingsPage::paint (juce::Graphics& g)
+{
+	paintHeading (g, i18n::tr ("settings.oscilloscope"), i18n::tr ("settings.oscilloscope.explanation"),
+				  getLocalBounds(), kTwoLineHeadingHeight, 2);
+}
+
+void OscilloscopeSettingsPage::resized (void)
+{
+	// Two columns: the caption on the left, the control on the right. Seven rows fit one page
+	// this way where the keyword-above layout of the other pages would overflow the panel.
+	constexpr int kLabelWidth = 150;
+	constexpr int kRowHeight = 30;
+	constexpr int kRowGap = 8;
+	auto area = pageContent (getLocalBounds(), kTwoLineHeadingHeight);
+
+	const auto placeCaption = [] (juce::Label& caption, juce::Rectangle<int>& row, int labelWidth)
+	{
+		auto labelArea = row.removeFromLeft (labelWidth);
+		caption.setBounds (labelArea.withSizeKeepingCentre (labelArea.getWidth(), 18));
+	};
+
+	const auto placeCombo = [] (juce::ComboBox& box, juce::Rectangle<int>& row)
+	{
+		auto control = row.removeFromLeft (juce::jmin (200, row.getWidth()));
+		box.setBounds (control.withSizeKeepingCentre (control.getWidth(), 26));
+	};
+
+	const auto placeSlider = [] (juce::Slider& slider, juce::Rectangle<int>& row)
+	{
+		auto control = row.removeFromLeft (juce::jmin (320, row.getWidth()));
+		slider.setBounds (control.withSizeKeepingCentre (control.getWidth(), 26));
+	};
+
+	{
+		auto row = area.removeFromTop (kRowHeight);
+		placeCaption (columnsCaption, row, kLabelWidth);
+		placeCombo (columnsBox, row);
+		area.removeFromTop (kRowGap);
+	}
+	{
+		auto row = area.removeFromTop (kRowHeight);
+		placeCaption (windowCaption, row, kLabelWidth);
+		placeSlider (windowSlider, row);
+		area.removeFromTop (kRowGap);
+	}
+	{
+		auto row = area.removeFromTop (kRowHeight);
+		placeCaption (triggerCaption, row, kLabelWidth);
+		placeCombo (triggerBox, row);
+		area.removeFromTop (kRowGap);
+	}
+	{
+		auto row = area.removeFromTop (kRowHeight);
+		placeCaption (colorCaption, row, kLabelWidth);
+		placeCombo (colorBox, row);
+		area.removeFromTop (kRowGap);
+	}
+	{
+		auto row = area.removeFromTop (kRowHeight);
+		placeCaption (refreshCaption, row, kLabelWidth);
+		placeSlider (refreshSlider, row);
+		area.removeFromTop (kRowGap);
+	}
+
+	const int controlWidth = juce::jmax (80, area.getWidth() - kLabelWidth);
+
+	{
+		auto row = area.removeFromTop (22);
+		row.removeFromLeft (kLabelWidth);
+		auto control = row.removeFromLeft (juce::jmin (280, row.getWidth()));
+		removeDcButton.setBounds (control);
+		auto hintArea = area.removeFromTop (juce::jmax (16, wrappedHeight (removeDcHint.getText(),
+																		   removeDcHint.getFont(), controlWidth)));
+		hintArea.removeFromLeft (kLabelWidth);
+		removeDcHint.setBounds (hintArea);
+		area.removeFromTop (kRowGap);
+	}
+
+	{
+		auto row = area.removeFromTop (22);
+		row.removeFromLeft (kLabelWidth);
+		auto control = row.removeFromLeft (juce::jmin (280, row.getWidth()));
+		normaliseButton.setBounds (control);
+		auto hintArea = area.removeFromTop (juce::jmax (16, wrappedHeight (normaliseHint.getText(),
+																		   normaliseHint.getFont(), controlWidth)));
+		hintArea.removeFromLeft (kLabelWidth);
+		normaliseHint.setBounds (hintArea);
+	}
+}
+
+void OscilloscopeSettingsPage::lookAndFeelChanged (void)
+{
+	repaint ();
+}
+
+void OscilloscopeSettingsPage::refreshLanguage (void)
+{
+	columnsCaption.setText (i18n::tr ("settings.oscilloscope.columns"), juce::dontSendNotification);
+	columnsBox.changeItemText (1, i18n::tr ("settings.oscilloscope.columnsAuto"));
+
+	windowCaption.setText (i18n::tr ("settings.oscilloscope.windowMs"), juce::dontSendNotification);
+
+	triggerCaption.setText (i18n::tr ("settings.oscilloscope.trigger"), juce::dontSendNotification);
+	triggerBox.changeItemText (1, i18n::tr ("settings.oscilloscope.trigger.peak"));
+	triggerBox.changeItemText (2, i18n::tr ("settings.oscilloscope.trigger.rising"));
+	triggerBox.changeItemText (3, i18n::tr ("settings.oscilloscope.trigger.off"));
+
+	colorCaption.setText (i18n::tr ("settings.oscilloscope.colorMode"), juce::dontSendNotification);
+	colorBox.changeItemText (1, i18n::tr ("settings.oscilloscope.colorMode.family"));
+	colorBox.changeItemText (2, i18n::tr ("settings.oscilloscope.colorMode.chip"));
+	colorBox.changeItemText (3, i18n::tr ("settings.oscilloscope.colorMode.single"));
+	colorBox.changeItemText (4, i18n::tr ("settings.oscilloscope.colorMode.track"));
+
+	refreshCaption.setText (i18n::tr ("settings.oscilloscope.refreshHz"), juce::dontSendNotification);
+	refreshSlider.setTooltip (i18n::tr ("settings.oscilloscope.refreshHzTooltip"));
+
+	removeDcButton.setButtonText (i18n::tr ("settings.oscilloscope.removeDc"));
+	removeDcHint.setText (i18n::tr ("settings.oscilloscope.removeDcHint"), juce::dontSendNotification);
+
+	normaliseButton.setButtonText (i18n::tr ("settings.oscilloscope.normalise"));
+	normaliseHint.setText (i18n::tr ("settings.oscilloscope.normaliseHint"), juce::dontSendNotification);
+
+	if (getWidth() > 0)
+	{
+		resized();		// the wrapped hint heights depend on their translated text
+	}
+
 	repaint ();
 }
 
@@ -1974,6 +2302,7 @@ namespace
 		{ "nes",        "settings.nes",        &makePage<NesSettingsPage>,        false },
 		{ "vgm",        "settings.vgm",        &makePage<VgmSettingsPage>,        false },
 		{ "keyboard",   "settings.keyboard",   &makePage<KeyboardSettingsPage>,   false },
+		{ "oscilloscope", "settings.oscilloscope", &makePage<OscilloscopeSettingsPage>, false },
 		{ "fm", "settings.fm", &makePage<FmSettingsPage>, false },
 		{ "export",     "settings.export",     &makePage<ExportSettingsPage>,     false },
 		{ "audio",      "settings.audio",      &makePage<AudioSettingsPage>,      true  },
@@ -2112,8 +2441,11 @@ bool SettingsOverlay::showPage (const juce::String& pageId)
 		if (row != nullptr && row->getItemId () == pageId)
 		{
 			// Through the stack rather than the tree: `page` is the index the row was given when
-			// its page was added, and the stack is what owns them.
+			// its page was added, and the stack is what owns them. The row is also marked
+			// selected: the sidebar must show the page the request landed on, and refreshFromStore
+			// only did that for the page the overlay already had.
 			pages.setCurrentView (row->getPageIndex ());
+			row->setSelected (true, true, juce::dontSendNotification);
 			return true;
 		}
 	}

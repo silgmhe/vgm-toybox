@@ -408,6 +408,46 @@ private:
 	juce::Label hint;
 };
 
+/** **What the oscilloscope draws and how often it redraws** (design doc §4.10).
+
+	Every control here is a display preference of the oscilloscope page; none touches the audio
+	path or the mixer. "Remove DC offset" is the display's per-window mean removal, not the mixer
+	card's audio DC blocker, and "Normalise amplitude" only scales the drawing. The mixer switch
+	and the audio DC blocker deliberately stay on the mixer card (D12).
+*/
+class OscilloscopeSettingsPage : public View
+{
+public:
+	OscilloscopeSettingsPage (void);
+
+	juce::String getViewId (void) const override { return "settings-oscilloscope"; }
+	juce::String getViewName (void) const override { return i18n::tr ("settings.oscilloscope"); }
+
+	void refresh (void) override;
+	void paint (juce::Graphics& g) override;
+	void resized (void) override;
+	void lookAndFeelChanged (void) override;
+	void refreshLanguage (void) override;
+
+private:
+	juce::Label columnsCaption;
+	juce::ComboBox columnsBox;
+	juce::Label windowCaption;
+	juce::Slider windowSlider;
+	juce::Label triggerCaption;
+	juce::ComboBox triggerBox;
+	juce::Label colorCaption;
+	juce::ComboBox colorBox;
+	juce::Label refreshCaption;
+	juce::Slider refreshSlider;
+	juce::ToggleButton removeDcButton;
+	juce::Label removeDcHint;
+	juce::ToggleButton normaliseButton;
+	juce::Label normaliseHint;
+
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OscilloscopeSettingsPage)
+};
+
 /** **How an FM note is rendered for the waveform window and for an export.**
 
 	Two lengths, because they answer different questions: the sustain is how long the sound is held

@@ -27,6 +27,30 @@ menu invoke theme.light
 tick
 shot build/shots/oscilloscope-light.png
 
+# The four colour modes through the real settings page. Each is applied by closing the overlay
+# and ticking, then photographed on the page itself.
+click oscilloscope.settings
+tick
+shot build/shots/settings-oscilloscope.png
+set settings.oscilloscope.colorMode 1
+click settings.close
+tick
+shot build/shots/oscilloscope-by-chip.png
+
+click oscilloscope.settings
+tick
+set settings.oscilloscope.colorMode 2
+click settings.close
+tick
+shot build/shots/oscilloscope-single.png
+
+click oscilloscope.settings
+tick
+set settings.oscilloscope.colorMode 3
+click settings.close
+tick
+shot build/shots/oscilloscope-per-track.png
+
 # A narrow window: tiles reflow to fewer columns and scroll vertically.
 size 700 600
 tick

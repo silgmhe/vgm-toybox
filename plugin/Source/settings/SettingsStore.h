@@ -257,17 +257,18 @@ public:
 	/** Stores the switch, writes it, and tells every listener, like the other preferences. */
 	void setPaintStats (bool shouldReport);
 
-	/** How often the Keyboard page redraws, in Hz.
+	/** How often the keyboard and mixer views redraw, in Hz (`keyboard.refreshHz`).
 
-		The one setting here that trades picture against cost directly: every refresh repaints what
-		changed, and at 4K that is real work. 10 is enough for a slow passage, 60 matches a display,
-		and the default is stated once, below. Clamped on read and on write, so a hand-edited file
-		cannot ask for 500.
+		The one keyboard-page setting here that trades picture against cost directly: every refresh
+		repaints what changed, and at 4K that is real work. 10 is enough for a slow passage, 60
+		matches a display, and the default is stated once in `SettingsDefaults.h`. Clamped on read
+		and on write, so a hand-edited file cannot ask for 500. The key used to be `ui.refreshHz`;
+		it is named for its view now that the oscilloscope has a refresh rate of its own.
 	*/
-	int getRefreshHz (void) const;
+	int getKeyboardRefreshHz (void) const;
 
 	/** Stores it, writes it, and tells every listener. */
-	void setRefreshHz (int hz);
+	void setKeyboardRefreshHz (int hz);
 
 	/** **The Oscilloscope page's display preferences** - application-level, written to
 		settings.xml, never part of a project. The defaults and bounds live in

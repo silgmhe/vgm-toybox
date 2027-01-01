@@ -1116,6 +1116,155 @@ int main (int /*argc*/, char* /*argv*/[])
 	check (settings.resetToDefaults(), "restoring the defaults rewrites the file again");
 	check (! settings.getCloseToTray(), "and puts the tray switch back off");
 
+	// The oscilloscope page's display preferences live in the same application-level file, and
+	// the keyboard's redraw rate kept its value under a name of its own when the oscilloscope
+	// got one (design doc §4.9): `keyboard.refreshHz`, no compatibility read of `ui.refreshHz`.
+	{
+		using namespace toybox::settings;
+
+		check (settings.getKeyboardRefreshHz() == keyboard::defaultRefreshHz,
+			   "the keyboard refresh rate defaults to 15 Hz");
+		check (settings.getScopeColumns() == scope::defaultColumns,
+			   "scope.columns defaults to automatic (0)");
+		check (settings.getScopeWindowMs() == scope::defaultWindowMs,
+			   "scope.windowMs defaults to 33 ms");
+		check (settings.getScopeTrigger() == toybox::playback::scope::TriggerMode::peak,
+			   "scope.trigger defaults to peak");
+		check (settings.getScopeColorMode() == toybox::playback::scope::ColorMode::family,
+			   "scope.colorMode defaults to family");
+		check (settings.getScopeRefreshHz() == scope::defaultRefreshHz,
+			   "scope.refreshHz defaults to 30 Hz");
+		check (settings.getScopeRemoveDc(), "scope.removeDc defaults on");
+		check (settings.getScopeNormalise(), "scope.normalise defaults on");
+
+		const auto* windowSetting = numericSetting ("scope.windowMs");
+		const auto* scopeRateSetting = numericSetting ("scope.refreshHz");
+		const auto* keyboardRateSetting = numericSetting ("keyboard.refreshHz");
+		check (windowSetting != nullptr && juce::String (windowSetting->suffix) == " ms",
+			   "scope.windowMs carries the ms suffix in the numeric settings table");
+		check (scopeRateSetting != nullptr && juce::String (scopeRateSetting->suffix) == " Hz",
+			   "scope.refreshHz carries the Hz suffix");
+		check (keyboardRateSetting != nullptr && juce::String (keyboardRateSetting->suffix) == " Hz",
+			   "keyboard.refreshHz carries the Hz suffix");
+
+		settings.setKeyboardRefreshHz (40);
+		check (settings.getKeyboardRefreshHz() == 40, "the keyboard refresh rate round-trips");
+		check (toybox::settings::SettingsStore::settingsFile().loadFileAsString().contains ("keyboard.refreshHz")
+				   && ! toybox::settings::SettingsStore::settingsFile().loadFileAsString().contains ("ui.refreshHz"),
+			   "and is stored under keyboard.refreshHz, not the old ui.refreshHz key");
+		settings.setKeyboardRefreshHz (500);
+		check (settings.getKeyboardRefreshHz() == keyboard::maxRefreshHz,
+			   "the keyboard refresh rate clamps above 60 Hz");
+		settings.setKeyboardRefreshHz (-5);
+		check (settings.getKeyboardRefreshHz() == keyboard::minRefreshHz,
+			   "and below 10 Hz");
+
+		settings.setScopeColumns (3);
+		check (settings.getScopeColumns() == 3, "scope.columns round-trips");
+		settings.setScopeColumns (9);
+		check (settings.getScopeColumns() == scope::maxColumns, "scope.columns clamps to 5");
+		settings.setScopeColumns (-1);
+		check (settings.getScopeColumns() == 0, "and negatives clamp to automatic");
+
+		settings.setScopeWindowMs (80);
+		check (settings.getScopeWindowMs() == 80, "scope.windowMs round-trips");
+		check (toybox::settings::SettingsStore::settingsFile().loadFileAsString().contains ("scope.windowMs"),
+			   "scope.windowMs reaches the file");
+		settings.setScopeWindowMs (500);
+		check (settings.getScopeWindowMs() == scope::maxWindowMs, "scope.windowMs clamps to 100 ms");
+		settings.setScopeWindowMs (-1);
+		check (settings.getScopeWindowMs() == scope::minWindowMs, "and to 10 ms below");
+
+		settings.setScopeRefreshHz (45);
+		check (settings.getScopeRefreshHz() == 45, "scope.refreshHz round-trips");
+		settings.setScopeRefreshHz (500);
+		check (settings.getScopeRefreshHz() == scope::maxRefreshHz, "scope.refreshHz clamps to 60 Hz");
+		settings.setScopeRefreshHz (0);
+		check (settings.getScopeRefreshHz() == scope::minRefreshHz, "and to 10 Hz below");
+
+		settings.setScopeTrigger (toybox::playback::scope::TriggerMode::off);
+		check (settings.getScopeTrigger() == toybox::playback::scope::TriggerMode::off,
+			   "scope.trigger round-trips");
+		settings.setScopeColorMode (toybox::playback::scope::ColorMode::track);
+		check (settings.getScopeColorMode() == toybox::playback::scope::ColorMode::track,
+			   "scope.colorMode round-trips");
+
+		settings.setScopeRemoveDc (false);
+		check (! settings.getScopeRemoveDc(), "scope.removeDc round-trips");
+		settings.setScopeNormalise (false);
+		check (! settings.getScopeNormalise(), "scope.normalise round-trips");
+	}
+
+	{
+		using Settings = toybox::settings::SettingsStore;
+		using TriggerMode = toybox::playback::scope::TriggerMode;
+		using ColorMode = toybox::playback::scope::ColorMode;
+
+		check (Settings::triggerModeFromString ("rising") == TriggerMode::rising
+				   && Settings::triggerModeFromString ("off") == TriggerMode::off
+				   && Settings::triggerModeFromString ("peak") == TriggerMode::peak,
+			   "every stored trigger spelling reads back");
+		check (Settings::triggerModeFromString ("something else") == TriggerMode::peak,
+			   "an unknown trigger spelling falls back to peak");
+		check (Settings::toString (TriggerMode::rising) == "rising"
+				   && Settings::toString (TriggerMode::off) == "off"
+				   && Settings::toString (TriggerMode::peak) == "peak",
+			   "the trigger writes its readable spelling");
+
+		check (Settings::colorModeFromString ("chip") == ColorMode::chip
+				   && Settings::colorModeFromString ("single") == ColorMode::single
+				   && Settings::colorModeFromString ("track") == ColorMode::track
+				   && Settings::colorModeFromString ("family") == ColorMode::family,
+			   "every stored colour-mode spelling reads back");
+		check (Settings::colorModeFromString ("something else") == ColorMode::family,
+			   "an unknown colour mode falls back to family");
+		check (Settings::toString (ColorMode::chip) == "chip"
+				   && Settings::toString (ColorMode::single) == "single"
+				   && Settings::toString (ColorMode::track) == "track"
+				   && Settings::toString (ColorMode::family) == "family",
+			   "the colour mode writes its readable spelling");
+	}
+
+	check (settings.resetToDefaults(), "the scope checks leave the store at its defaults");
+
+	// The oscilloscope's new keys are complete in both built-in packs. Switching to Simplified
+	// Chinese must leave zero English keys missing (the count the Language page reports), and
+	// every new key must translate to something other than itself.
+	{
+		auto& languages = toybox::i18n::LanguageManager::getInstance();
+		check (languages.selectById ("builtin:zh-Hans"), "the built-in Chinese pack can be selected");
+		check (languages.getCurrentMissingKeyCount() == 0,
+			   "the Chinese pack translates every English key (no oscilloscope key missing)");
+
+		const char* const scopeKeys[] =
+		{
+			"visualiser.scopeNoSong", "visualiser.scopeNoTracks", "visualiser.scopeMixerOff",
+			"visualiser.scopeMixLabel", "oscilloscope.settingsTooltip", "settings.oscilloscope",
+			"settings.oscilloscope.explanation", "settings.oscilloscope.columns",
+			"settings.oscilloscope.columnsAuto", "settings.oscilloscope.windowMs",
+			"settings.oscilloscope.trigger", "settings.oscilloscope.trigger.peak",
+			"settings.oscilloscope.trigger.rising", "settings.oscilloscope.trigger.off",
+			"settings.oscilloscope.colorMode", "settings.oscilloscope.colorMode.family",
+			"settings.oscilloscope.colorMode.chip", "settings.oscilloscope.colorMode.single",
+			"settings.oscilloscope.colorMode.track", "settings.oscilloscope.refreshHz",
+			"settings.oscilloscope.refreshHzTooltip", "settings.oscilloscope.removeDc",
+			"settings.oscilloscope.removeDcHint", "settings.oscilloscope.normalise",
+			"settings.oscilloscope.normaliseHint"
+		};
+
+		bool allTranslated = true;
+
+		for (const char* key : scopeKeys)
+		{
+			const auto text = languages.translate (key);
+			allTranslated = allTranslated && text.isNotEmpty() && text != key;
+		}
+
+		check (allTranslated, "every oscilloscope key has a Chinese translation");
+		check (languages.selectById ("builtin:en"), "and the built-in English pack is selected again");
+		check (languages.getCurrentMissingKeyCount() == 0, "the English pack is complete by definition");
+	}
+
 	// ------------------------------------------------- [9b] the tray close policy
 	// The part of the feature that can strand a user: does a close hide the window, and does the
 	// icon always come with a way back? Driven against a fake icon, so it runs on any machine.

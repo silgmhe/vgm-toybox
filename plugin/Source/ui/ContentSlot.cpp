@@ -1545,9 +1545,10 @@ ContentSlot::ContentSlot (toybox::PlaybackEngine& engineToUse)
 	addChildComponent (*keyboardPanel);
 	addChildComponent (*scopePanel);
 
-	// The rate is a setting now (SettingsStore::getRefreshHz): every refresh repaints what changed
-	// on this page, and at 4K that is work worth letting the user trade against smoothness.
-	refreshHz = settings::SettingsStore::getInstance ().getRefreshHz ();
+	// The rate is a setting now (keyboard.refreshHz for the mixer/keyboard pages, scope.refreshHz
+	// for the oscilloscope): every refresh repaints what changed on this page, and at 4K that is
+	// work worth letting the user trade against smoothness.
+	refreshHz = wantedRefreshHz ();
 	startTimerHz (refreshHz);
 }
 
@@ -1580,6 +1581,15 @@ void ContentSlot::setView (ContentView view)
 	// The capture is only worth running for the panel that is showing.
 	engine.setStateCaptureWanted (view == ContentView::keyboard);
 	engine.setTrackScopeWanted (view == ContentView::oscilloscope);
+
+	// The oscilloscope has a redraw rate of its own; the one timer follows the view.
+	const int wanted = wantedRefreshHz();
+
+	if (wanted != refreshHz)
+	{
+		refreshHz = wanted;
+		startTimerHz (refreshHz);
+	}
 
 	if (view == ContentView::keyboard)
 	{
@@ -1867,7 +1877,7 @@ void ContentSlot::timerCallback (void)
 	// Before the early return: the setting can change while another page is on screen, and a rate
 	// that only took effect on the next visit would look like the setting had not worked.
 	{
-		const int wanted = settings::SettingsStore::getInstance ().getRefreshHz ();
+		const int wanted = wantedRefreshHz();
 
 		if (wanted != refreshHz)
 		{
@@ -1876,8 +1886,21 @@ void ContentSlot::timerCallback (void)
 		}
 	}
 
-	refreshChipState ();
-	refreshScope ();
+	if (current == ContentView::oscilloscope)
+	{
+		refreshScope();
+	}
+	else
+	{
+		refreshChipState();
+	}
+}
+
+int ContentSlot::wantedRefreshHz (void) const
+{
+	const auto& store = settings::SettingsStore::getInstance();
+	return current == ContentView::oscilloscope ? store.getScopeRefreshHz()
+												: store.getKeyboardRefreshHz();
 }
 
 void ContentSlot::refreshScope (void)

@@ -1,0 +1,81 @@
+# The oscilloscope settings page, its gear entry and whether its options reach the panel.
+#
+# Run:  build\plugin\vgm_app_test plugin\Tests\scripts\oscilloscope-settings.txt
+#
+# Uses the repository asset vrc7_song.nsf (11 tracks: 2A03 x5 then VRC7 FM 1..6, so track 5 is
+# FM 1). `host` prepares the engine at 48 kHz first, which makes the window sample counts exact:
+# 33 ms -> 1584 samples, 80 ms -> 3840 samples.
+
+host 0.0 stopped
+size 1400 900
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+menu invoke view.oscilloscope
+tick
+
+# Defaults reach the panel before any settings-page visit.
+assert engine scopeCards == 11
+assert engine scopeColumns == 4
+assert engine scopeWindowSamples == 1584
+assert engine scopeTrigger == peak
+assert engine scopeRemoveDc == true
+assert engine scopeNormalise == true
+assert engine scopeSlot.5 == 4
+
+# The gear button opens Settings on the oscilloscope page, not on the last page visited.
+click oscilloscope.settings
+tick
+assert settings visible == true
+assert settings.page.oscilloscope visible == true
+assert settings.oscilloscope.columns visible == true
+assert settings.oscilloscope.windowMs visible == true
+assert settings.oscilloscope.trigger visible == true
+assert settings.oscilloscope.colorMode visible == true
+assert settings.oscilloscope.refreshHz visible == true
+assert settings.oscilloscope.removeDc visible == true
+assert settings.oscilloscope.normalise visible == true
+
+# Change all seven controls. Combo values are item indices: columns 2 = "2 columns",
+# trigger 1 = rising edge, colour 1 = by chip.
+set settings.oscilloscope.columns 2
+assert settings.oscilloscope.columns text == "2"
+set settings.oscilloscope.windowMs 80
+assert settings.oscilloscope.windowMs text == "80 ms"
+set settings.oscilloscope.trigger 1
+assert settings.oscilloscope.trigger text == "Rising edge"
+set settings.oscilloscope.colorMode 1
+assert settings.oscilloscope.colorMode text == "By chip"
+set settings.oscilloscope.refreshHz 45
+assert settings.oscilloscope.refreshHz text == "45 Hz"
+click settings.oscilloscope.removeDc
+click settings.oscilloscope.normalise
+assert settings.oscilloscope.removeDc checked == false
+assert settings.oscilloscope.normalise checked == false
+
+# Closing the overlay returns to the page, and the next tick applies every change.
+click settings.close
+tick
+assert settings visible == false
+assert engine scopeColumns == 2
+assert engine scopeWindowSamples == 3840
+assert engine scopeTrigger == rising
+assert engine scopeRemoveDc == false
+assert engine scopeNormalise == false
+# Track 5 is FM 1 (VRC7, chip entry 1): family slot 4 becomes chip slot 1.
+assert engine scopeSlot.5 == 1
+
+# Reopening the page reads the same values back: they were stored, not only applied.
+click oscilloscope.settings
+tick
+assert settings visible == true
+assert settings.page.oscilloscope visible == true
+assert settings.oscilloscope.columns text == "2"
+assert settings.oscilloscope.windowMs value ~= 80
+assert settings.oscilloscope.trigger text == "Rising edge"
+assert settings.oscilloscope.colorMode text == "By chip"
+assert settings.oscilloscope.refreshHz value ~= 45
+assert settings.oscilloscope.removeDc checked == false
+assert settings.oscilloscope.normalise checked == false
+click settings.close
+tick

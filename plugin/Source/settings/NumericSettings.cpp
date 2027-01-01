@@ -27,6 +27,12 @@ const std::vector<NumericSetting>& numericSettings (void)
 		  keyboard::minNoteHoldMs, keyboard::maxNoteHoldMs, keyboard::noteHoldStepMs,
 		  keyboard::defaultNoteHoldMs, " ms" },
 
+		// The keyboard/mixer redraw rate. Renamed from `ui.refreshHz` when the oscilloscope got a
+		// rate of its own: one key names one view's preference.
+		{ "keyboard.refreshHz", "settings.keyboard.refreshHz", "settings.keyboard.refreshHzTooltip",
+		  keyboard::minRefreshHz, keyboard::maxRefreshHz, 1,
+		  keyboard::defaultRefreshHz, " Hz" },
+
 		// The two stages of a rendered FM note. Milliseconds rather than seconds so they sit in
 		// this table with the others instead of needing one of their own.
 		{ "fm.sustainMs", "settings.fm.sustainLength", "",

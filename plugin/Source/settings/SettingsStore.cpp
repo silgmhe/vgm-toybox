@@ -42,8 +42,8 @@ namespace
 	constexpr const char* kExportSampleSecondsKey = "export.sampleSeconds";
 	constexpr const char* kExportSampleRateKey = "export.sampleRate";
 
-	/** The Keyboard page's redraw rate. Absent means `settings::window::defaultRefreshHz`. */
-	constexpr const char* kRefreshHzKey = "ui.refreshHz";
+	/** The keyboard/mixer redraw rate. Absent means `settings::keyboard::defaultRefreshHz`. */
+	constexpr const char* kRefreshHzKey = "keyboard.refreshHz";
 
 	// The Oscilloscope page's display preferences (design doc §4.9). They are application-level,
 	// like the theme: how the scope draws, not part of a project.
@@ -411,22 +411,30 @@ double SettingsStore::getExportSampleRateHz (double hostRate) const
 	return (hostRate > 0.0) ? hostRate : 44100.0;
 }
 
-int SettingsStore::getRefreshHz (void) const
+int SettingsStore::getKeyboardRefreshHz (void) const
 {
-	return juce::jlimit (window::minRefreshHz, window::maxRefreshHz,
-						 file->getIntValue (kRefreshHzKey, window::defaultRefreshHz));
+	const auto* setting = numericSetting ("keyboard.refreshHz");
+	return setting != nullptr ? getNumericSetting (*setting) : keyboard::defaultRefreshHz;
 }
 
-void SettingsStore::setRefreshHz (int hz)
+void SettingsStore::setKeyboardRefreshHz (int hz)
 {
-	const int clamped = juce::jlimit (window::minRefreshHz, window::maxRefreshHz, hz);
+	const auto* setting = numericSetting ("keyboard.refreshHz");
 
-	if (clamped == getRefreshHz())
+	if (setting == nullptr)
 	{
 		return;
 	}
 
-	file->setValue (kRefreshHzKey, clamped);
+	const int clamped = juce::jlimit (setting->minimum, setting->maximum, hz);
+
+	if (file == nullptr || clamped == getKeyboardRefreshHz())
+	{
+		return;
+	}
+
+	setNumericSetting (*setting, clamped);
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
 	broadcastChange();
 }
 

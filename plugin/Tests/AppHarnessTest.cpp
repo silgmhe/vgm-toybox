@@ -1130,11 +1130,15 @@ private:
 			return;
 		}
 
-		// `assert engine scopeCards / scopeColumns / scopeFallback` read the oscilloscope panel's
-		// own numbers. The panel is a component in the tree (id view.oscilloscope), so the harness
-		// asks the same object the painting code uses instead of keeping a second count.
+		// `assert engine scope*` read the oscilloscope panel's own numbers. The panel is a
+		// component in the tree (id view.oscilloscope), so the harness asks the same object the
+		// painting code uses instead of keeping a second count. The applied-option queries are
+		// what proves a settings-page change reached the drawing, not only the settings file.
 		if (tokens[1] == "engine"
-			&& (tokens[2] == "scopeCards" || tokens[2] == "scopeColumns" || tokens[2] == "scopeFallback"))
+			&& (tokens[2] == "scopeCards" || tokens[2] == "scopeColumns" || tokens[2] == "scopeFallback"
+				|| tokens[2] == "scopeWindowSamples" || tokens[2] == "scopeTrigger"
+				|| tokens[2] == "scopeRemoveDc" || tokens[2] == "scopeNormalise"
+				|| tokens[2].startsWith ("scopeSlot.")))
 		{
 			auto* panel = dynamic_cast<toybox::ui::OscilloscopePanel*> (findByID (editor, "view.oscilloscope"));
 
@@ -1153,6 +1157,27 @@ private:
 			else if (tokens[2] == "scopeColumns")
 			{
 				actual = juce::String (panel->columnCount());
+			}
+			else if (tokens[2] == "scopeWindowSamples")
+			{
+				actual = juce::String (panel->displayWindowSamples());
+			}
+			else if (tokens[2] == "scopeTrigger")
+			{
+				actual = panel->triggerName();
+			}
+			else if (tokens[2] == "scopeRemoveDc")
+			{
+				actual = panel->removesDc() ? "true" : "false";
+			}
+			else if (tokens[2] == "scopeNormalise")
+			{
+				actual = panel->normalises() ? "true" : "false";
+			}
+			else if (tokens[2].startsWith ("scopeSlot."))
+			{
+				const int trackIndex = tokens[2].fromFirstOccurrenceOf (".", false, false).getIntValue();
+				actual = juce::String (panel->colourSlotForTrack (trackIndex));
 			}
 			else
 			{
@@ -1251,7 +1276,7 @@ private:
 		std::printf ("            typeface is a Label/TextEditor; @systemUI resolves to the platform face\n");
 		std::printf ("            checked enabled label             (menu entries, as menu.<entryId>)\n");
 		std::printf ("    assert engine position <op> <value>   the transport, in seconds\n");
-		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback <op> <value>   the oscilloscope panel\n");
+		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback|scopeWindowSamples|scopeTrigger|scopeRemoveDc|scopeNormalise|scopeSlot.<n> <op> <value>\n");
 		std::printf ("    ops: == != contains ~= (~= is numeric, within 0.05 = one block of slack)\n");
 	}
 
