@@ -285,39 +285,48 @@ jobs:
         VST3, Audio Unit (macOS only) and standalone builds for Windows, macOS and Linux - x64 and
         arm64 on Windows and Linux, and one universal bundle for macOS.
 
-        **New: every OPL-family row draws its whole note, not one cycle.** The panel draws a patch
-        by replaying its registers into libvgm's own core - the code that plays the song - so a
-        drawn waveform and an audible one cannot disagree. Six chips gained it: the OPM (YM2151),
-        the OPLL (YM2413) and its five drum rows, the OPL2 (YM3812) and its five, the OPL3
-        (YMF262), the OPL4's 24 wavetable voices (YMF278B), and the OPX (YMF271). A row shows the
-        attack, the sustain and the release as the chip plays them, at the rate the chip produces.
+        **New: S98, DRO and GYM songs now show the same panels, MIDI and exports as VGM.** All
+        three formats already played through libvgm, but their panels, MIDI list and sample
+        exports were empty. Each now has its own loader into the same SongIr - dispatched on the
+        player libvgm actually chooses, so playback and analysis read one command stream:
 
-        **New: the OPX is drawn as 48 slot rows.** Its twelve groups of four slots can be one
-        four-operator voice, two voices, three operators plus a sample, or four samples - decided
-        per group by a register a song may change while it plays. So a row is a slot (named
-        \`1-1\` … \`12-4\`), which is the one identity a mode change cannot invalidate: an operator
-        that only modulates is drawn and marked \`MOD\`, a sample row draws the bytes the song's ROM
-        holds and reports the pitch it measures there, and every row can be muted or soloed on its
-        own instead of taking its three neighbours with it.
+        - **S98** (versions 0-3): YM2149/AY-8910, YM2203, YM2612, YM2608, YM2151, YM2413, YM3526,
+          YM3812, YMF262 and SN76489 rows, MIDI notes and exports; on the YM2608 the ADPCM-B data
+          port is rebuilt in memory so its samples export like VGM's.
+        - **DRO (DOSBox Raw OPL)** v0, v1 and v2: OPL2, DualOPL2 and OPL3 (including the OPL3
+          upgrade detected from the \`0x105\` initialization register), with the chips' rows and
+          MIDI notes. DRO carries no PCM samples.
+        - **GYM (Genecyst)**: YM2612 (6 FM + DAC) and SN76489 (3 tones + noise). GYM has no PCM
+          block, so the \`0x2A\` stream itself becomes the DAC sample bank (gated on the DAC enable
+          bit), split by the same 512-sample pause rule as VGM; real songs therefore export their
+          DAC passages as long recordings, and long ones are cut at the export limit.
 
-        **New: a row that cannot be heard cannot be dragged out.** Dragging a wavetable out of an
-        FM row used to work for any of them, including an OPX operator that never reaches the mix -
-        the file then held a waveform the song never plays. The drag now asks the same flag the
-        panel writes \`MOD\` from.
+        **Fix: a dragged DAC sample plays at the right speed.** Dragging a long YM2612 DAC run out
+        of the keyboard page used to write a file sped up by up to 30x (the row kept a
+        display-thinned copy of the wave while the rate described the full run), while
+        File > Export wrote the correct one. Both now use the whole run; FM model exports were
+        unaffected.
 
-        **Also here:** the OPL4's FM half is a device group of its own - 18 FM and 5 rhythm rows
-        beside the 24 wavetable ones - and the OPL2's and OPLL's five drum rows each capture a
-        one-shot patch, so a drum draws its hit rather than a period. The review before the merge
-        removed a debug print that had shipped inside the binaries, collected five facts that had
-        two writers, and added three assertions that were each verified by breaking the code they
-        guard.
+        **The developer tools moved to Python.** The PowerShell and Batch scripts are gone: the
+        31 test-asset generators live in a uv project under \`tools/\`
+        (\`uv run --project tools toybox-assets\`), together with \`toybox-build\`,
+        \`toybox-rip-baseline\` and \`toybox-qsound-probe\`; \`pytest\` checks every generated asset
+        byte for byte. CI builds with plain CMake and Ninja on all three platforms (no uv is
+        installed for builds; uv only runs the asset checks), and \`libvgm/utils\` now orders
+        \`zlibstatic\` before \`vgm-utils\` so a clean default Visual Studio build links.
 
-        **Upgrading:** the OPN family, the NSF chips and the sampled chips are unchanged, and a
-        saved project opens as before - except for **YMF271 (OPX)**: its tracks went from 12 rows
-        to 48, so gain, pan and mute stored for that chip's tracks no longer line up. Every other
-        chip's settings are untouched. Projects from 0.0.5 or older still need the song loaded
-        again, as 0.1.0 said: since then the song travels *inside* the project as data, so a
-        project opens on a machine that never saw the file, and a restored project always
+        **Also here:** the tool workspace, CI wording and README build instructions (plain CMake
+        and MSVC, Ninja optional, with proxy guidance for CPM) were updated in the same cycle,
+        and the S98/DRO/GYM review fixes are included (the raw-GYM heuristic checks libvgm's first
+        0x200 bytes, a truncated DRO header names itself, and the test gaps are closed).
+
+        **Upgrading:** no project-format change - saved projects open as before, and the new
+        formats only fill in visualisation, MIDI and exports for files that already played. If
+        you built from source with \`build.ps1\` or \`build.bat\`, those scripts are removed:
+        configure with CMake as the README describes (Visual Studio or Ninja), or use
+        \`uv run --project tools toybox-build\`. Projects from 0.0.5 or older still need the song
+        loaded again, as 0.1.0 said: since then the song travels *inside* the project as data, so
+        a project opens on a machine that never saw the file, and a restored project always
         comes up **stopped at the top** of the song. A song over 16 MB is not embedded (it would
         not fit a project file sanely); everything else is restored and the song can be reloaded.
 
