@@ -1,0 +1,1753 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VGMToybox · 示波器面板 UI/UE 原型</title>
+<style>
+	:root { color-scheme: dark; }
+	* { box-sizing: border-box; }
+	html, body {
+		margin: 0; height: 100%; background: #0d1015; color: #d6dce6;
+		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+		-webkit-font-smoothing: antialiased; overflow: hidden;
+	}
+	button, select, input { font-family: inherit; }
+	[hidden] { display: none !important; }
+
+	.prototype-layout { display: flex; width: 100%; height: 100%; }
+	.stage { flex: 1; min-width: 0; padding: 14px; display: flex; }
+
+	/* ============================== app window ============================== */
+	.app-window {
+		flex: 1; min-width: 0; height: 100%;
+		display: flex; flex-direction: column;
+		background: linear-gradient(180deg, var(--window-top), var(--window-bottom));
+		color: var(--primary-text);
+		border-radius: 12px; overflow: hidden; position: relative;
+		box-shadow: 0 18px 50px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.35);
+	}
+
+	.menubar {
+		flex: none; height: 27px; display: flex; align-items: center; gap: 1px;
+		padding: 0 8px; background: var(--menu-bg);
+		border-bottom: 1px solid var(--card-border); color: var(--menu-text);
+		font-size: 12px; position: relative; z-index: 30; user-select: none;
+	}
+	.menu-root { position: relative; }
+	.menu-btn {
+		border: 0; background: transparent; color: inherit; font: inherit; font-size: 12px;
+		padding: 4px 9px; border-radius: 4px; cursor: default;
+	}
+	.menu-root.open > .menu-btn, .menu-btn:hover { background: var(--menu-hover); color: var(--menu-hover-text); }
+	.menu-pop {
+		display: none; position: absolute; top: calc(100% + 2px); left: 0;
+		min-width: 190px; padding: 4px; background: var(--card); color: var(--primary-text);
+		border: 1px solid var(--card-border); border-radius: 7px;
+		box-shadow: 0 10px 28px rgba(0, 0, 0, 0.30); z-index: 40;
+	}
+	.menu-root.open > .menu-pop { display: block; }
+	.menu-item {
+		width: 100%; display: flex; align-items: center; gap: 4px;
+		border: 0; background: transparent; color: var(--primary-text);
+		font: inherit; font-size: 12px; text-align: left; padding: 5px 8px;
+		border-radius: 4px; cursor: pointer; white-space: nowrap;
+	}
+	.menu-item:hover { background: var(--menu-hover); color: var(--menu-hover-text); }
+	.menu-check { width: 12px; flex: none; font-size: 11px; text-align: center; }
+	.menu-item-text { flex: 1; }
+	.menu-accel { margin-left: 24px; font-size: 11px; opacity: 0.62; }
+	.menu-sep { height: 1px; margin: 4px 6px; background: var(--card-border); }
+
+	.workspace {
+		flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px;
+		padding: 10px 14px 14px;
+	}
+	.card {
+		background: var(--card); border: 1px solid var(--card-border);
+		border-radius: 10px; box-shadow: var(--card-shadow);
+	}
+
+	.song-info {
+		flex: none; min-height: 82px; padding: 11px 14px 10px;
+		display: flex; flex-direction: column; justify-content: center; gap: 4px;
+	}
+	.song-title { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; }
+	.song-tags, .song-file {
+		font-size: 11px; color: var(--secondary-text);
+		white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+	}
+	.song-file { font-variant-numeric: tabular-nums; }
+
+	.chips-card { flex: none; padding: 8px 14px 9px; }
+	.chips-head {
+		display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px;
+		color: var(--secondary-text); font-size: 9.5px; font-weight: 700;
+		letter-spacing: 0.12em; text-transform: uppercase;
+	}
+	.chips-hint { font-weight: 400; letter-spacing: 0.08em; font-size: 9px; opacity: 0.8; }
+	.chips-list { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+	.chip-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--primary-text); cursor: pointer; user-select: none; }
+	.chip-check input {
+		appearance: none; -webkit-appearance: none; width: 13px; height: 13px; margin: 0; flex: none;
+		border-radius: 3px; border: 1px solid var(--button-hairline); background: var(--button);
+		display: inline-grid; place-content: center; cursor: pointer;
+	}
+	.chip-check input:checked { background: var(--accent); border-color: var(--accent); }
+	.chip-check input:checked::before {
+		content: ""; width: 7px; height: 4px;
+		border-left: 1.7px solid var(--on-accent); border-bottom: 1.7px solid var(--on-accent);
+		transform: rotate(-45deg) translate(0.5px, -1px);
+	}
+	.chip-check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+	.content-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 14px 12px; }
+	.scope-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+	.panel-head {
+		flex: none; height: 27px; margin-bottom: 6px;
+		display: flex; align-items: center; justify-content: space-between; gap: 12px;
+	}
+	.panel-head h1 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.01em; white-space: nowrap; }
+	.icon-btn {
+		width: 28px; height: 28px; padding: 0; display: inline-grid; place-content: center;
+		border-radius: 7px; border: 1px solid transparent; background: transparent;
+		color: var(--secondary-text); cursor: pointer;
+	}
+	.icon-btn:hover { background: var(--scope-tile); border-color: var(--scope-grid); color: var(--primary-text); }
+	.icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.icon-btn svg { width: 16px; height: 16px; display: block; }
+
+	.notice {
+		flex: none; min-height: 28px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px;
+		padding: 4px 10px; border-radius: 6px; background: var(--scope-tile);
+		border: 1px solid var(--scope-grid); color: var(--secondary-text);
+		font-size: 11px; line-height: 1.35;
+	}
+	.notice-dot {
+		flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid currentColor;
+		display: inline-grid; place-content: center; font-size: 9px; font-weight: 700; line-height: 1;
+	}
+
+	.scope-scroll {
+		flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 1px 2px 1px 1px;
+		scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+	}
+	.scope-scroll::-webkit-scrollbar { width: 8px; }
+	.scope-scroll::-webkit-scrollbar-track { background: var(--scroll-track); border-radius: 4px; }
+	.scope-scroll::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 4px; border: 1px solid transparent; background-clip: padding-box; }
+	.scope-grid { display: grid; gap: 8px; align-content: start; width: 100%; }
+	.scope-tile {
+		position: relative; min-width: 0; min-height: 0; border-radius: 8px;
+		border: 1px solid var(--scope-grid);
+		background: linear-gradient(180deg, var(--scope-tile) 0%, var(--scope-tile-bottom) 100%);
+		overflow: hidden; transition: border-color 0.14s ease, box-shadow 0.14s ease;
+	}
+	.scope-tile:hover { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+	.scope-tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 7px; }
+	.tile-head {
+		position: absolute; left: 9px; top: 7px; right: 9px; z-index: 2;
+		display: flex; align-items: center; gap: 5px; min-width: 0; pointer-events: none; user-select: none;
+	}
+	.tile-icon { flex: none; width: 15px; height: 15px; color: var(--secondary-text); display: inline-flex; }
+	.tile-icon svg { width: 100%; height: 100%; display: block; }
+	.tile-name { flex: none; font-size: 11.5px; font-weight: 600; color: var(--primary-text); white-space: nowrap; letter-spacing: 0.005em; }
+	.tile-group { font-size: 11.5px; font-weight: 400; color: var(--secondary-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+
+	.empty-state {
+		flex: 1; min-height: 120px; display: flex; align-items: center; justify-content: center;
+		color: var(--secondary-text); font-size: 12.5px; text-align: center; padding: 16px;
+	}
+	.view-placeholder {
+		flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+		gap: 10px; color: var(--secondary-text); text-align: center; padding: 20px;
+	}
+	.placeholder-title { font-size: 14px; font-weight: 700; color: var(--primary-text); }
+	.placeholder-body { font-size: 12px; line-height: 1.6; max-width: 360px; }
+	.btn {
+		border: 1px solid var(--button-hairline); background: var(--button); color: var(--primary-text);
+		border-radius: 7px; padding: 6px 13px; font-size: 12px; cursor: pointer;
+		box-shadow: 0 1px 2px var(--button-shadow);
+	}
+	.btn:hover { border-color: var(--accent); }
+
+	/* ============================== transport ============================== */
+	.transport { flex: none; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 9px; }
+	.transport-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+	.transport-buttons { display: flex; gap: 6px; }
+	.transport-btn {
+		width: 34px; height: 34px; padding: 0; display: inline-grid; place-content: center;
+		border-radius: 8px; border: 1px solid var(--button-hairline); background: var(--button);
+		color: var(--primary-text); box-shadow: 0 1px 2px var(--button-shadow); cursor: pointer;
+	}
+	.transport-btn svg { width: 17px; height: 17px; display: block; }
+	.transport-btn:hover { border-color: var(--accent); }
+	.transport-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+	.transport-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+	.transport-btn[disabled] { opacity: 0.42; cursor: default; }
+	.transport-btn[disabled]:hover { border-color: var(--button-hairline); }
+	.transport-status {
+		padding-top: 8px; font-size: 11px; color: var(--secondary-text);
+		white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+	}
+	.position-wrap { position: relative; padding: 2px 0 4px; }
+	.loop-marker {
+		position: absolute; left: 1.1%; top: 18px; width: 0; height: 0;
+		border-left: 4px solid var(--accent); border-top: 3px solid transparent; border-bottom: 3px solid transparent; pointer-events: none;
+	}
+	.slider {
+		appearance: none; -webkit-appearance: none; width: 100%; height: 4px; border-radius: 2px;
+		outline: none; margin: 0; background: var(--track); cursor: pointer;
+	}
+	.slider:disabled { opacity: 0.45; cursor: default; }
+	.slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: transparent; }
+	.slider::-moz-range-track { height: 4px; border-radius: 2px; background: transparent; }
+	.slider::-webkit-slider-thumb {
+		appearance: none; -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%;
+		background: var(--slider-thumb); border: 1px solid var(--slider-thumb-border);
+		box-shadow: 0 1px 3px rgba(0,0,0,0.22); margin-top: -4.5px;
+	}
+	.slider::-moz-range-thumb {
+		width: 12px; height: 12px; border-radius: 50%; background: var(--slider-thumb);
+		border: 1px solid var(--slider-thumb-border); box-shadow: 0 1px 3px rgba(0,0,0,0.22);
+	}
+	.slider.filled, .position-slider {
+		background: linear-gradient(to right, var(--slider-fill) 0%, var(--slider-fill) var(--pct, 0%), var(--track) var(--pct, 0%), var(--track) 100%);
+	}
+	.transport-bottom { display: flex; align-items: center; gap: 9px; }
+	.select-wrap { position: relative; display: inline-flex; align-items: center; flex: none; }
+	.select-wrap::after {
+		content: ""; position: absolute; right: 9px; top: 50%; width: 5px; height: 5px;
+		border-right: 1.5px solid var(--select-arrow); border-bottom: 1.5px solid var(--select-arrow);
+		transform: translateY(-70%) rotate(45deg); pointer-events: none;
+	}
+	.select {
+		appearance: none; -webkit-appearance: none; height: 26px; padding: 0 25px 0 9px;
+		border-radius: 7px; border: 1px solid var(--select-border); background: var(--select-bg);
+		color: var(--primary-text); font: inherit; font-size: 11px; cursor: pointer;
+	}
+	.select:disabled { opacity: 0.45; cursor: default; }
+	.volume-slider { flex: 1; min-width: 80px; }
+	.volume-label { flex: none; width: 40px; text-align: right; font-size: 11px; color: var(--primary-text); font-variant-numeric: tabular-nums; }
+
+	.toast {
+		position: absolute; left: 50%; bottom: 18px; transform: translate(-50%, 8px);
+		background: var(--card); color: var(--primary-text); border: 1px solid var(--card-border);
+		border-radius: 8px; padding: 7px 13px; font-size: 11.5px;
+		box-shadow: 0 8px 24px rgba(0,0,0,0.30); opacity: 0; pointer-events: none;
+		transition: opacity 0.18s ease, transform 0.18s ease; z-index: 60; max-width: 80%; text-align: center;
+	}
+	.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+	/* ============================== settings overlay ============================== */
+	.settings-overlay {
+		position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+		padding: 22px; background: rgba(0, 0, 0, 0.42);
+	}
+	.settings-panel {
+		width: min(760px, 100%); height: min(560px, 100%); background: var(--card); color: var(--primary-text);
+		border: 1px solid var(--card-border); border-radius: 10px;
+		box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; overflow: hidden;
+	}
+	.settings-titlebar {
+		flex: none; height: 38px; display: flex; align-items: center; justify-content: center;
+		font-size: 13px; font-weight: 700; border-bottom: 1px solid var(--card-border);
+	}
+	.settings-body { flex: 1; min-height: 0; display: flex; }
+	.settings-sidebar {
+		width: 170px; flex: none; padding: 10px 8px; border-right: 1px solid var(--card-border);
+		overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
+	}
+	.settings-nav-item {
+		display: block; width: 100%; border: 0; background: transparent; color: var(--primary-text);
+		text-align: left; padding: 6px 9px; border-radius: 5px; font: inherit; font-size: 12px; cursor: pointer;
+	}
+	.settings-nav-item:hover { background: var(--scope-tile); }
+	.settings-nav-item.active { background: var(--scope-tile); color: var(--accent); font-weight: 600; }
+	.settings-content { flex: 1; min-width: 0; padding: 18px 22px 12px; overflow-y: auto; }
+	.settings-content h2 { margin: 0 0 6px; font-size: 16px; font-weight: 700; }
+	.settings-expl { margin: 0 0 16px; font-size: 11.5px; line-height: 1.55; color: var(--secondary-text); }
+	.settings-rows { display: flex; flex-direction: column; }
+	.settings-row {
+		display: grid; grid-template-columns: 156px 1fr; column-gap: 16px; align-items: center;
+		padding: 10px 0; border-bottom: 1px solid var(--card-border);
+	}
+	.settings-row:last-child { border-bottom: 0; }
+	.row-label { font-size: 12px; color: var(--primary-text); }
+	.row-control { min-width: 0; }
+	.row-slider { display: flex; align-items: center; gap: 10px; }
+	.row-slider .slider { flex: 1; }
+	.value-box {
+		flex: none; width: 66px; height: 26px; padding: 0 7px; display: inline-flex; align-items: center;
+		justify-content: flex-end; border: 1px solid var(--select-border); border-radius: 6px;
+		background: var(--select-bg); font-size: 11px; color: var(--primary-text); font-variant-numeric: tabular-nums;
+	}
+	.settings-select { min-width: 200px; width: 220px; height: 28px; font-size: 11.5px; }
+	.row-toggle { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+	.row-hint { font-size: 10.5px; line-height: 1.45; color: var(--secondary-text); }
+	.switch { position: relative; display: inline-flex; width: 34px; height: 18px; flex: none; cursor: pointer; }
+	.switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+	.switch-track {
+		width: 34px; height: 18px; border-radius: 9px; background: var(--track);
+		border: 1px solid var(--button-hairline); position: relative; display: block; transition: background 0.15s;
+	}
+	.switch-track::after {
+		content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+		background: var(--slider-thumb); border: 1px solid var(--slider-thumb-border); transition: transform 0.15s;
+	}
+	.switch input:checked + .switch-track { background: var(--accent); border-color: var(--accent); }
+	.switch input:checked + .switch-track::after { transform: translateX(16px); }
+	.switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+	.settings-footer {
+		flex: none; height: 46px; display: flex; align-items: center; justify-content: space-between;
+		padding: 0 18px; border-top: 1px solid var(--card-border);
+	}
+	.settings-footer-note { font-size: 10.5px; color: var(--secondary-text); }
+
+	/* ============================== inspector (prototype-only) ============================== */
+	.inspector {
+		width: 292px; flex: 0 0 292px; background: #11141a; border-left: 1px solid #232934;
+		color: #aab3c2; font-size: 12px; overflow-y: auto; padding: 14px 14px 28px;
+	}
+	.inspector.hidden { display: none; }
+	.inspector-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+	.inspector-title { font-size: 13px; font-weight: 700; color: #e7edf6; letter-spacing: 0.02em; }
+	.side-btn {
+		border: 1px solid #2b3340; background: #171c24; color: #9aa5b5;
+		border-radius: 6px; font-size: 10.5px; padding: 4px 8px; cursor: pointer;
+	}
+	.side-btn:hover { color: #e6eefb; border-color: #3d4a5e; }
+	.inspector-note { margin: 5px 0 8px; font-size: 10.5px; line-height: 1.55; color: #6c788a; }
+	.ctrl { margin-top: 13px; }
+	.ctrl-label {
+		font-size: 10px; font-weight: 700; letter-spacing: 0.07em; color: #7a8597;
+		margin-bottom: 5px; display: flex; justify-content: space-between; align-items: baseline;
+	}
+	.ctrl-label small { font-weight: 400; letter-spacing: 0; color: #5d6879; font-size: 9.5px; }
+	.ctrl-seg { display: flex; background: #161a21; border: 1px solid #262d38; border-radius: 7px; padding: 2px; gap: 2px; }
+	.ctrl-seg button {
+		flex: 1; min-width: 0; border: 0; background: transparent; color: #8b96a8;
+		font: inherit; font-size: 10.5px; padding: 5px 2px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+	}
+	.ctrl-seg button:hover { color: #d7dfec; }
+	.ctrl-seg button.active { background: #253246; color: #e8f2ff; box-shadow: inset 0 0 0 1px #364862; }
+	.side-select {
+		appearance: none; -webkit-appearance: none; width: 100%; height: 28px; border-radius: 7px;
+		border: 1px solid #2a323f; background: #161a21; color: #d3dbe8;
+		padding: 0 26px 0 9px; font: inherit; font-size: 11px; cursor: pointer;
+	}
+	.side-select-wrap { position: relative; display: block; }
+	.side-select-wrap::after {
+		content: ""; position: absolute; right: 10px; top: 50%; width: 5px; height: 5px;
+		border-right: 1.5px solid #7d899b; border-bottom: 1.5px solid #7d899b;
+		transform: translateY(-70%) rotate(45deg); pointer-events: none;
+	}
+	.inspector-foot { margin-top: 18px; padding-top: 11px; border-top: 1px solid #202733; font-size: 10px; line-height: 1.65; color: #5e6a7c; }
+	.inspector-show {
+		position: fixed; right: 18px; top: 18px; z-index: 80;
+		border: 1px solid #2b3340; background: #171c24; color: #dfe7f4;
+		border-radius: 8px; padding: 6px 11px; font-size: 11.5px; cursor: pointer;
+		box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+	}
+	.inspector-show:hover { border-color: #4a5b75; }
+
+	@media (max-width: 1080px) {
+		.inspector { position: fixed; right: 0; top: 0; bottom: 0; z-index: 90; box-shadow: -16px 0 36px rgba(0,0,0,0.48); }
+	}
+	@media (max-width: 760px) {
+		.stage { padding: 8px; }
+		.workspace { padding: 8px 9px 10px; gap: 8px; }
+		.song-title { font-size: 16px; }
+		.transport-status { display: none; }
+		.settings-panel { height: min(600px, 100%); }
+		.settings-row { grid-template-columns: 120px 1fr; }
+		.settings-sidebar { width: 120px; }
+		.settings-select { min-width: 0; width: 100%; }
+	}
+</style>
+</head>
+<body>
+<div class="prototype-layout">
+	<main class="stage">
+		<div class="app-window" id="appWindow" data-theme="dark">
+			<nav class="menubar" id="menubar" aria-label="应用菜单"></nav>
+			<div class="workspace">
+				<section class="card song-info" aria-label="Song info">
+					<div class="song-title" id="songTitle"></div>
+					<div class="song-tags" id="songTags"></div>
+					<div class="song-file" id="songFile"></div>
+				</section>
+
+				<section class="card chips-card" id="chipsCard">
+					<div class="chips-head">
+						<span id="chipsTitle"></span>
+						<span class="chips-hint" id="chipsHint"></span>
+					</div>
+					<div class="chips-list" id="chipsList"></div>
+				</section>
+
+				<section class="card content-card">
+					<div class="scope-panel" id="scopePanel">
+						<header class="panel-head">
+							<h1 id="scopeTitle"></h1>
+							<button class="icon-btn" id="scopeSettingsBtn" type="button">
+								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<circle cx="12" cy="12" r="3.2"/>
+									<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.04a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.81 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.7 0-1.25.4-1.51 1z"/>
+								</svg>
+							</button>
+						</header>
+						<div class="notice" id="scopeNotice" hidden>
+							<span class="notice-dot" aria-hidden="true">i</span>
+							<span id="scopeNoticeText"></span>
+						</div>
+						<div class="empty-state" id="scopeEmpty" hidden></div>
+						<div class="scope-scroll" id="scopeScroll">
+							<div class="scope-grid" id="scopeGrid"></div>
+						</div>
+					</div>
+					<div class="view-placeholder" id="viewPlaceholder" hidden>
+						<div class="placeholder-title" id="placeholderTitle"></div>
+						<div class="placeholder-body" id="placeholderBody"></div>
+						<button class="btn" id="placeholderBack" type="button"></button>
+					</div>
+				</section>
+
+				<section class="card transport" aria-label="Transport">
+					<div class="transport-top">
+						<div class="transport-buttons">
+							<button class="transport-btn primary" id="btnPlay" type="button" aria-label="Play" title="Play">
+								<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z" fill="currentColor"/></svg>
+							</button>
+							<button class="transport-btn" id="btnPause" type="button" aria-label="Pause" title="Pause">
+								<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5" width="3.6" height="14" rx="1" fill="currentColor"/><rect x="13.4" y="5" width="3.6" height="14" rx="1" fill="currentColor"/></svg>
+							</button>
+							<button class="transport-btn" id="btnStop" type="button" aria-label="Stop" title="Stop">
+								<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="1.2" fill="currentColor"/></svg>
+							</button>
+							<button class="transport-btn" id="btnRestart" type="button" aria-label="Restart" title="Restart">
+								<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 10.2A7.3 7.3 0 1 1 6.7 16.6"/><path d="M5.1 5.6v4.9h4.9"/></svg>
+							</button>
+						</div>
+						<div class="transport-status" id="transportStatus"></div>
+					</div>
+					<div class="position-wrap">
+						<input type="range" id="positionSlider" class="slider position-slider" min="0" max="1000" value="0" step="1" aria-label="Position">
+						<span class="loop-marker" aria-hidden="true"></span>
+					</div>
+					<div class="transport-bottom">
+						<span class="select-wrap">
+							<select class="select" id="loopSelect" aria-label="Loop count">
+								<option value="1">1x</option><option value="2">2x</option><option value="4">4x</option>
+							</select>
+						</span>
+						<span class="select-wrap">
+							<select class="select" id="fadeSelect" aria-label="Fade">
+								<option value="3">3 s fade</option><option value="5">5 s fade</option><option value="0">No fade</option>
+							</select>
+						</span>
+						<input type="range" id="volumeSlider" class="slider volume-slider" min="0" max="100" value="100" step="1" aria-label="Output volume">
+						<span class="volume-label" id="volumeLabel">100 %</span>
+					</div>
+				</section>
+			</div>
+
+			<!-- Settings overlay (mock of SettingsOverlay; only the Oscilloscope page is functional here) -->
+			<div class="settings-overlay" id="settingsOverlay" hidden>
+				<div class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+					<div class="settings-titlebar"><span id="settingsTitle"></span></div>
+					<div class="settings-body">
+						<nav class="settings-sidebar" id="settingsSidebar" aria-label="Settings pages"></nav>
+						<div class="settings-content">
+							<div id="settingsOscPage">
+								<h2 id="settingsOscTitle"></h2>
+								<p class="settings-expl" id="settingsOscExpl"></p>
+								<div class="settings-rows">
+									<div class="settings-row">
+										<label class="row-label" for="setColumns" id="lblColumns"></label>
+										<div class="row-control"><span class="select-wrap"><select class="select settings-select" id="setColumns"></select></span></div>
+									</div>
+									<div class="settings-row">
+										<label class="row-label" for="setWindow" id="lblWindow"></label>
+										<div class="row-control row-slider">
+											<input class="slider filled" type="range" id="setWindow" min="10" max="100" step="1" value="33">
+											<span class="value-box" id="setWindowValue">33 ms</span>
+										</div>
+									</div>
+									<div class="settings-row">
+										<label class="row-label" for="setTrigger" id="lblTrigger"></label>
+										<div class="row-control"><span class="select-wrap"><select class="select settings-select" id="setTrigger"></select></span></div>
+									</div>
+									<div class="settings-row">
+										<label class="row-label" for="setColor" id="lblColor"></label>
+										<div class="row-control"><span class="select-wrap"><select class="select settings-select" id="setColor"></select></span></div>
+									</div>
+									<div class="settings-row">
+										<label class="row-label" for="setRefresh" id="lblRefresh"></label>
+										<div class="row-control row-slider">
+											<input class="slider filled" type="range" id="setRefresh" min="10" max="60" step="1" value="30">
+											<span class="value-box" id="setRefreshValue">30 Hz</span>
+										</div>
+									</div>
+									<div class="settings-row">
+										<span class="row-label" id="lblRemoveDc"></span>
+										<div class="row-control row-toggle">
+											<label class="switch"><input type="checkbox" id="setRemoveDc"><span class="switch-track"></span></label>
+											<span class="row-hint" id="hintRemoveDc"></span>
+										</div>
+									</div>
+									<div class="settings-row">
+										<span class="row-label" id="lblNormalise"></span>
+										<div class="row-control row-toggle">
+											<label class="switch"><input type="checkbox" id="setNormalise"><span class="switch-track"></span></label>
+											<span class="row-hint" id="hintNormalise"></span>
+										</div>
+									</div>
+								</div>
+							</div>
+							<div id="settingsOtherPage" hidden>
+								<h2 id="settingsOtherTitle"></h2>
+								<p class="settings-expl" id="settingsOtherBody"></p>
+							</div>
+						</div>
+					</div>
+					<div class="settings-footer">
+						<span class="settings-footer-note" id="settingsFooterNote"></span>
+						<button class="btn" id="settingsClose" type="button"></button>
+					</div>
+				</div>
+			</div>
+
+			<div class="toast" id="toast" role="status" aria-live="polite"></div>
+		</div>
+	</main>
+
+	<aside class="inspector" id="inspector" aria-label="原型控制面板">
+		<div class="inspector-head">
+			<span class="inspector-title">原型控制</span>
+			<button class="side-btn" id="inspectorHide" type="button">收起</button>
+		</div>
+		<div class="inspector-note">仅用于演示外部状态，不属于正式界面。原型不发声，波形为确定性模拟。示波器配置请用卡片右上角齿轮或菜单“选项 &gt; 设置”。</div>
+		<div id="inspectorBody"></div>
+		<div class="inspector-foot">
+			芯片卡片可取消勾选以模拟静音；走带按钮可播放、暂停、停止与回开头；拖动位置滑块模拟 seek。原型支持 URL 参数（如 ?theme=light&amp;t=2.4、?mixer=off、?song=ensemble、?color=chip、?settings=oscilloscope）方便评审截图。
+		</div>
+	</aside>
+	<button class="inspector-show" id="inspectorShow" type="button" hidden>原型控制</button>
+</div>
+
+<script>
+(function () {
+	'use strict';
+
+	// ======================================================================
+	// Palettes — single source for CSS variables and canvas drawing.
+	// scopeColors[32] matches the Theme.cpp plan in the design doc §4.6:
+	// indices 0..6 are ChannelFamily pulse/triangle/saw/noise/fm/wavetable/pcm;
+	// single mode uses 0; chip/track modes cycle index % 32.
+	// ======================================================================
+	const SCOPE_LIGHT_32 = [
+		'#1d6fe8', '#1e9a62', '#9a7b00', '#d23f57', '#7a57e8', '#0e8a9e', '#c25b1a',
+		'#833e21', '#1d9a67', '#9529a3', '#76891a', '#255f93', '#ab2142', '#218326',
+		'#481d9a', '#a37629', '#1a8981', '#93257b', '#65ab21', '#213483', '#9a291d',
+		'#29a358', '#651a89', '#938f25', '#2187ab', '#83214c', '#319a1d', '#3929a3',
+		'#894a1a', '#259374', '#ab21aa', '#658321'
+	];
+	const SCOPE_DARK_32 = [
+		'#61afef', '#98c379', '#e5c07b', '#e06c75', '#c678dd', '#56b6c2', '#d19a66',
+		'#de9e54', '#5fe7cf', '#e576d8', '#a7e44e', '#658ae2', '#ea7172', '#54de7b',
+		'#ae5fe7', '#e5d676', '#4ecce4', '#e265a9', '#90ea71', '#5854de', '#e78c5f',
+		'#76e5bb', '#d74ee4', '#c8e265', '#71aeea', '#de5471', '#5fe76a', '#9f76e5',
+		'#e4b14e', '#65e2dc', '#ea71cc', '#94de54'
+	];
+
+	const PALETTES = {
+		light: {
+			windowTop: '#f9f9fc', windowBottom: '#ecedf2',
+			card: '#ffffff', cardBorder: '#e6e6ec', border: '#d7d7dd',
+			primaryText: '#1d1d1f', secondaryText: '#74747a',
+			accent: '#0a84ff', onAccent: '#ffffff',
+			track: '#dcdce2', mute: '#e5484d', solo: '#f5c518', error: '#d70015',
+			button: '#ffffff', buttonHairline: '#d0d0d8', buttonShadow: 'rgba(17,17,26,0.10)',
+			field: '#ffffff', fieldBorder: '#d0d0d8',
+			menuBg: '#ffffff', menuText: '#1d1d1f', menuHover: '#0a84ff', menuHoverText: '#ffffff',
+			cardShadow: '0 1px 2px rgba(17,17,26,0.05), 0 8px 20px rgba(17,17,26,0.06)',
+			scrollThumb: '#0a84ff', scrollTrack: '#e9e9ef',
+			scopeTile: '#f3f4f8', scopeTileBottom: '#edeff4', scopeGrid: '#dde0e8', scopeGuide: 'rgba(221,224,232,0.85)',
+			scopeColors: SCOPE_LIGHT_32,
+			sliderFill: '#0a84ff', sliderThumb: '#ffffff', sliderThumbBorder: '#c5c5cb',
+			selectBg: '#ffffff', selectBorder: '#d0d0d8', selectArrow: '#74747a'
+		},
+		dark: {
+			windowTop: '#262a32', windowBottom: '#1a1e24',
+			card: '#2c313a', cardBorder: '#3e4451', border: '#181a1f',
+			primaryText: '#abb2bf', secondaryText: '#7f848e',
+			accent: '#61afef', onAccent: '#1b1f26',
+			track: '#3e4451', mute: '#e06c75', solo: '#e5c07b', error: '#e06c75',
+			button: '#353b45', buttonHairline: '#4b5263', buttonShadow: 'rgba(0,0,0,0.35)',
+			field: '#232831', fieldBorder: '#3e4451',
+			menuBg: '#262a32', menuText: '#abb2bf', menuHover: '#61afef', menuHoverText: '#1b1f26',
+			cardShadow: '0 1px 2px rgba(0,0,0,0.28), 0 10px 24px rgba(0,0,0,0.22)',
+			scrollThumb: '#61afef', scrollTrack: '#343a44',
+			scopeTile: '#252a33', scopeTileBottom: '#20242c', scopeGrid: '#161a21', scopeGuide: 'rgba(22,26,33,0.9)',
+			scopeColors: SCOPE_DARK_32,
+			sliderFill: '#61afef', sliderThumb: '#e8ecf2', sliderThumbBorder: '#20242b',
+			selectBg: '#232831', selectBorder: '#3e4451', selectArrow: '#7f848e'
+		}
+	};
+
+	// ======================================================================
+	// i18n
+	// ======================================================================
+	const I18N = {
+		zh: {
+			menuFile: '文件', menuView: '视图', menuOptions: '选项', menuTheme: '主题', menuHelp: '帮助',
+			fileOpen: '打开文件…', fileReload: '重新载入', fileExit: '退出',
+			optionsSettings: '设置…', helpAbout: '关于 VGMToybox',
+			viewMixer: '混音器', viewKeyboard: '键盘', viewOscilloscope: '示波器',
+			themeLight: '浅色', themeDark: '深色',
+			songNoSong: '未载入歌曲',
+			songHint: '打开 VGM / VGZ / NSF / S98 / DRO / GYM 文件开始播放。',
+			systemLabel: '系统', artistLabel: '作者', fileLabel: '文件',
+			chipsTitle: '声音芯片', chipsHint: '取消勾选以静音',
+			noSong: '未载入歌曲。', noTracks: '这首歌没有可显示的轨道。',
+			mixerOff: '混音器已关闭 — 仅显示总混音波形。开启混音器后可查看逐轨波形。',
+			mix: '总混音',
+			settingsTooltip: '示波器设置',
+			settingsTitle: '设置', settingsClose: '关闭', settingsFooter: '修改即时保存；关闭后返回示波器。',
+			pageAppearance: '外观', pageGeneral: '通用', pageLanguage: '语言', pageMidi: 'MIDI',
+			pageNes: 'NES', pageVgm: 'VGM', pageKeyboard: '键盘', pageOscilloscope: '示波器',
+			pageFm: 'FM', pageExport: '导出', pageAudio: '音频',
+			oscExplanation: '示波器的绘制方式与刷新速度。',
+			columns: '屏幕列数', columnsAuto: '自动',
+			windowMs: '展示窗口长度', trigger: '触发方式',
+			triggerPeak: '峰值', triggerRising: '上升沿', triggerOff: '关闭',
+			colorMode: '波形配色', colorFamily: '按通道类型', colorChip: '按芯片',
+			colorSingle: '单色', colorTrack: '每个通道独立颜色',
+			refreshHz: '示波器刷新率', refreshHint: '每秒重绘次数；默认 30 Hz。',
+			removeDc: '去直流（显示）', removeDcHint: '仅影响显示，不改变声音，也不影响混音器。',
+			normalise: '幅度归一化', normaliseHint: '逐轨放大波形以便看清；关闭时按固定满幅（±1.0）显示。',
+			otherSettings: '此原型只实现示波器设置页。',
+			statusPlaying: '播放中', statusPaused: '已暂停', statusStopped: '已停止',
+			noneSong: '未载入歌曲',
+			placeholderTitle: '原型聚焦示波器页',
+			placeholderBody: '混音器与键盘页未在此原型中实现。请用“视图”菜单或下方按钮返回示波器。',
+			placeholderBack: '返回示波器',
+			protoMenuOnly: '原型：此菜单项不执行操作',
+			fallbackSuffix: '（混音器已关闭）',
+			playTitle: '播放', pauseTitle: '暂停', stopTitle: '停止', restartTitle: '回到开头'
+		},
+		en: {
+			menuFile: 'File', menuView: 'View', menuOptions: 'Options', menuTheme: 'Theme', menuHelp: 'Help',
+			fileOpen: 'Open File…', fileReload: 'Reload', fileExit: 'Quit',
+			optionsSettings: 'Settings…', helpAbout: 'About VGMToybox',
+			viewMixer: 'Mixer', viewKeyboard: 'Keyboard', viewOscilloscope: 'Oscilloscope',
+			themeLight: 'Light', themeDark: 'Dark',
+			songNoSong: 'No song loaded',
+			songHint: 'Open a VGM / VGZ / NSF / S98 / DRO / GYM file to start playing.',
+			systemLabel: 'System', artistLabel: 'Artist', fileLabel: 'File',
+			chipsTitle: 'Sound Chips', chipsHint: 'UNCHECK TO MUTE',
+			noSong: 'No song is loaded.', noTracks: 'This song has no tracks to display.',
+			mixerOff: 'Mixer is off — showing the combined waveform only. Turn the mixer on to see one trace per track.',
+			mix: 'Mix',
+			settingsTooltip: 'Oscilloscope settings',
+			settingsTitle: 'Settings', settingsClose: 'Close', settingsFooter: 'Changes are saved as you go; close to return to the oscilloscope.',
+			pageAppearance: 'Appearance', pageGeneral: 'General', pageLanguage: 'Language', pageMidi: 'MIDI',
+			pageNes: 'NES', pageVgm: 'VGM', pageKeyboard: 'Keyboard', pageOscilloscope: 'Oscilloscope',
+			pageFm: 'FM', pageExport: 'Export', pageAudio: 'Audio',
+			oscExplanation: 'How the oscilloscope draws each track and how fast it refreshes.',
+			columns: 'Columns', columnsAuto: 'Auto',
+			windowMs: 'Display window', trigger: 'Trigger',
+			triggerPeak: 'Peak speed', triggerRising: 'Rising edge', triggerOff: 'Off',
+			colorMode: 'Waveform colour', colorFamily: 'By channel type', colorChip: 'By chip',
+			colorSingle: 'Single colour', colorTrack: 'One colour per channel',
+			refreshHz: 'Oscilloscope refresh rate', refreshHint: 'Redraws per second; 30 Hz by default.',
+			removeDc: 'Remove DC offset (display)', removeDcHint: 'Display only. This does not change the audio or the mixer.',
+			normalise: 'Normalise amplitude', normaliseHint: 'Scale each track so its waveform fills the tile. Off uses a fixed full-scale (±1.0) view.',
+			otherSettings: 'This prototype only implements the Oscilloscope settings page.',
+			statusPlaying: 'Playing', statusPaused: 'Paused', statusStopped: 'Stopped',
+			noneSong: 'No song loaded',
+			placeholderTitle: 'Oscilloscope page only',
+			placeholderBody: 'The Mixer and Keyboard pages are not built in this prototype. Use the View menu or the button below to return to the Oscilloscope.',
+			placeholderBack: 'Back to Oscilloscope',
+			protoMenuOnly: 'Prototype: this menu item is not wired up',
+			fallbackSuffix: ' (mixer off)',
+			playTitle: 'Play', pauseTitle: 'Pause', stopTitle: 'Stop', restartTitle: 'Restart'
+		}
+	};
+	function t(key) { return I18N[state.lang][key]; }
+
+	// ======================================================================
+	// Channel icons
+	// ======================================================================
+	const ICONS = {
+		pulse: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 43 H14 V19 H29 V43 H43 V19 H58"/></svg>',
+		triangle: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 43 L19 19 L32 43 L45 19 L58 43"/></svg>',
+		saw: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 43 L6 19 L23 43 L23 19 L40 43 L40 19 L57 43"/></svg>',
+		noise: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 34 L10 25 L14 39 L18 18 L22 30 L26 22 L30 45 L34 27 L38 36 L42 16 L46 31 L50 23 L54 40 L58 28"/></svg>',
+		fm: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22 C9 8 13 30 17 20 C21 11 25 27 29 20 C33 13 37 25 41 19 C45 13 48 25 52 16 C54 12 56 11 58 14"/><path d="M6 46 C14 39 22 52 31 45 C39 38 47 52 58 42" opacity="0.72"/><path d="M32 31 V36 M29 33.5 L32 36 L35 33.5" stroke-width="2" opacity="0.72"/></svg>',
+		pcm: '<svg viewBox="0 0 64 64"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M7 43 H13 V34 H20 V22 H27 V28 H34 V42 H41 V31 H48 V18 H57"/><g fill="currentColor"><circle cx="13" cy="43" r="2.6"/><circle cx="20" cy="34" r="2.6"/><circle cx="27" cy="22" r="2.6"/><circle cx="34" cy="28" r="2.6"/><circle cx="41" cy="42" r="2.6"/><circle cx="48" cy="31" r="2.6"/><circle cx="57" cy="18" r="2.6"/></g></svg>',
+		wavetable: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15 H49 M7 31 H49 M7 47 H49" opacity="0.28" stroke-width="1.7"/><path d="M7 15 C13 15 13 7 20 7 S27 23 34 15 S42 8 49 15"/><path d="M7 31 L15 24 L23 38 L31 27 L39 35 L49 31"/><path d="M7 47 C13 38 19 56 25 47 S37 38 43 47 S47 51 49 47"/><path d="M53 10 V53 M50 49 L53 53 L56 49" stroke-width="2.5"/></svg>'
+	};
+
+	// ======================================================================
+	// Deterministic synthetic tracks
+	// ======================================================================
+	const FS = 16000;
+	const PCM_STEPS = [0.55, 0.9, 0.25, -0.35, -0.85, -0.5, 0.05, 0.45, 0.75, 0.35, -0.15, -0.65, -0.3, 0.15, 0.5, 0.05];
+	const FAMILY_SLOT = { pulse: 0, triangle: 1, saw: 2, noise: 3, fm: 4, wavetable: 5, pcm: 6 };
+
+	function makeTrack(o) {
+		const seg = o.notes.map((n) => (n === null ? 0 : o.base * Math.pow(2, n / 12)));
+		return Object.assign({}, o, { seg: seg, loop: o.unit * o.notes.length });
+	}
+	function cloneTrack(t, over) {
+		return Object.assign({}, t, over, { seg: t.seg.slice(), notes: t.notes.slice() });
+	}
+	function hash01(n) {
+		const v = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+		return v - Math.floor(v);
+	}
+	function waveAt(track, t) {
+		if (t < 0) return 0;
+		let tt = t % track.loop;
+		if (tt < 0) tt += track.loop;
+		const idx = Math.floor(tt / track.unit);
+		const local = tt - idx * track.unit;
+		const f = track.seg[idx];
+		if (f === 0) return track.restLevel || 0;
+		const dur = track.unit;
+		let env = track.amp;
+		if (track.decay) env *= Math.exp(-local * track.decay);
+		env *= Math.min(1, local / 0.004) * Math.min(1, (dur - local) / 0.010);
+		const cycles = f * local;
+		let v = 0;
+		switch (track.family) {
+			case 'fm': {
+				const p = 2 * Math.PI * cycles;
+				const mod = Math.sin(p * (track.fmRatio || 1) + 0.35) * (track.fmIndex || 1);
+				v = (Math.sin(p + mod) * 0.78 + Math.sin(p * 2 + 0.7) * 0.15) / 0.93;
+				break;
+			}
+			case 'pulse': {
+				const ph = cycles - Math.floor(cycles);
+				v = ph < (track.duty || 0.5) ? 1 : -1;
+				break;
+			}
+			case 'triangle': {
+				const ph = cycles - Math.floor(cycles);
+				v = ph < 0.5 ? (4 * ph - 1) : (3 - 4 * ph);
+				break;
+			}
+			case 'saw': {
+				const ph = cycles - Math.floor(cycles);
+				v = 2 * ph - 1;
+				break;
+			}
+			case 'noise': {
+				const ph = cycles - Math.floor(cycles);
+				const step = Math.floor(ph * 48);
+				v = hash01(step + 1 + (track.seed || 0) * 31) * 2 - 1;
+				break;
+			}
+			case 'pcm': {
+				const ph = cycles - Math.floor(cycles);
+				const step = Math.min(PCM_STEPS.length - 1, Math.floor(ph * PCM_STEPS.length));
+				v = PCM_STEPS[step];
+				break;
+			}
+			case 'wavetable': {
+				const p = 2 * Math.PI * cycles;
+				v = Math.sin(p) * 0.72 + Math.sin(p * 3 + 0.4) * 0.2 + Math.sin(p * 5) * 0.08;
+				break;
+			}
+			default:
+				v = Math.sin(2 * Math.PI * cycles);
+		}
+		return v * env;
+	}
+
+	function buildVrc7Set() {
+		return [
+			makeTrack({ id: 'a-fm1', name: 'FM 1', group: 'VRC7', chip: 'VRC7', family: 'fm', unit: 0.44, base: 440, amp: 0.20, fmRatio: 1, fmIndex: 1.45, notes: [0, 0, 3, 3, 5, 5, 7, 7, 5, 3, 0, null, 2, 2, 5, 5] }),
+			makeTrack({ id: 'a-fm2', name: 'FM 2', group: 'VRC7', chip: 'VRC7', family: 'fm', unit: 0.50, base: 330, amp: 0.34, fmRatio: 2, fmIndex: 2.30, notes: [0, 7, 7, 4, 0, 7, 5, null] }),
+			makeTrack({ id: 'a-fm3', name: 'FM 3', group: 'VRC7', chip: 'VRC7', family: 'fm', unit: 0.36, base: 523, amp: 0.13, fmRatio: 3, fmIndex: 1.10, notes: [null, null, 0, 0, 4, 4, 7, 7, 4, 4, 0, 0] }),
+			makeTrack({ id: 'a-fm4', name: 'FM 4', group: 'VRC7', chip: 'VRC7', family: 'fm', unit: 0.38, base: 294, amp: 0.42, fmRatio: 1.5, fmIndex: 1.90, notes: [0, 5, 5, 2, 0, 7, 7, 2, 0, 5, 4, 4] }),
+			makeTrack({ id: 'a-fm5', name: 'FM 5', group: 'VRC7', chip: 'VRC7', family: 'fm', unit: 0.50, base: 392, amp: 0.24, fmRatio: 2, fmIndex: 1.70, notes: [null, null, null, null, null, null, null, 0, 0, 4, 4, 7, 7, 4, 4, 0] }),
+			makeTrack({ id: 'a-fm6', name: 'FM 6', group: 'VRC7', chip: 'VRC7', family: 'fm', unit: 0.46, base: 262, amp: 0.28, fmRatio: 1, fmIndex: 1.20, notes: [0, 0, 7, 7, 5, 5, 3, 3, 0, 7, 5, 3, 0, 0, null, null] }),
+			makeTrack({ id: 'a-saw', name: 'Saw', group: 'VRC6', chip: 'VRC6', family: 'saw', unit: 0.40, base: 131, amp: 0.38, notes: [0, 0, 0, 5, 5, 7, 7, 0, 3, 3, 0, 0, 5, 5, 2, 2] }),
+			makeTrack({ id: 'a-sq1', name: 'Square 1', group: '2A03', chip: '2A03', family: 'pulse', unit: 0.30, base: 523, amp: 0.30, duty: 0.25, notes: [0, 7, 7, 4, 5, 5, 2, 2, 0, 4, 7, 7, null, 5, 5, 0] }),
+			makeTrack({ id: 'a-sq2', name: 'Square 2', group: '2A03', chip: '2A03', family: 'pulse', unit: 0.34, base: 392, amp: 0.16, duty: 0.5, notes: [0, 0, 4, 4, 7, 7, 2, 2, 5, 5, 0, 0, 4, 4, 7, null] }),
+			makeTrack({ id: 'a-tri', name: 'Triangle', group: '2A03', chip: '2A03', family: 'triangle', unit: 0.40, base: 220, amp: 0.46, restLevel: 0.22, notes: [null, null, 0, 0, 7, 7, 4, 4, 0, 0, 5, 5, 2, 2, null, null] }),
+			makeTrack({ id: 'a-noise', name: 'Noise', group: '2A03', chip: '2A03', family: 'noise', unit: 0.11, base: 190, amp: 0.11, seed: 3, decay: 22, notes: [0, null, null, 0, null, 0, null, null, 0, null, 0, null, 0, null, null, null] }),
+			makeTrack({ id: 'a-dpcm', name: 'DPCM', group: '2A03', chip: '2A03', family: 'pcm', unit: 0.18, base: 196, amp: 0.68, decay: 15, notes: [null, null, null, 0, 0, null, null, null, null, 0, 0, null, null, null, null, 0] })
+		];
+	}
+
+	function buildYm2612Set() {
+		return [
+			makeTrack({ id: 'b-fm1', name: 'FM 1', group: 'YM2612', chip: 'YM2612', family: 'fm', unit: 0.42, base: 494, amp: 0.30, fmRatio: 1, fmIndex: 1.85, notes: [0, 0, 5, 5, 3, 3, 7, 7, 5, 5, 0, null, 4, 4, 2, 2] }),
+			makeTrack({ id: 'b-fm2', name: 'FM 2', group: 'YM2612', chip: 'YM2612', family: 'fm', unit: 0.47, base: 370, amp: 0.19, fmRatio: 2, fmIndex: 2.6, notes: [0, 4, 7, 4, 0, 4, 7, null] }),
+			makeTrack({ id: 'b-fm3', name: 'FM 3', group: 'YM2612', chip: 'YM2612', family: 'fm', unit: 0.33, base: 587, amp: 0.36, fmRatio: 3, fmIndex: 0.9, notes: [0, 0, 3, 3, 7, 7, 5, 5, 0, 0, 4, 4, 2, 2, null, null] }),
+			makeTrack({ id: 'b-fm4', name: 'FM 4', group: 'YM2612', chip: 'YM2612', family: 'fm', unit: 0.36, base: 277, amp: 0.24, fmRatio: 1.5, fmIndex: 1.5, notes: [null, 0, 5, 5, 7, 7, 2, 2, 0, 5, 4, 4, 0, 2, 2, 7] }),
+			makeTrack({ id: 'b-fm5', name: 'FM 5', group: 'YM2612', chip: 'YM2612', family: 'fm', unit: 0.40, base: 415, amp: 0.14, fmRatio: 2, fmIndex: 1.1, notes: [0, 7, 7, 4, 0, 7, 5, 5, 0, 4, 4, 7, null, null, 2, 2] }),
+			makeTrack({ id: 'b-fm6', name: 'FM 6', group: 'YM2612', chip: 'YM2612', family: 'fm', unit: 0.52, base: 247, amp: 0.40, fmRatio: 1, fmIndex: 2.2, notes: [0, 0, 0, 3, 3, 5, 5, 0, null, 0, 0, 2, 2, 7, 7, 0] }),
+			makeTrack({ id: 'b-dac', name: 'DAC', group: 'YM2612', chip: 'YM2612', family: 'pcm', unit: 0.17, base: 208, amp: 0.60, decay: 16, notes: [null, null, 0, 0, null, null, null, null, 0, null, 0, null, null, null, 0, null] }),
+			makeTrack({ id: 'b-psg1', name: 'PSG 1', group: 'SEGA PSG', chip: 'SEGA PSG', family: 'pulse', unit: 0.31, base: 587, amp: 0.27, duty: 0.5, notes: [0, 4, 7, 4, 5, 2, 7, 7, 0, 5, 5, 2, 4, 4, 0, null] }),
+			makeTrack({ id: 'b-psg2', name: 'PSG 2', group: 'SEGA PSG', chip: 'SEGA PSG', family: 'pulse', unit: 0.37, base: 440, amp: 0.15, duty: 0.25, notes: [0, 0, 3, 3, 5, 5, 2, 2, 7, 7, 0, 0, 4, 4, 5, 5] }),
+			makeTrack({ id: 'b-psg3', name: 'PSG 3', group: 'SEGA PSG', chip: 'SEGA PSG', family: 'pulse', unit: 0.43, base: 147, amp: 0.36, duty: 0.5, notes: [0, 0, 5, 5, 0, 0, 7, 7, 3, 3, 5, 5, 0, 2, 2, 0] }),
+			makeTrack({ id: 'b-noise', name: 'Noise', group: 'SEGA PSG', chip: 'SEGA PSG', family: 'noise', unit: 0.13, base: 240, amp: 0.12, seed: 7, decay: 18, notes: [0, null, 0, null, null, 0, null, null, 0, null, null, 0, null, 0, null, null] })
+		];
+	}
+
+	const TRACKS_A = buildVrc7Set();
+	const TRACKS_B = buildYm2612Set();
+	const TRACKS_C = TRACKS_A.map((tr) => cloneTrack(tr, { id: 'c' + tr.id }))
+		.concat([
+			makeTrack({ id: 'c-wave1', name: 'Wave 1', group: 'N163', chip: 'N163', family: 'wavetable', unit: 0.41, base: 349, amp: 0.28, notes: [0, 0, 4, 4, 7, 7, 5, 5, 0, 4, 2, 2, 7, 7, null, null] }),
+			makeTrack({ id: 'c-wave2', name: 'Wave 2', group: 'N163', chip: 'N163', family: 'wavetable', unit: 0.36, base: 233, amp: 0.21, notes: [0, 5, 5, 7, 7, 4, 4, 0, 2, 2, 5, 5, 0, 7, 7, 0] })
+		])
+		.concat(TRACKS_B.map((tr) => cloneTrack(tr, { id: 'c' + tr.id })));
+
+	const SONGS = {
+		vrc7: {
+			id: 'vrc7', title: 'Starlight Circuit', system: 'VRC7 + VRC6 + 2A03', artist: 'VGMToybox Demo',
+			file: 'starlight_circuit.vgz', duration: 208.0,
+			chips: ['VRC7', 'VRC6', '2A03'], tracks: TRACKS_A
+		},
+		ym2612: {
+			id: 'ym2612', title: 'Midnight Drive', system: 'YM2612 + SEGA PSG', artist: 'VGMToybox Demo',
+			file: 'midnight_drive.vgm', duration: 112.4,
+			chips: ['YM2612', 'SEGA PSG'], tracks: TRACKS_B
+		},
+		ensemble: {
+			id: 'ensemble', title: 'Festival of Chips', system: 'VRC7 · VRC6 · 2A03 · N163 · YM2612 · SEGA PSG', artist: 'VGMToybox Demo',
+			file: 'festival_of_chips.vgz', duration: 185.6,
+			chips: ['VRC7', 'VRC6', '2A03', 'N163', 'YM2612', 'SEGA PSG'], tracks: TRACKS_C
+		},
+		none: { id: 'none', title: '', system: '', artist: '', file: '', duration: 0, chips: [], tracks: [] }
+	};
+
+	// ======================================================================
+	// State
+	// ======================================================================
+	const state = {
+		theme: 'dark', lang: 'zh', view: 'oscilloscope', songId: 'vrc7',
+		mixerKey: 'on',
+		columns: 0, windowMs: 33, trigger: 'peak', colorMode: 'family',
+		refreshHz: 30, removeDc: true, normalise: true,
+		transport: 'playing', songTime: 0, scrubReset: false,
+		chipMuted: {}, runtime: new Map(), inspectorOpen: true,
+		settingsOpen: false, settingsPage: 'oscilloscope'
+	};
+
+	function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+	function applyQueryState() {
+		const p = new URLSearchParams(window.location.search);
+		const pick = (key, allowed) => {
+			const v = p.get(key);
+			return v !== null && allowed.indexOf(v) >= 0 ? v : null;
+		};
+		const strMap = [
+			['theme', ['light', 'dark'], 'theme'], ['lang', ['zh', 'en'], 'lang'],
+			['view', ['oscilloscope', 'mixer', 'keyboard'], 'view'], ['mixer', ['on', 'off'], 'mixerKey'],
+			['trigger', ['peak', 'rising', 'off'], 'trigger'], ['color', ['family', 'chip', 'single', 'track'], 'colorMode']
+		];
+		for (const [param, allowed, prop] of strMap) {
+			const v = pick(param, allowed);
+			if (v !== null) state[prop] = v;
+		}
+		const cols = p.get('columns');
+		if (cols === 'auto') state.columns = 0;
+		else if (cols && /^[1-5]$/.test(cols)) state.columns = parseInt(cols, 10);
+		const win = parseInt(p.get('window'), 10);
+		if (isFinite(win)) state.windowMs = clamp(win, 10, 100);
+		const ref = parseInt(p.get('refresh'), 10);
+		if (isFinite(ref)) state.refreshHz = clamp(ref, 10, 60);
+		const dc = pick('dc', ['on', 'off']);
+		if (dc !== null) state.removeDc = dc === 'on';
+		const norm = pick('norm', ['auto', 'fixed']);
+		if (norm !== null) state.normalise = norm === 'auto';
+		const song = p.get('song');
+		if (song && Object.prototype.hasOwnProperty.call(SONGS, song)) state.songId = song;
+		const tParam = parseFloat(p.get('t'));
+		if (isFinite(tParam) && tParam >= 0) state.songTime = tParam;
+		if (state.songId === 'none') state.transport = 'stopped';
+		if (pick('settings', ['oscilloscope']) !== null) { state.settingsOpen = true; state.settingsPage = 'oscilloscope'; }
+	}
+	applyQueryState();
+
+	const TILES = [];
+	let tileSignature = '';
+	const layoutState = { cols: 0, tileH: 0, width: 0, height: 0 };
+	const SETTINGS_PAGES = ['appearance', 'general', 'language', 'midi', 'nes', 'vgm', 'keyboard', 'oscilloscope', 'fm', 'export', 'audio'];
+	const PAGE_LABEL_KEY = {
+		appearance: 'pageAppearance', general: 'pageGeneral', language: 'pageLanguage', midi: 'pageMidi',
+		nes: 'pageNes', vgm: 'pageVgm', keyboard: 'pageKeyboard', oscilloscope: 'pageOscilloscope',
+		fm: 'pageFm', export: 'pageExport', audio: 'pageAudio'
+	};
+
+	const appWindow = document.getElementById('appWindow');
+	const menubar = document.getElementById('menubar');
+	const scopeScroll = document.getElementById('scopeScroll');
+	const scopeGrid = document.getElementById('scopeGrid');
+	const settingsOverlay = document.getElementById('settingsOverlay');
+
+	function currentSong() { return SONGS[state.songId] || null; }
+	function hasSong() { return state.songId !== 'none'; }
+	function palette() { return PALETTES[state.theme]; }
+	function columnsOverride() { return state.columns; }
+	function mixerOn() { return state.mixerKey === 'on'; }
+	function resetRuntime() { state.runtime = new Map(); }
+	function runtimeFor(key) {
+		let rt = state.runtime.get(key);
+		if (!rt) { rt = { smoothPeak: 0, hasTrigger: false, lastTriggerSample: 0 }; state.runtime.set(key, rt); }
+		return rt;
+	}
+
+	// ======================================================================
+	// Palette -> CSS variables (arrays stay JS-only)
+	// ======================================================================
+	function applyPalette() {
+		const p = palette();
+		document.documentElement.style.colorScheme = state.theme;
+		for (const key of Object.keys(p)) {
+			if (typeof p[key] !== 'string') continue;
+			const cssName = '--' + key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+			appWindow.style.setProperty(cssName, p[key]);
+		}
+		appWindow.dataset.theme = state.theme;
+	}
+
+	// ======================================================================
+	// Pure logic: trigger detection, trace pipeline, colour slot, layout
+	// ======================================================================
+	function detectPeakSpeed(a, begin, end) {
+		let idx = begin, result = -1, peak = -Infinity, minDist = Infinity;
+		while (idx < end) {
+			while (idx < end && a[idx] > 0) idx++;
+			while (idx < end && a[idx] <= 0) idx++;
+			if (idx >= end) break;
+			const crossing = idx;
+			while (idx < end && a[idx] > 0) {
+				const s = a[idx];
+				if (s > peak) { peak = s; result = crossing; minDist = idx - crossing; }
+				else if (s === peak && (idx - crossing) < minDist) { minDist = idx - crossing; result = crossing; }
+				idx++;
+			}
+		}
+		return result;
+	}
+	function detectRisingEdge(a, begin, end) {
+		let idx = begin;
+		while (idx < end && a[idx] > 0) idx++;
+		while (idx < end && a[idx] <= 0) idx++;
+		return idx < end ? idx : -1;
+	}
+	function buildHistory(getSample, tNow, H) {
+		const arr = new Float32Array(H);
+		const startT = tNow - (H - 1) / FS;
+		for (let i = 0; i < H; i++) arr[i] = getSample(startT + i / FS);
+		return arr;
+	}
+	function computeTrace(getSample, tNow, dt, rt) {
+		const W = Math.max(16, Math.round(FS * state.windowMs / 1000));
+		const H = W * 3;
+		const hist = buildHistory(getSample, tNow, H);
+		const endSample = Math.round(tNow * FS);
+		const histStart = endSample - (H - 1);
+		let start;
+		if (state.trigger === 'off') {
+			start = H - W;
+		} else {
+			const begin = H - W;
+			const end = H - Math.floor(W / 2);
+			let trig = state.trigger === 'rising'
+				? detectRisingEdge(hist, begin, end)
+				: detectPeakSpeed(hist, begin, end);
+			let center = -1;
+			if (trig >= 0) {
+				center = trig;
+				rt.hasTrigger = true;
+				rt.lastTriggerSample = histStart + trig;
+			} else if (rt.hasTrigger) {
+				const idx = rt.lastTriggerSample - histStart;
+				if (idx >= W / 2 && idx <= H - 1 - W / 2) center = idx;
+			}
+			if (center < 0) center = H - 1 - (W - 1) / 2;
+			start = Math.round(center - (W - 1) / 2);
+			start = clamp(start, 0, H - W);
+		}
+		let sum = 0;
+		for (let i = 0; i < W; i++) sum += hist[start + i];
+		const mean = sum / W;
+		let acPeak = 0;
+		for (let i = 0; i < W; i++) {
+			const v = Math.abs(hist[start + i] - mean);
+			if (v > acPeak) acPeak = v;
+		}
+		rt.smoothPeak = Math.max(acPeak, rt.smoothPeak * Math.exp(-Math.max(0, dt) / 0.45));
+		if (rt.smoothPeak < 1e-6) rt.smoothPeak = 0;
+		const flat = acPeak < 0.0005;
+		const flatY = state.removeDc ? 0 : clamp(mean, -1, 1);
+		const scale = state.normalise ? (0.86 / Math.max(rt.smoothPeak, 0.010)) : 1.0;
+		return { hist, W, start, mean, acPeak, scale, flat, flatY };
+	}
+	function trackSampleFn(track) {
+		if (state.chipMuted[track.chip]) return function () { return 0; };
+		return function (t) { return waveAt(track, t); };
+	}
+	function mixSampleFn(t) {
+		const song = currentSong();
+		if (!song) return 0;
+		let sum = 0;
+		for (const tr of song.tracks) {
+			if (!state.chipMuted[tr.chip]) sum += waveAt(tr, t);
+		}
+		return sum * 0.32;
+	}
+	function colorSlotForTrack(track, trackIndex) {
+		if (state.colorMode === 'single') return 0;
+		if (state.colorMode === 'track') return ((trackIndex % 32) + 32) % 32;
+		if (state.colorMode === 'chip') {
+			const song = currentSong();
+			const ci = song ? song.chips.indexOf(track.chip) : -1;
+			return ((ci >= 0 ? ci : 0) % 32 + 32) % 32;
+		}
+		const slot = FAMILY_SLOT[track.family];
+		return slot === undefined ? -1 : slot;
+	}
+	function traceColorFor(item) {
+		const p = palette();
+		if (item.mix) return p.accent;
+		const slot = colorSlotForTrack(item.track, item.trackIndex);
+		if (slot < 0) return p.secondaryText;
+		return p.scopeColors[((slot % 32) + 32) % 32];
+	}
+
+	function computeScopeGrid(width, height, count, override) {
+		const gap = 8, minW = 220, minH = 108;
+		if (count <= 0 || width <= 0) return { cols: 1, rows: 1, tileH: minH, contentH: minH };
+		let cols;
+		if (override > 0) {
+			cols = Math.max(1, Math.min(override, count));
+		} else {
+			const maxCols = Math.max(1, Math.min(5, Math.floor((width + gap) / (minW + gap))));
+			const rows0 = Math.ceil(count / maxCols);
+			cols = Math.ceil(count / rows0);
+		}
+		const rows = Math.ceil(count / cols);
+		const needed = rows * minH + (rows - 1) * gap;
+		let tileH = minH;
+		if (needed <= height) tileH = Math.floor((height - (rows - 1) * gap) / rows);
+		return { cols, rows, tileH, contentH: rows * tileH + (rows - 1) * gap };
+	}
+	function applyGridLayout() {
+		if (state.view !== 'oscilloscope') return;
+		const count = TILES.length;
+		if (count === 0) return;
+		const w = scopeScroll.clientWidth, h = scopeScroll.clientHeight;
+		if (w <= 0 || h <= 0) return;
+		const lay = computeScopeGrid(w, h, count, columnsOverride());
+		if (lay.cols !== layoutState.cols || lay.tileH !== layoutState.tileH || w !== layoutState.width || h !== layoutState.height) {
+			layoutState.cols = lay.cols; layoutState.tileH = lay.tileH;
+			layoutState.width = w; layoutState.height = h;
+			scopeGrid.style.gridTemplateColumns = 'repeat(' + lay.cols + ', minmax(0, 1fr))';
+			scopeGrid.style.gridAutoRows = lay.tileH + 'px';
+		}
+	}
+
+	// ======================================================================
+	// Tile DOM
+	// ======================================================================
+	function makeTileElement(item) {
+		const tile = document.createElement('div');
+		tile.className = 'scope-tile';
+		const head = document.createElement('div');
+		head.className = 'tile-head';
+		if (item.iconFamily && ICONS[item.iconFamily]) {
+			const icon = document.createElement('span');
+			icon.className = 'tile-icon';
+			icon.innerHTML = ICONS[item.iconFamily];
+			head.appendChild(icon);
+		}
+		const name = document.createElement('span');
+		name.className = 'tile-name';
+		name.textContent = item.label;
+		head.appendChild(name);
+		if (item.groupLabel) {
+			const group = document.createElement('span');
+			group.className = 'tile-group';
+			group.textContent = '(' + item.groupLabel + ')';
+			head.appendChild(group);
+		}
+		const canvas = document.createElement('canvas');
+		tile.appendChild(canvas);
+		tile.appendChild(head);
+		tile.title = item.tooltip || item.label;
+		item.tile = tile; item.canvas = canvas;
+		TILES.push(item);
+		return tile;
+	}
+	function rebuildTiles() {
+		scopeGrid.innerHTML = '';
+		TILES.length = 0;
+		layoutState.cols = 0;
+		const song = currentSong();
+		if (!hasSong() || !song || song.tracks.length === 0) return;
+		if (!mixerOn()) {
+			scopeGrid.appendChild(makeTileElement({
+				key: '__mix__', mix: true, label: t('mix'), groupLabel: '', iconFamily: '',
+				tooltip: t('mix') + t('fallbackSuffix')
+			}));
+		} else {
+			song.tracks.forEach((track, index) => {
+				scopeGrid.appendChild(makeTileElement({
+					key: song.id + ':' + index + ':' + track.id,
+					track, trackIndex: index, mix: false,
+					label: track.name, groupLabel: track.group, iconFamily: track.family,
+					tooltip: track.name + ' (' + track.group + ')'
+				}));
+			});
+		}
+		layoutState.width = 0; layoutState.height = 0;
+		applyGridLayout();
+	}
+
+	// ======================================================================
+	// Drawing
+	// ======================================================================
+	function prepareCanvas(canvas) {
+		const cw = canvas.clientWidth, ch = canvas.clientHeight;
+		if (cw < 2 || ch < 2) return null;
+		const dpr = Math.min(2, window.devicePixelRatio || 1);
+		const pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
+		if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+		const ctx = canvas.getContext('2d');
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.clearRect(0, 0, cw, ch);
+		return { ctx, cw, ch };
+	}
+	function drawFlat(canvas, color, yValue) {
+		const prep = prepareCanvas(canvas);
+		if (!prep) return;
+		const { ctx, cw, ch } = prep;
+		const p = palette();
+		const left = 10, right = 10, top = 25, bottom = 10;
+		const cy = (top + ch - bottom) / 2;
+		const half = Math.max(4, (ch - top - bottom) / 2);
+		const rightX = cw - right;
+		ctx.save();
+		ctx.strokeStyle = p.scopeGuide; ctx.lineWidth = 1;
+		ctx.beginPath(); ctx.moveTo(left, cy); ctx.lineTo(rightX, cy); ctx.stroke();
+		ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.globalAlpha = 0.86;
+		const y = cy - clamp(yValue || 0, -1, 1) * half;
+		ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(rightX, y); ctx.stroke();
+		ctx.restore();
+	}
+	function drawTrace(canvas, color, data) {
+		const prep = prepareCanvas(canvas);
+		if (!prep) return;
+		const { ctx, cw, ch } = prep;
+		const p = palette();
+		const left = 10, right = 10, top = 25, bottom = 10;
+		const plotW = Math.max(20, cw - left - right);
+		const cy = (top + ch - bottom) / 2;
+		const half = Math.max(4, (ch - top - bottom) / 2);
+		const rightX = cw - right;
+		ctx.save();
+		ctx.strokeStyle = p.scopeGuide; ctx.lineWidth = 1;
+		ctx.beginPath(); ctx.moveTo(left, cy); ctx.lineTo(rightX, cy); ctx.stroke();
+		ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+		if (data.flat) {
+			const y = cy - data.flatY * half;
+			ctx.globalAlpha = 0.86;
+			ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(rightX, y); ctx.stroke();
+			ctx.restore();
+			return;
+		}
+		const steps = Math.max(160, Math.round(plotW * 2));
+		ctx.beginPath();
+		for (let i = 0; i <= steps; i++) {
+			const fi = (data.W - 1) * i / steps;
+			const i0 = Math.floor(fi), i1 = Math.min(data.W - 1, i0 + 1), f = fi - i0;
+			let v = data.hist[data.start + i0] * (1 - f) + data.hist[data.start + i1] * f;
+			if (state.removeDc) v -= data.mean;
+			v *= data.scale;
+			v = clamp(v, -1, 1);
+			const x = left + plotW * i / steps;
+			const y = cy - v * half;
+			if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+		}
+		ctx.stroke();
+		ctx.restore();
+	}
+	let lastDrawAt = performance.now();
+	function drawAll(now) {
+		if (state.view !== 'oscilloscope') return;
+		if (!hasSong() || TILES.length === 0) return;
+		applyGridLayout();
+		const dt = state.transport === 'playing' ? Math.min(0.2, Math.max(0, (now - lastDrawAt) / 1000)) : 0;
+		lastDrawAt = now;
+		for (const item of TILES) {
+			const color = traceColorFor(item);
+			if (state.transport === 'stopped' || (state.transport === 'paused' && state.scrubReset)) {
+				drawFlat(item.canvas, color, 0);
+				continue;
+			}
+			const rt = runtimeFor(item.key);
+			const getSample = item.mix ? mixSampleFn : trackSampleFn(item.track);
+			const data = computeTrace(getSample, state.songTime, dt, rt);
+			drawTrace(item.canvas, color, data);
+		}
+	}
+
+	// ======================================================================
+	// Menus
+	// ======================================================================
+	const MENU_DEFS = [
+		{
+			id: 'file', labelKey: 'menuFile', items: [
+				{ labelKey: 'fileOpen', accel: 'Ctrl+O', action: () => showToast(t('protoMenuOnly')) },
+				{ labelKey: 'fileReload', action: () => showToast(t('protoMenuOnly')) },
+				{ sep: true },
+				{ labelKey: 'fileExit', action: () => showToast(t('protoMenuOnly')) }
+			]
+		},
+		{
+			id: 'view', labelKey: 'menuView', items: [
+				{ labelKey: 'viewMixer', accel: 'Ctrl+1', isCheck: () => state.view === 'mixer', action: () => setView('mixer') },
+				{ labelKey: 'viewKeyboard', accel: 'Ctrl+2', isCheck: () => state.view === 'keyboard', action: () => setView('keyboard') },
+				{ labelKey: 'viewOscilloscope', accel: 'Ctrl+3', isCheck: () => state.view === 'oscilloscope', action: () => setView('oscilloscope') }
+			]
+		},
+		{
+			id: 'options', labelKey: 'menuOptions', items: [
+				{ labelKey: 'optionsSettings', accel: 'Ctrl+,', action: () => openSettings('oscilloscope') }
+			]
+		},
+		{
+			id: 'theme', labelKey: 'menuTheme', items: [
+				{ labelKey: 'themeLight', isCheck: () => state.theme === 'light', action: () => setTheme('light') },
+				{ labelKey: 'themeDark', isCheck: () => state.theme === 'dark', action: () => setTheme('dark') }
+			]
+		},
+		{
+			id: 'help', labelKey: 'menuHelp', items: [
+				{ labelKey: 'helpAbout', action: () => showToast(t('protoMenuOnly')) }
+			]
+		}
+	];
+	function closeMenus() {
+		const open = menubar.querySelectorAll('.menu-root.open');
+		for (const r of open) r.classList.remove('open');
+	}
+	function renderMenus() {
+		const openId = (menubar.querySelector('.menu-root.open') || { dataset: {} }).dataset.menu || '';
+		menubar.innerHTML = '';
+		for (const def of MENU_DEFS) {
+			const root = document.createElement('div');
+			root.className = 'menu-root'; root.dataset.menu = def.id;
+			const btn = document.createElement('button');
+			btn.type = 'button'; btn.className = 'menu-btn'; btn.textContent = t(def.labelKey);
+			root.appendChild(btn);
+			const pop = document.createElement('div');
+			pop.className = 'menu-pop';
+			for (const it of def.items) {
+				if (it.sep) {
+					const sep = document.createElement('div'); sep.className = 'menu-sep'; pop.appendChild(sep); continue;
+				}
+				const item = document.createElement('button');
+				item.type = 'button'; item.className = 'menu-item';
+				const check = document.createElement('span');
+				check.className = 'menu-check';
+				check.textContent = it.isCheck && it.isCheck() ? '✓' : '';
+				const text = document.createElement('span');
+				text.className = 'menu-item-text'; text.textContent = t(it.labelKey);
+				item.appendChild(check); item.appendChild(text);
+				if (it.accel) {
+					const accel = document.createElement('span');
+					accel.className = 'menu-accel'; accel.textContent = it.accel; item.appendChild(accel);
+				}
+				item.addEventListener('click', (ev) => { ev.stopPropagation(); closeMenus(); it.action(); });
+				pop.appendChild(item);
+			}
+			root.appendChild(pop);
+			btn.addEventListener('click', (ev) => {
+				ev.stopPropagation();
+				const wasOpen = root.classList.contains('open');
+				closeMenus();
+				if (!wasOpen) root.classList.add('open');
+			});
+			root.addEventListener('mouseenter', () => {
+				if (menubar.querySelector('.menu-root.open') && !root.classList.contains('open')) {
+					closeMenus(); root.classList.add('open');
+				}
+			});
+			if (openId === def.id) root.classList.add('open');
+			menubar.appendChild(root);
+		}
+	}
+
+	// ======================================================================
+	// Settings overlay (mock; only Oscilloscope page functional)
+	// ======================================================================
+	function fillSelect(select, options, currentValue) {
+		select.innerHTML = '';
+		for (const [value, label] of options) {
+			const opt = document.createElement('option');
+			opt.value = value; opt.textContent = label; opt.selected = String(currentValue) === String(value);
+			select.appendChild(opt);
+		}
+	}
+	function syncSliderFill(slider) {
+		const min = parseFloat(slider.min), max = parseFloat(slider.max), val = parseFloat(slider.value);
+		const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+		slider.style.setProperty('--pct', pct + '%');
+	}
+	function renderSettings() {
+		if (!state.settingsOpen) { settingsOverlay.hidden = true; return; }
+		settingsOverlay.hidden = false;
+		document.getElementById('settingsTitle').textContent = t('settingsTitle');
+		document.getElementById('settingsClose').textContent = t('settingsClose');
+		document.getElementById('settingsFooterNote').textContent = t('settingsFooter');
+
+		const sidebar = document.getElementById('settingsSidebar');
+		sidebar.innerHTML = '';
+		for (const page of SETTINGS_PAGES) {
+			const b = document.createElement('button');
+			b.type = 'button'; b.className = 'settings-nav-item' + (state.settingsPage === page ? ' active' : '');
+			b.dataset.page = page;
+			b.textContent = t(PAGE_LABEL_KEY[page]);
+			b.addEventListener('click', () => { state.settingsPage = page; renderSettings(); });
+			sidebar.appendChild(b);
+		}
+
+		const isOsc = state.settingsPage === 'oscilloscope';
+		document.getElementById('settingsOscPage').hidden = !isOsc;
+		document.getElementById('settingsOtherPage').hidden = isOsc;
+		if (!isOsc) {
+			document.getElementById('settingsOtherTitle').textContent = t(PAGE_LABEL_KEY[state.settingsPage] || 'pageGeneral');
+			document.getElementById('settingsOtherBody').textContent = t('otherSettings');
+			return;
+		}
+		document.getElementById('settingsOscTitle').textContent = t('pageOscilloscope');
+		document.getElementById('settingsOscExpl').textContent = t('oscExplanation');
+		document.getElementById('lblColumns').textContent = t('columns');
+		document.getElementById('lblWindow').textContent = t('windowMs');
+		document.getElementById('lblTrigger').textContent = t('trigger');
+		document.getElementById('lblColor').textContent = t('colorMode');
+		document.getElementById('lblRefresh').textContent = t('refreshHz');
+		document.getElementById('lblRemoveDc').textContent = t('removeDc');
+		document.getElementById('lblNormalise').textContent = t('normalise');
+		document.getElementById('hintRemoveDc').textContent = t('removeDcHint');
+		document.getElementById('hintNormalise').textContent = t('normaliseHint');
+
+		fillSelect(document.getElementById('setColumns'), [
+			['auto', t('columnsAuto')], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']
+		], state.columns === 0 ? 'auto' : String(state.columns));
+		fillSelect(document.getElementById('setTrigger'), [
+			['peak', t('triggerPeak')], ['rising', t('triggerRising')], ['off', t('triggerOff')]
+		], state.trigger);
+		fillSelect(document.getElementById('setColor'), [
+			['family', t('colorFamily')], ['chip', t('colorChip')], ['single', t('colorSingle')], ['track', t('colorTrack')]
+		], state.colorMode);
+
+		const winSlider = document.getElementById('setWindow');
+		winSlider.value = String(state.windowMs);
+		document.getElementById('setWindowValue').textContent = state.windowMs + ' ms';
+		syncSliderFill(winSlider);
+		const refSlider = document.getElementById('setRefresh');
+		refSlider.value = String(state.refreshHz);
+		document.getElementById('setRefreshValue').textContent = state.refreshHz + ' Hz';
+		syncSliderFill(refSlider);
+		document.getElementById('setRemoveDc').checked = state.removeDc;
+		document.getElementById('setNormalise').checked = state.normalise;
+	}
+	function openSettings(page) {
+		state.settingsOpen = true;
+		state.settingsPage = page || 'oscilloscope';
+		closeMenus();
+		renderSettings();
+		document.getElementById('settingsClose').focus();
+	}
+	function closeSettings() {
+		if (!state.settingsOpen) return;
+		state.settingsOpen = false;
+		settingsOverlay.hidden = true;
+		markDirty();
+		document.getElementById('scopeSettingsBtn').focus();
+	}
+	let settingsBound = false;
+	function bindSettingsControls() {
+		if (settingsBound) return;
+		settingsBound = true;
+		document.getElementById('setColumns').addEventListener('change', (ev) => {
+			state.columns = ev.target.value === 'auto' ? 0 : parseInt(ev.target.value, 10);
+			layoutState.width = 0; layoutState.height = 0;
+			applyGridLayout();
+			markDirty();
+		});
+		const winSlider = document.getElementById('setWindow');
+		winSlider.addEventListener('input', () => {
+			state.windowMs = clamp(parseInt(winSlider.value, 10), 10, 100);
+			document.getElementById('setWindowValue').textContent = state.windowMs + ' ms';
+			syncSliderFill(winSlider);
+			resetRuntime();
+			markDirty();
+		});
+		document.getElementById('setTrigger').addEventListener('change', (ev) => {
+			state.trigger = ev.target.value;
+			resetRuntime();
+			markDirty();
+		});
+		document.getElementById('setColor').addEventListener('change', (ev) => {
+			state.colorMode = ev.target.value;
+			markDirty();
+		});
+		const refSlider = document.getElementById('setRefresh');
+		refSlider.addEventListener('input', () => {
+			state.refreshHz = clamp(parseInt(refSlider.value, 10), 10, 60);
+			document.getElementById('setRefreshValue').textContent = state.refreshHz + ' Hz';
+			syncSliderFill(refSlider);
+		});
+		document.getElementById('setRemoveDc').addEventListener('change', (ev) => {
+			state.removeDc = ev.target.checked;
+			markDirty();
+		});
+		document.getElementById('setNormalise').addEventListener('change', (ev) => {
+			state.normalise = ev.target.checked;
+			markDirty();
+		});
+		document.getElementById('settingsClose').addEventListener('click', closeSettings);
+		settingsOverlay.addEventListener('click', (ev) => { if (ev.target === settingsOverlay) closeSettings(); });
+	}
+	bindSettingsControls();
+
+	// ======================================================================
+	// Inspector (prototype-only external state controls)
+	// ======================================================================
+	const CONTROL_DEFS = [
+		{ label: '界面主题', sub: 'theme', stateKey: 'theme', options: [{ v: 'light', l: '浅色' }, { v: 'dark', l: '深色' }] },
+		{ label: '界面语言', sub: 'i18n', stateKey: 'lang', options: [{ v: 'zh', l: '中文' }, { v: 'en', l: 'EN' }] },
+		{ label: '混音器（模拟）', sub: 'external state', stateKey: 'mixerKey', options: [{ v: 'on', l: '开' }, { v: 'off', l: '关（降级）' }] }
+	];
+	function buildInspector() {
+		const body = document.getElementById('inspectorBody');
+		body.innerHTML = '';
+		const songCtrl = document.createElement('div');
+		songCtrl.className = 'ctrl';
+		const songLabel = document.createElement('div');
+		songLabel.className = 'ctrl-label';
+		songLabel.innerHTML = '<span>演示歌曲</span><small>demo song</small>';
+		songCtrl.appendChild(songLabel);
+		const wrap = document.createElement('span');
+		wrap.className = 'side-select-wrap';
+		const select = document.createElement('select');
+		select.className = 'side-select'; select.id = 'songSelect';
+		select.addEventListener('change', () => setSong(select.value));
+		wrap.appendChild(select); songCtrl.appendChild(wrap); body.appendChild(songCtrl);
+		for (const def of CONTROL_DEFS) {
+			const ctrl = document.createElement('div'); ctrl.className = 'ctrl';
+			const lab = document.createElement('div'); lab.className = 'ctrl-label';
+			const a = document.createElement('span'); a.textContent = def.label;
+			const b = document.createElement('small'); b.textContent = def.sub;
+			lab.appendChild(a); lab.appendChild(b); ctrl.appendChild(lab);
+			const seg = document.createElement('div'); seg.className = 'ctrl-seg'; seg.id = 'ctrl-' + def.stateKey;
+			for (const opt of def.options) {
+				const btn = document.createElement('button');
+				btn.type = 'button'; btn.dataset.value = opt.v; btn.textContent = opt.l;
+				btn.addEventListener('click', () => setControl(def.stateKey, opt.v));
+				seg.appendChild(btn);
+			}
+			ctrl.appendChild(seg); body.appendChild(ctrl);
+		}
+	}
+	function syncInspector() {
+		const select = document.getElementById('songSelect');
+		if (select) {
+			const opts = [
+				{ id: 'vrc7', label: SONGS.vrc7.title + ' · 12 轨' },
+				{ id: 'ym2612', label: SONGS.ym2612.title + ' · 11 轨' },
+				{ id: 'ensemble', label: SONGS.ensemble.title + ' · 25 轨' },
+				{ id: 'none', label: t('noneSong') }
+			];
+			select.innerHTML = '';
+			for (const o of opts) {
+				const option = document.createElement('option');
+				option.value = o.id; option.textContent = o.label; option.selected = state.songId === o.id;
+				select.appendChild(option);
+			}
+		}
+		for (const def of CONTROL_DEFS) {
+			const seg = document.getElementById('ctrl-' + def.stateKey);
+			if (!seg) continue;
+			for (const b of seg.querySelectorAll('button')) {
+				const active = b.dataset.value === String(state[def.stateKey]);
+				b.classList.toggle('active', active);
+				b.setAttribute('aria-pressed', active ? 'true' : 'false');
+			}
+		}
+		document.getElementById('inspectorShow').hidden = state.inspectorOpen;
+		document.getElementById('inspector').classList.toggle('hidden', !state.inspectorOpen);
+	}
+
+	// ======================================================================
+	// UI updates
+	// ======================================================================
+	function fmtTime(sec) {
+		if (!isFinite(sec) || sec < 0) sec = 0;
+		const m = Math.floor(sec / 60), s = sec - m * 60;
+		const whole = Math.floor(s), cs = Math.floor((s - whole) * 100);
+		return m + ':' + String(whole).padStart(2, '0') + '.' + String(cs).padStart(2, '0');
+	}
+	function renderSongInfo() {
+		const song = currentSong();
+		const titleEl = document.getElementById('songTitle'), tagsEl = document.getElementById('songTags');
+		if (!hasSong() || !song) {
+			titleEl.textContent = t('songNoSong'); tagsEl.textContent = '';
+			document.getElementById('songFile').textContent = t('songHint');
+			return;
+		}
+		titleEl.textContent = song.title;
+		tagsEl.textContent = t('systemLabel') + ': ' + song.system + '    ' + t('artistLabel') + ': ' + song.artist;
+		updateTransportTime();
+	}
+	function renderChips() {
+		const card = document.getElementById('chipsCard');
+		const song = currentSong();
+		card.hidden = !hasSong() || !song || song.chips.length === 0;
+		document.getElementById('chipsTitle').textContent = t('chipsTitle');
+		document.getElementById('chipsHint').textContent = t('chipsHint');
+		const list = document.getElementById('chipsList');
+		list.innerHTML = '';
+		if (card.hidden) return;
+		for (const chip of song.chips) {
+			const label = document.createElement('label'); label.className = 'chip-check';
+			const input = document.createElement('input'); input.type = 'checkbox';
+			input.checked = !state.chipMuted[chip];
+			input.addEventListener('change', () => {
+				if (input.checked) delete state.chipMuted[chip]; else state.chipMuted[chip] = true;
+				resetRuntime(); markDirty();
+			});
+			const span = document.createElement('span'); span.textContent = chip;
+			label.appendChild(input); label.appendChild(span); list.appendChild(label);
+		}
+	}
+	function updateTransportTime() {
+		const song = currentSong();
+		const statusEl = document.getElementById('transportStatus');
+		const fileEl = document.getElementById('songFile');
+		const slider = document.getElementById('positionSlider');
+		const statusKey = state.transport === 'playing' ? 'statusPlaying'
+			: (state.transport === 'paused' ? 'statusPaused' : 'statusStopped');
+		if (!hasSong() || !song) {
+			statusEl.textContent = ''; slider.value = '0';
+			slider.style.setProperty('--pct', '0%');
+			return;
+		}
+		const pct = clamp((state.songTime / song.duration) * 100, 0, 100);
+		statusEl.textContent = t(statusKey) + ' ' + fmtTime(state.songTime) + ' / ' + fmtTime(song.duration);
+		fileEl.textContent = t('fileLabel') + ': ' + song.file + ' · ' + fmtTime(state.songTime) + ' / ' + fmtTime(song.duration);
+		slider.value = String(Math.round(pct * 10));
+		slider.style.setProperty('--pct', pct + '%');
+	}
+	function updateTransportControls() {
+		const disabled = !hasSong();
+		for (const id of ['btnPlay', 'btnPause', 'btnStop', 'btnRestart', 'positionSlider', 'loopSelect', 'fadeSelect', 'volumeSlider']) {
+			const el = document.getElementById(id);
+			if (el) el.disabled = disabled;
+		}
+		document.getElementById('btnPlay').title = t('playTitle');
+		document.getElementById('btnPause').title = t('pauseTitle');
+		document.getElementById('btnStop').title = t('stopTitle');
+		document.getElementById('btnRestart').title = t('restartTitle');
+	}
+	function updateScopeChrome() {
+		const isScope = state.view === 'oscilloscope';
+		document.getElementById('scopePanel').hidden = !isScope;
+		document.getElementById('viewPlaceholder').hidden = isScope;
+		if (!isScope) {
+			document.getElementById('placeholderTitle').textContent = t('placeholderTitle');
+			document.getElementById('placeholderBody').textContent = t('placeholderBody');
+			document.getElementById('placeholderBack').textContent = t('placeholderBack');
+			return;
+		}
+		document.getElementById('scopeTitle').textContent = t('viewOscilloscope');
+		const gear = document.getElementById('scopeSettingsBtn');
+		gear.title = t('settingsTooltip');
+		gear.setAttribute('aria-label', t('settingsTooltip'));
+		const song = currentSong();
+		const empty = document.getElementById('scopeEmpty');
+		const notice = document.getElementById('scopeNotice');
+		const scroll = document.getElementById('scopeScroll');
+		if (!hasSong() || !song || song.tracks.length === 0) {
+			notice.hidden = true; scroll.hidden = true; empty.hidden = false;
+			empty.textContent = hasSong() && song ? t('noTracks') : t('noSong');
+			return;
+		}
+		empty.hidden = true; scroll.hidden = false;
+		if (!mixerOn()) {
+			notice.hidden = false;
+			document.getElementById('scopeNoticeText').textContent = t('mixerOff');
+		} else {
+			notice.hidden = true;
+		}
+	}
+	function ensureTiles() {
+		const sig = [state.songId, state.mixerKey, state.lang].join('|');
+		if (sig !== tileSignature) { tileSignature = sig; rebuildTiles(); }
+		else { applyGridLayout(); }
+	}
+	function updateChrome() {
+		applyPalette();
+		renderMenus();
+		renderSongInfo();
+		renderChips();
+		updateTransportControls();
+		updateTransportTime();
+		updateScopeChrome();
+		ensureTiles();
+		syncInspector();
+		if (state.settingsOpen) renderSettings();
+		markDirty();
+	}
+
+	// ======================================================================
+	// State mutations
+	// ======================================================================
+	let dirty = true;
+	let lastTick = performance.now();
+	let toastTimer = 0;
+	function markDirty() { dirty = true; }
+	function showToast(msg) {
+		const el = document.getElementById('toast');
+		el.textContent = msg; el.classList.add('show');
+		clearTimeout(toastTimer);
+		toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+	}
+	function setTheme(theme) { state.theme = theme; updateChrome(); }
+	function setLang(lang) { state.lang = lang; updateChrome(); }
+	function setView(view) { state.view = view; updateChrome(); requestAnimationFrame(() => { applyGridLayout(); markDirty(); }); }
+	function setSong(id) {
+		state.songId = id; state.chipMuted = {}; state.songTime = 0; state.scrubReset = false;
+		state.transport = id === 'none' ? 'stopped' : 'playing';
+		tileSignature = ''; resetRuntime(); updateChrome();
+		lastDrawAt = performance.now(); markDirty();
+	}
+	function setMixer(on) {
+		state.mixerKey = on ? 'on' : 'off'; resetRuntime(); tileSignature = ''; updateChrome();
+	}
+	function setControl(key, value) {
+		if (key === 'theme') { setTheme(value); return; }
+		if (key === 'lang') { setLang(value); return; }
+		if (key === 'mixerKey') { setMixer(value === 'on'); return; }
+		state[key] = value; updateScopeChrome(); syncInspector(); markDirty();
+	}
+	function transportPlay() {
+		if (!hasSong()) return;
+		if (state.transport === 'paused') { state.transport = 'playing'; state.scrubReset = false; }
+		else if (state.transport === 'stopped') { state.transport = 'playing'; state.songTime = 0; state.scrubReset = false; resetRuntime(); }
+		else return;
+		lastDrawAt = performance.now(); updateTransportTime(); markDirty();
+	}
+	function transportPause() {
+		if (!hasSong()) return;
+		if (state.transport === 'playing') state.transport = 'paused';
+		else if (state.transport === 'paused') { state.transport = 'playing'; state.scrubReset = false; }
+		lastDrawAt = performance.now(); updateTransportTime(); markDirty();
+	}
+	function transportStop() {
+		if (!hasSong()) return;
+		state.transport = 'stopped'; state.songTime = 0; state.scrubReset = false;
+		resetRuntime(); lastDrawAt = performance.now(); updateTransportTime(); markDirty();
+	}
+	function transportRestart() {
+		if (!hasSong()) return;
+		state.songTime = 0; state.scrubReset = false; resetRuntime();
+		if (state.transport === 'stopped') state.transport = 'playing';
+		lastDrawAt = performance.now(); updateTransportTime(); markDirty();
+	}
+	function seekToPct(pct) {
+		const song = currentSong();
+		if (!hasSong() || !song) return;
+		state.songTime = song.duration * clamp(pct, 0, 1);
+		state.scrubReset = state.transport !== 'playing';
+		resetRuntime(); lastDrawAt = performance.now(); updateTransportTime(); markDirty();
+	}
+
+	// ======================================================================
+	// Event wiring
+	// ======================================================================
+	document.addEventListener('click', closeMenus);
+	document.addEventListener('keydown', (ev) => {
+		if (ev.key === 'Escape') {
+			if (state.settingsOpen) closeSettings();
+			else closeMenus();
+		}
+	});
+	document.getElementById('scopeSettingsBtn').addEventListener('click', () => openSettings('oscilloscope'));
+	document.getElementById('btnPlay').addEventListener('click', transportPlay);
+	document.getElementById('btnPause').addEventListener('click', transportPause);
+	document.getElementById('btnStop').addEventListener('click', transportStop);
+	document.getElementById('btnRestart').addEventListener('click', transportRestart);
+	document.getElementById('positionSlider').addEventListener('input', (ev) => seekToPct(parseInt(ev.target.value, 10) / 1000));
+	document.getElementById('placeholderBack').addEventListener('click', () => setView('oscilloscope'));
+	document.getElementById('volumeSlider').addEventListener('input', (ev) => {
+		document.getElementById('volumeLabel').textContent = ev.target.value + ' %';
+	});
+	document.getElementById('inspectorHide').addEventListener('click', () => {
+		state.inspectorOpen = false; syncInspector();
+		requestAnimationFrame(() => { applyGridLayout(); markDirty(); });
+	});
+	document.getElementById('inspectorShow').addEventListener('click', () => {
+		state.inspectorOpen = true; syncInspector();
+		requestAnimationFrame(() => { applyGridLayout(); markDirty(); });
+	});
+	scopeScroll.addEventListener('scroll', () => { markDirty(); }, { passive: true });
+	function resizeObserverCallback() {
+		layoutState.width = 0; layoutState.height = 0;
+		if (state.view === 'oscilloscope' && TILES.length > 0) applyGridLayout();
+		markDirty();
+	}
+	if (window.ResizeObserver) new ResizeObserver(resizeObserverCallback).observe(scopeScroll);
+	window.addEventListener('resize', resizeObserverCallback);
+
+	// ======================================================================
+	// Main loop
+	// ======================================================================
+	let lastRender = performance.now();
+	function loop(now) {
+		const dt = Math.min(0.25, Math.max(0, (now - lastTick) / 1000));
+		lastTick = now;
+		const song = currentSong();
+		if (state.transport === 'playing' && hasSong() && song) {
+			state.songTime += dt;
+			if (state.songTime >= song.duration) { state.songTime = 0; resetRuntime(); }
+			updateTransportTime();
+		}
+		const interval = 1000 / state.refreshHz;
+		if (dirty || (state.transport === 'playing' && now - lastRender >= interval)) {
+			if (state.view === 'oscilloscope' && hasSong() && currentSong().tracks.length > 0) {
+				ensureTiles();
+				drawAll(now);
+			}
+			lastRender = now;
+			dirty = false;
+		}
+		requestAnimationFrame(loop);
+	}
+
+	// ======================================================================
+	// Boot
+	// ======================================================================
+	buildInspector();
+	applyPalette();
+	updateChrome();
+	lastTick = performance.now(); lastRender = performance.now(); lastDrawAt = performance.now();
+	if (state.settingsOpen) renderSettings();
+	requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
