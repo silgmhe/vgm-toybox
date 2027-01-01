@@ -172,7 +172,28 @@ namespace
 		}
 
 		{
-			check (! load ({ 0x01 }).ok, "an image shorter than four bytes is rejected");
+			// PlayerCanLoadFile reads only the first 0x200 bytes before CheckRawGYMFile
+			// (gymplayer.cpp:90-96; DataLoader_GetSize is the bytes loaded so far), so libvgm
+			// accepts a raw stream whose tail lies outside that window even when the heuristic
+			// would reject a byte there. DoCommand still parses the tail, so the loader must too.
+			std::vector<uint8_t> raw (0x200, 0x00);
+			raw[0] = 0x01;
+			raw[1] = 0x2B;
+			raw[2] = 0x80;
+			raw.push_back (0x03);
+			raw.push_back (0x3F);		// PSG data byte with no latch in front of it
+			const auto result = load (raw);
+			check (result.ok, "a raw stream is checked over libvgm's 0x200-byte heuristic window");
+			const auto writes = emitted (result.ir);
+			check (writes.size() == 2u && writes[1].device == 1 && writes[1].reg == 0x3F
+					   && writes[1].value == 0x3F && writes[1].time == 509u * 735u,
+				   "bytes past the window still parse as their DoCommand commands");
+		}
+
+		{
+			const auto result = load ({ 0x01 });
+			check (! result.ok && result.error == "truncated GYM header",
+				   "an image shorter than four bytes is rejected as a truncated header");
 		}
 
 		{
@@ -236,7 +257,9 @@ namespace
 
 		{
 			const auto image = gymx ({ 0x03 });
-			check (! load (image).ok, "a PSG command with its byte missing is rejected");
+			const auto result = load (image);
+			check (! result.ok && result.error == "truncated GYM command",
+				   "a PSG command with its byte missing is rejected as a truncated command");
 		}
 	}
 
@@ -477,7 +500,8 @@ namespace
 			if (pcm.size() == 3u)
 			{
 				check (pcm[0].time == 0u && pcm[1].time == 245u && pcm[2].time == 490u,
-					   "N=3 spreads across offsets 0, 245 and 490 (ceil(i * 735 / N))");
+					   "N=3 spreads across offsets 0, 245 and 490 (first off with floor(off * N / "
+					   "735) == i, i.e. ceil(i * 735 / N))");
 				check (pcm[0].value == 1 && pcm[1].value == 2 && pcm[2].value == 3,
 					   "with the bytes in order");
 			}

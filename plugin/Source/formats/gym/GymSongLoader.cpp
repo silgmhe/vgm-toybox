@@ -108,9 +108,8 @@ bool GymSongLoader::load (const void* data, std::size_t size, midi::SongIr& out,
 
 		if (trailing)
 		{
-			// Commands after the last wait sit at frame == totalTicks; libvgm ends the song in the
-			// same ParseFile before rendering that frame, so these bytes are not part of any
-			// streamed sample. Keep them as ordinary writes so the decoder timeline stays complete.
+			// The trailing frame never streams PCM (see the header); keep its bytes as ordinary
+			// writes so the decoder timeline stays complete.
 			for (const uint8_t byte : pending.pcmBytes)
 			{
 				emit (kYmSlot, 0, 0x2A, byte, base, false);
@@ -134,11 +133,6 @@ bool GymSongLoader::load (const void* data, std::size_t size, midi::SongIr& out,
 
 			// For count > 735 the formula skips some byte indices; GYMPlayer never sends them
 			// either, so they are left out rather than shifted to another timestamp.
-			if (index >= count)
-			{
-				continue;
-			}
-
 			emit (kYmSlot, 0, 0x2A, pending.pcmBytes[index], base + offset, dacEnabled);
 		}
 	};

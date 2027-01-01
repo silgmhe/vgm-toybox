@@ -42,8 +42,9 @@ struct GymCommand
 	`GYMPlayer` is the reference the analysis has to agree with:
 
 	- only two containers are accepted: a `"GYMX"` header (0x1AC bytes, gymplayer.cpp:187-202) or a
-	  raw command stream that passes `CheckRawGYMFile` (gymplayer.cpp:106-177); a `"GYM\\0"` magic
-	  header is not a container libvgm opens either;
+	  raw command stream whose first 0x200 bytes pass `CheckRawGYMFile` (`PlayerCanLoadFile` reads
+	  only that window before calling the heuristic, gymplayer.cpp:90-96, :106-177); a `"GYM\\0"`
+	  magic header is not a container libvgm opens either;
 	- GYMX may carry a zlib stream when `uncomprSize` (le32 at 0x1A8) is non-zero
 	  (gymplayer.cpp:211-216, :224-256); the header comment calling the value "1 = zlib compressed"
 	  is wrong, the code treats it as the decompressed payload size;

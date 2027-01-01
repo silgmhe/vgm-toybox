@@ -33,9 +33,11 @@ namespace toybox::formats::gym
 
 	`totalTicks` is the number of `0x00` waits times 735, the same duration libvgm reports. A
 	trailing frame after the last wait (absent from real corpus files) keeps its non-PCM writes at
-	`totalTicks` and its PCM bytes as non-stream writes at `totalTicks`: libvgm ends the song in the
-	same ParseFile before rendering that frame. Loop points and GYMX tags stay with libvgm's player
-	and `SongInfo`; this loader does not duplicate them. */
+	`totalTicks` and its PCM bytes as non-stream writes at `totalTicks`: libvgm sets its END flag in
+	that ParseFile and renders at most one sample before breaking (gymplayer.cpp:952-956,
+	:1139-1140), so a trailing frame never streams a whole frame of PCM and yields no sample. Loop
+	points and GYMX tags stay with libvgm's player and `SongInfo`; this loader does not duplicate
+	them. */
 class GymSongLoader final : public midi::ISongLoader
 {
 public:

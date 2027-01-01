@@ -1,5 +1,6 @@
 #include "GymCommandReader.h"
 
+#include <algorithm>
 #include <cstring>
 #include <limits>
 
@@ -11,6 +12,11 @@ namespace
 {
 	constexpr std::size_t kGymxHeaderSize = 0x1AC;
 	constexpr std::size_t kGymxUncompressedSizeOffset = 0x1A8;
+
+	/** How much of a headerless stream libvgm's `CheckRawGYMFile` actually sees: `PlayerCanLoadFile`
+		reads only `0x200` bytes first (gymplayer.cpp:95-96) and `DataLoader_GetSize` returns the
+		bytes loaded so far (`DataLoader.c:32-34`, `:77-82`). */
+	constexpr std::size_t kRawHeuristicWindow = 0x200;
 
 	/** Same ceiling as `LibvgmVgz.cpp`'s decompressed image cap: a small compressed GYM must not be
 		able to ask for gigabytes. */
@@ -64,9 +70,10 @@ GymCommandReader::GymCommandReader (const void* data, std::size_t imageSize)
 		return;
 	}
 
-	// No header: libvgm only opens such a file when `CheckRawGYMFile`'s heuristic accepts its
-	// command stream, so a raw image is checked here the same way before being parsed.
-	if (! checkRawStream (raw, imageSize))
+	// No header: libvgm only opens such a file when `CheckRawGYMFile` accepts its command stream,
+	// and `PlayerCanLoadFile` never shows it more than the first `0x200` bytes (see
+	// `kRawHeuristicWindow`); check the same window so a raw file libvgm plays is parsed too.
+	if (! checkRawStream (raw, (std::min) (imageSize, kRawHeuristicWindow)))
 	{
 		fail ("not a GYM stream");
 		return;
