@@ -204,6 +204,9 @@ public:
 												 melodic ? playback::MidiCapability::melodic
 														 : playback::MidiCapability::unavailable });
 			tracks_.back().channelKind = kind;
+			// The chip list above is built in this same order: 2A03 is entry 0, the expansion
+			// chip entry 1 - the device ids the tracks already carry.
+			tracks_.back().chipIndex = (int) device;
 		};
 
 		// The two sample voices answer with a note now: the noise channel's sixteen periods are
@@ -215,6 +218,7 @@ public:
 			tracks_.push_back (playback::TrackInfo { nextId++, (playback::DeviceId) 0, 0, channel++, true, name,
 													  group, playback::MidiCapability::discrete });
 			tracks_.back().channelKind = kind;
+			tracks_.back().chipIndex = 0;		// the 2A03 entry: the sample voices are its own
 		};
 
 		for (const char* name : apuNames) { addTrack (name, "2A03", true, 0, chips::ChannelKind::nesPulse); }

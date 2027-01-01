@@ -199,6 +199,7 @@ target_sources(VGMToybox PRIVATE
 	Source/playback/BackendRegistry.cpp
 	Source/playback/ChannelFromChip.cpp
 	Source/playback/PlaybackEngine.cpp
+	Source/playback/TrackScope.cpp
 	Source/playback/WaveExport.cpp
 	Source/playback/NoteWaveform.cpp
 	Source/backends/libvgm/FmVoiceDriver.cpp
@@ -436,6 +437,7 @@ add_executable(vgm_mixer_test EXCLUDE_FROM_ALL
 	Source/playback/BackendRegistry.cpp
 	Source/playback/ChannelFromChip.cpp
 	Source/playback/PlaybackEngine.cpp
+	Source/playback/TrackScope.cpp
 	Source/playback/WaveExport.cpp
 	Source/playback/NoteWaveform.cpp
 	Source/backends/libvgm/FmVoiceDriver.cpp
@@ -770,8 +772,10 @@ target_link_libraries(vgm_fm_level_test PRIVATE ${LIBVGM_TARGETS})
 #   <build dir>/plugin/vgm_core_test
 add_executable(vgm_core_test EXCLUDE_FROM_ALL
 	Tests/PlaybackCoreTest.cpp
+	Tests/TrackScopeTest.cpp
 	Source/playback/BackendRegistry.cpp
 	Source/playback/PlaybackEngine.cpp
+	Source/playback/TrackScope.cpp
 	Source/playback/WaveExport.cpp
 	Source/playback/NoteWaveform.cpp
 	Source/playback/WaveformSource.cpp

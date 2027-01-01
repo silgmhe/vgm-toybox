@@ -601,6 +601,7 @@ void PlaybackEngine::stop (void)
 		player->seekSeconds (0.0);
 	}
 	positionSeconds = 0.0;
+	resetTrackScopes ();
 }
 
 void PlaybackEngine::setPositionSeconds (double seconds)
@@ -683,6 +684,9 @@ void PlaybackEngine::seekAllPlayersTo (double target)
 			player->seekSeconds (target);
 		}
 	}
+
+	// A seek is a new position: the scope rings must not show the waveforms from before it.
+	resetTrackScopes ();
 }
 
 void PlaybackEngine::runSeekWorker (void)
@@ -1312,6 +1316,27 @@ void PlaybackEngine::installSong (LoadedSong&& built)
 		inPlaceBuffers.clear ();
 	}
 
+	// Per-track scope rings: one per track, sized from the current rate and block so the largest
+	// window the settings allow is always readable (playback/TrackScope.h). Built here on the
+	// message thread under the lock; render() only writes into them. `mixerEnabled` and the
+	// player layout are the build facts behind `hasTrackScopes()` - not a guess from track counts.
+	trackScopes.clear ();
+	trackScopesUsable = mixerEnabled && ! trackLayout.empty ()
+						 && (inPlaceMode || trackPlayers.size () == trackLayout.size ());
+
+	if (trackScopesUsable)
+	{
+		const std::size_t capacity = playback::scope::ringCapacityFor (sampleRate, maxBlockSize);
+		trackScopes.reserve (trackLayout.size ());
+
+		for (std::size_t i = 0; i < trackLayout.size (); ++i)
+		{
+			trackScopes.emplace_back (capacity);
+		}
+	}
+
+	trackScopeGeneration.fetch_add (1, std::memory_order_release);
+
 	positionSeconds = 0.0;
 	finished = false;
 	loaded = true;
@@ -1412,6 +1437,9 @@ void PlaybackEngine::resetState (void)
 	song.reset();
 	trackLayout.clear();
 	tracks.clear();
+	trackScopes.clear();
+	trackScopesUsable = false;
+	trackScopeGeneration.fetch_add (1, std::memory_order_release);
 	soloCount = 0;
 	midiSequence.store (nullptr, std::memory_order_release);
 	midiCursor = 0;
@@ -2079,6 +2107,10 @@ void PlaybackEngine::renderPlainPlayer (int usable)
 void PlaybackEngine::mixTracks (const playback::OutputBusBuffers* buses, int busCount, int usable)
 {
 	const bool anySolo = (soloCount.load() > 0);
+	// One atomic read per block: the per-track copy below is only paid while the oscilloscope is
+	// on screen. The rings are message-thread data replaced under the engine lock, which render()
+	// holds here; the audio thread only writes their atomics.
+	const bool captureScopes = trackScopeWanted.load (std::memory_order_relaxed);
 
 	// One pass for every track when the backend can do it. The result arrives interleaved, one
 	// stereo pair per track; it is split here so the mixing below reads a track the same way
@@ -2140,15 +2172,24 @@ void PlaybackEngine::mixTracks (const playback::OutputBusBuffers* buses, int bus
 		{
 			state.peakL.store (0.0f);
 			state.peakR.store (0.0f);
+
+			if (captureScopes && t < trackScopes.size ())
+			{
+				// A track that produced no samples this block still advances the scope's timeline
+				// with silence; leaving the old ring contents would freeze a stale waveform.
+				trackScopes[t].writeSilence ((size_t) usable);
+			}
+
 			continue;
 		}
 
-		const float gain = (state.mute.load() || (anySolo && ! state.solo.load()))
-							 ? 0.0f : state.gain.load();
+		// The gain the mix applies (mute/solo included), shared by the output and the scope copy.
+		const float effectiveGain = (state.mute.load() || (anySolo && ! state.solo.load()))
+									 ? 0.0f : state.gain.load();
 		const float pan = juce::jlimit (-1.0f, 1.0f, state.pan.load());
 		// balance law: the centre keeps both sides at unity, panning attenuates the far side
-		const float gainL = gain * (pan > 0.0f ? 1.0f - pan : 1.0f);
-		const float gainR = gain * (pan < 0.0f ? 1.0f + pan : 1.0f);
+		const float gainL = effectiveGain * (pan > 0.0f ? 1.0f - pan : 1.0f);
+		const float gainR = effectiveGain * (pan < 0.0f ? 1.0f + pan : 1.0f);
 
 		// where this track goes: the internal master bus, or straight to one output bus
 		const playback::OutputTarget target = state.output.load();
@@ -2182,6 +2223,25 @@ void PlaybackEngine::mixTracks (const playback::OutputBusBuffers* buses, int bus
 		}
 		state.peakL.store (peakL);
 		state.peakR.store (peakR);
+
+		if (captureScopes && t < trackScopes.size ())
+		{
+			// The scope copy sits after gain and mute/solo and before pan (D2): one curve per track,
+			// mono, matching the meter's level without letting pan shrink the drawing.
+			const int produced = juce::jmin (rendered, usable);
+			trackScopes[t].writeMixed (srcL, srcR, effectiveGain, produced);
+			trackScopes[t].writeSilence ((size_t) (usable - produced));
+		}
+	}
+
+	if (captureScopes)
+	{
+		// In-place playback that returned no samples falls back to the single player below for
+		// track 0 only; the remaining rings still advance with silence so no row stays frozen.
+		for (size_t t = numTracks; t < trackScopes.size (); ++t)
+		{
+			trackScopes[t].writeSilence ((size_t) usable);
+		}
 	}
 }
 
@@ -2391,6 +2451,53 @@ int PlaybackEngine::readScope (float* dest, int maxSamples) const
 	}
 
 	return (int) wanted;
+}
+
+//==============================================================================
+// the per-track scope (the Oscilloscope page)
+
+void PlaybackEngine::resetTrackScopes (void)
+{
+	for (auto& ring : trackScopes)
+	{
+		ring.reset ();
+	}
+
+	trackScopeGeneration.fetch_add (1, std::memory_order_release);
+}
+
+void PlaybackEngine::setTrackScopeWanted (bool wanted)
+{
+	if (wanted == trackScopeWanted.load (std::memory_order_relaxed))
+	{
+		return;
+	}
+
+	const bool wasWanted = trackScopeWanted.exchange (wanted, std::memory_order_relaxed);
+
+	if (wanted && ! wasWanted)
+	{
+		// A view that comes back must not show the samples left over from before it left - the
+		// rings kept whatever the last visit captured.
+		const juce::ScopedLock sl (lock);
+		resetTrackScopes ();
+	}
+}
+
+int PlaybackEngine::readTrackScope (size_t trackIndex, float* dest, int maxSamples,
+									uint64_t* endSample) const
+{
+	if (trackIndex >= trackScopes.size ())
+	{
+		return 0;
+	}
+
+	return trackScopes[trackIndex].readLatest (dest, maxSamples, endSample);
+}
+
+std::size_t PlaybackEngine::getTrackScopeCapacity (void) const
+{
+	return trackScopes.empty () ? 0 : trackScopes.front ().capacity ();
 }
 
 } // namespace toybox

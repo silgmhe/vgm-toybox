@@ -122,6 +122,14 @@ struct TrackInfo
 		`unknown` for a whole-device row (`deviceChannel < 0`), which has no single kind to draw.
 	*/
 	chips::ChannelKind channelKind = chips::ChannelKind::unknown;
+
+	/** **Which chip card entry this track belongs to** - an index into `SongInfo::chips`
+		(`PlaybackEngine::getChips()`). Written by the backend where both lists are built, so it is
+		one fact rather than a name match in the UI: two chips of one model get their own entries,
+		and a linked voice set (the SSG behind an OPN, the YMF262 behind an OPL4) shares its
+		parent's entry. -1 = unknown (the backend did not fill it).
+	*/
+	int chipIndex = -1;
 };
 
 /** Metadata and timeline facts of an open song, in seconds. */

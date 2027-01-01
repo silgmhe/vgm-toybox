@@ -19,6 +19,7 @@
 #include <thread>
 
 #include "playback/SongBackend.h"
+#include "playback/TrackScope.h"
 
 namespace toybox::playback
 {
@@ -223,6 +224,33 @@ public:
 		newest sample last. The audio thread writes it without a lock and this reads it the same way:
 		a sample torn in half is one wrong pixel, never a wrong sound. Returns the count written. */
 	int readScope (float* dest, int maxSamples) const;
+
+	/** --- the oscilloscope (playback/TrackScope) -------------------------------------------------
+		While `setTrackScopeWanted (true)` is in force, mixTracks() copies each track's mono signal
+		- after the track gain and mute/solo, before pan - into a ring per track. The audio thread
+		only writes atomics; the rings are built and reset on the message thread under the lock.
+	*/
+	/** Turns per-track capture on/off. Off costs one atomic read per block. Turning it on resets
+		the rings and bumps the generation, so a view that comes back never shows old samples. */
+	void setTrackScopeWanted (bool wanted);
+	bool isTrackScopeWanted (void) const { return trackScopeWanted.load (std::memory_order_relaxed); }
+	/** Whether this song can be drawn track by track: mixer on, and the build gave every track
+		its own signal (one player per track, or the one-pass backend that renders all of them). */
+	bool hasTrackScopes (void) const { return trackScopesUsable; }
+	/** Bumped whenever the rings are rebuilt or reset - song install, seek, stop, wanting on,
+		unload. The panel clears its per-track display state when it changes. */
+	uint32_t getTrackScopeGeneration (void) const
+	{
+		return trackScopeGeneration.load (std::memory_order_acquire);
+	}
+	/** Copies the newest samples of one track's ring into `dest`, oldest first, and returns how
+		many. `endSample`, when given, receives the ring's absolute write count (one past the newest
+		sample) for the trigger hold. Lock-free and safe while the audio thread renders; message
+		thread only, like `getTracks()`, because a song install replaces the rings. */
+	int readTrackScope (size_t trackIndex, float* dest, int maxSamples,
+						uint64_t* endSample = nullptr) const;
+	/** Capacity of one ring in samples, or 0 when no rings exist. Diagnostics/tests only. */
+	std::size_t getTrackScopeCapacity (void) const;
 
 	/** Copies the last state the audio thread captured. Never blocks the audio thread: it tries a
 		lock, and answering "nothing right now" is better than making a block of audio wait. */
@@ -646,6 +674,15 @@ private:
 	static constexpr int kScopeSamples = 12000;
 	std::array<std::atomic<float>, (std::size_t) kScopeSamples> scopeSamples {};
 	std::atomic<uint32_t> scopeWrite { 0 };
+
+	// The per-track scope (the Oscilloscope page): one ring per track, built in installSong() and
+	// written in mixTracks(). Kept out of TrackState so the audio buffers have one clear owner.
+	std::vector<playback::scope::ScopeRing> trackScopes;
+	std::atomic<bool> trackScopeWanted { false };
+	std::atomic<uint32_t> trackScopeGeneration { 0 };
+	bool trackScopesUsable = false;		// set in installSong(): mixer on and every track isolated
+	/** Resets every ring and bumps the generation. Caller must hold the lock. */
+	void resetTrackScopes (void);
 
 	// The snapshot handover: written by the audio thread at the end of a block, read by the
 	// message thread. Its own lock, never the engine's - see setStateCaptureWanted.

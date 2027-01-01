@@ -29,6 +29,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -48,6 +49,8 @@
 #include "settings/SettingsStore.h"
 
 #include "TestSupport.h"
+
+void runTrackScopeTests (void);
 
 namespace
 {
@@ -227,6 +230,24 @@ int main (int /*argc*/, char* /*argv*/[])
 	check (namesOk, "every track carries a name and a group");
 	check (tracks.size() > 2 && tracks[0].deviceId == 100 && tracks[2].deviceId == 200,
 		   "tracks carry their device and group index");
+
+	{
+		const int chipCount = (int) engine.getChips().size();
+		bool chipIndicesOk = ! tracks.empty();
+		std::set<int> chipGroups;
+
+		for (const auto& track : tracks)
+		{
+			chipIndicesOk = chipIndicesOk && track.chipIndex >= 0 && track.chipIndex < chipCount;
+			chipGroups.insert (track.chipIndex);
+		}
+
+		check (chipIndicesOk, "every track names a chip card entry (0 .. getChips()-1)");
+		check ((int) chipGroups.size() == chipCount,
+			   "the number of chip groups equals the chip card's entries");
+		check (tracks[0].chipIndex == 0 && tracks[1].chipIndex == 0 && tracks[2].chipIndex == 1,
+			   "the two tones of the first chip share entry 0, the second chip is entry 1");
+	}
 
 	// ---------------------------------------------------------------- [2] the mix
 	std::printf ("[2] the mixer over the fake backend\n");
@@ -1786,6 +1807,8 @@ int main (int /*argc*/, char* /*argv*/[])
 
 		fs::remove_all (dir);
 	}
+
+	runTrackScopeTests();
 
 	std::printf ("Result    : %s\n", (toybox::test::failures() == 0) ? "all checks passed" : "FAILURES");
 	return (toybox::test::failures() == 0) ? 0 : 1;

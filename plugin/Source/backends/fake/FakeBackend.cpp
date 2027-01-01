@@ -136,7 +136,7 @@ namespace
 
 			const auto addTrack = [this] (playback::DeviceId device, int deviceIndex,
 										  int channelIndex, const juce::String& name,
-										  const juce::String& group)
+										  const juce::String& group, int chipIndex)
 			{
 				playback::TrackInfo track;
 				track.id = (playback::TrackId) tracks.size();
@@ -146,12 +146,13 @@ namespace
 				track.isolatable = true;
 				track.name = name;
 				track.groupName = group;
+				track.chipIndex = chipIndex;
 				tracks.push_back (std::move (track));
 			};
 
-			addTrack (100, 0, 0, "Tone 1", "Fake Tone A");
-			addTrack (100, 0, 1, "Tone 2", "Fake Tone A");
-			addTrack (200, 1, 0, "Tone 3", "Fake Tone B");
+			addTrack (100, 0, 0, "Tone 1", "Fake Tone A", 0);
+			addTrack (100, 0, 1, "Tone 2", "Fake Tone A", 0);
+			addTrack (200, 1, 0, "Tone 3", "Fake Tone B", 1);
 		}
 
 		bool prepare (double hostSampleRate, int newMaxBlockSize, juce::String& /*errorMessage*/) override

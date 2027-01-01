@@ -712,6 +712,24 @@ int main (int argc, char* argv[])
 	check (namesOk, "every track carries a name and a group");
 	check (deviceIDs.size() == engine.getChips().size(), "one group per chip, no device missing or extra");
 
+	{
+		// The oscilloscope's "by chip" colouring reads one fact written by the backend where the
+		// track list and the chip card are both known: the track's chip card entry.
+		const int chipCount = (int) engine.getChips().size();
+		bool chipIndicesOk = ! tracks.empty();
+		std::set<int> chipGroups;
+
+		for (const auto& track : tracks)
+		{
+			chipIndicesOk = chipIndicesOk && track.chipIndex >= 0 && track.chipIndex < chipCount;
+			chipGroups.insert (track.chipIndex);
+		}
+
+		check (chipIndicesOk, "every track names a chip card entry (0 .. getChips()-1)");
+		check ((int) chipGroups.size() == chipCount,
+			   "the number of chip groups equals the chip card's entries");
+	}
+
 	engine.setPositionSeconds (0.0);
 	engine.play();
 	const auto mixed = renderSeconds (engine, renderLength, sampleRate, blockSize);

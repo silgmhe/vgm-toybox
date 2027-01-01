@@ -579,6 +579,13 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 
 	// the chips card: one entry per device (the second half of a T6W28 would only repeat its
 	// group, so it stays hidden here - the mixer *must* keep it, its channels carry audio)
+	//
+	// Which card entry each device belongs to is recorded at the same time, so the track rows
+	// below (and later the oscilloscope's "by chip" colouring) read one fact instead of matching
+	// names. The hidden half of a T6W28 points at the entry the shown half created.
+	std::map<playback::DeviceId, int> chipIndexById;
+	int lastChipIndex = -1;
+
 	for (const auto& device : devices)
 	{
 		if (! isTrackDevice (device))
@@ -587,6 +594,10 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 		}
 		if (device.type == DEVID_SN76496 && (device.devCfg->flags & 0x01) && (device.instance & 0x01))
 		{
+			if (lastChipIndex >= 0)
+			{
+				chipIndexById[device.id] = lastChipIndex;
+			}
 			continue;
 		}
 
@@ -595,6 +606,8 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 		chip.name = juce::String (chipName != NULL ? chipName : "?");
 		chip.core = fccToString (device.core);
 		chip.deviceId = device.id;
+		chipIndexById[device.id] = (int) result.info.chips.size();
+		lastChipIndex = (int) result.info.chips.size();
 		result.info.chips.push_back (chip);
 	}
 
@@ -666,7 +679,7 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 		// `sourceId` and `deviceChannel` are what identify the voice: `device.id` is the head's, which a
 		// linked voice set shares, and `channelIndex` is the song-wide number. Both are known here and
 		// nowhere downstream, so they are written down rather than reconstructed later.
-		const auto addTrack = [&result, &device, deviceIndex] (int channelIndex,
+		const auto addTrack = [&result, &device, deviceIndex, &chipIndexById] (int channelIndex,
 																 const juce::String& name,
 																 bool trackIsolatable,
 																 playback::DeviceId sourceId,
@@ -687,6 +700,10 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 			track.sourceDeviceType = sourceType;
 			track.name = name;
 			track.groupName = trackGroup;
+			// `device` is always the head here, including for linked voice sets: they belong to
+			// the head's chip card entry (design doc §4.6).
+			const auto chipIt = chipIndexById.find (device.id);
+			track.chipIndex = chipIt != chipIndexById.end () ? chipIt->second : -1;
 			// **Capability belongs to the source device, not to the head.** A linked YMF262 has
 			// its own 18+5 plan; asking the parent's 24-voice plan about channel 24 answered
 			// "unavailable" and would have left every FM row out of the MIDI grid.

@@ -70,6 +70,39 @@ constexpr bool rangeHints = true;
 
 } // namespace keyboard
 
+namespace scope
+{
+
+/** The Oscilloscope page's preferences.
+
+	They live here with every other default because the store, the settings page and the ring
+	sizing all read the same bounds: `ringCapacityFor()` uses `maxWindowMs` so the capture buffer
+	covers the largest window the page can select, not the default one.
+*/
+
+/** Grid columns: 0 = automatic, 1..5 fixed. */
+constexpr int minColumns = 0;
+constexpr int maxColumns = 5;
+constexpr int defaultColumns = 0;
+
+/** Display window, in milliseconds. 33 ms is FamiStudio's two-frame default at 60 Hz. */
+constexpr int minWindowMs = 10;
+constexpr int maxWindowMs = 100;
+constexpr int windowStepMs = 1;
+constexpr int defaultWindowMs = 33;
+
+/** How often the oscilloscope redraws, in hertz. Independent of the keyboard/mixer rate. */
+constexpr int minRefreshHz = 10;
+constexpr int maxRefreshHz = 60;
+constexpr int refreshStepHz = 1;
+constexpr int defaultRefreshHz = 30;
+
+/** Display-only preferences: neither touches the audio path or the mixer (D5/D6). */
+constexpr bool removeDc = true;
+constexpr bool normalise = true;
+
+} // namespace scope
+
 namespace view
 {
 
