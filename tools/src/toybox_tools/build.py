@@ -178,17 +178,16 @@ def _windows_kits_root() -> str:
 
 
 def _augment_windows_sdk_environment(target_arch: str) -> None:
-    """Add the Windows SDK include/lib directories when vcvars left them out.
+    """Add the Windows SDK directories when vcvars left them out.
 
     vcvars*.bat discovers the SDK through reg.exe. In a restricted shell (or when reg.exe is
     blocked) it still returns success but leaves INCLUDE with only the MSVC directories, and cl
     then fails on crtdbg.h / stddef.h. The KitsRoot10 registry value and the versioned Include /
-    Lib directories are enough to restore what vcvars would have appended.
+    Lib directories are enough to restore what vcvars would have appended. The SDK's tool bin
+    directory (rc.exe, mt.exe) is also missing from PATH for the same reason, which only shows up
+    on a fresh configure when CMake detects the resource compiler - so it is added unconditionally,
+    even when INCLUDE already looks complete.
     """
-    include_value = os.environ.get("INCLUDE", "")
-    if any((Path(entry) / "crtdbg.h").is_file() for entry in include_value.split(";") if entry):
-        return
-
     kits_root = _windows_kits_root()
     if not kits_root:
         return
@@ -208,6 +207,16 @@ def _augment_windows_sdk_environment(target_arch: str) -> None:
         return
 
     version = versions[-1]
+
+    bin_dir = Path(kits_root) / "bin" / version / target_arch
+    path_entries = [entry for entry in os.environ.get("PATH", "").split(os.pathsep) if entry]
+    if bin_dir.is_dir() and not any(Path(entry) == bin_dir for entry in path_entries):
+        os.environ["PATH"] = os.pathsep.join([str(bin_dir), *path_entries])
+
+    include_value = os.environ.get("INCLUDE", "")
+    if any((Path(entry) / "crtdbg.h").is_file() for entry in include_value.split(";") if entry):
+        return
+
     include_dirs = [
         str(include_root / version / name)
         for name in ("ucrt", "shared", "um", "winrt", "cppwinrt")

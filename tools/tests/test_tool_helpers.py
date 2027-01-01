@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 
 import pytest
 
@@ -28,6 +29,33 @@ def test_repo_root_contains_cmake_and_assets() -> None:
 )
 def test_parse_proxy_endpoint(text: str, expected: tuple[str, int] | None) -> None:
     assert build.parse_proxy_endpoint(text) == expected
+
+
+def test_sdk_bin_directory_is_added_to_path_even_when_include_exists(
+    tmp_path, monkeypatch
+) -> None:
+    """rc.exe lives in the SDK bin directory; vcvars can miss it when reg.exe is blocked.
+
+    CMake's fresh compiler detection needs rc.exe on PATH even when INCLUDE already has the SDK
+    headers, so the bin directory is added before the early return.
+    """
+    kits = tmp_path / "Kits"
+    version = "10.0.99999.0"
+    include_dir = tmp_path / "inc"
+    include_dir.mkdir()
+    (include_dir / "crtdbg.h").write_text("", encoding="utf-8")
+    (kits / "Include" / version / "ucrt").mkdir(parents=True)
+    (kits / "Include" / version / "ucrt" / "crtdbg.h").write_text("", encoding="utf-8")
+    bin_dir = kits / "bin" / version / "x64"
+    bin_dir.mkdir(parents=True)
+
+    monkeypatch.setattr(build, "_windows_kits_root", lambda: str(kits))
+    monkeypatch.setenv("INCLUDE", str(include_dir))
+    monkeypatch.setenv("PATH", str(tmp_path / "other"))
+
+    build._augment_windows_sdk_environment("x64")
+
+    assert str(bin_dir) in os.environ["PATH"].split(os.pathsep)
 
 
 def test_backend_isolation_check_passes_on_the_repository() -> None:
