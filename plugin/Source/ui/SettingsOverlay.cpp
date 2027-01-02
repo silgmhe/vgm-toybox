@@ -829,6 +829,10 @@ void NesSettingsPage::resized (void)
 
 void NesSettingsPage::lookAndFeelChanged (void)
 {
+	// The captions and the switch keep the LookAndFeel's primary text; the two explanation
+	// paragraphs are hints, so they take the secondary text colour like the other pages' hints.
+	mixerHint.setColour (juce::Label::textColourId, theme::secondaryText());
+	hint.setColour (juce::Label::textColourId, theme::secondaryText());
 	repaint ();
 }
 
@@ -899,6 +903,8 @@ void VgmSettingsPage::resized (void)
 
 void VgmSettingsPage::lookAndFeelChanged (void)
 {
+	// The switch keeps the LookAndFeel's primary text; the paragraph is a hint (secondary).
+	skipHint.setColour (juce::Label::textColourId, theme::secondaryText());
 	repaint ();
 }
 

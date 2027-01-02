@@ -27,10 +27,12 @@ public:
 	void paint (juce::Graphics& g) override
 	{
 		juce::AttributedString block;
-		block.setFont (getFont ());
 		block.setJustification (getJustificationType ());
-		block.setColour (findColour (juce::Label::textColourId));
-		block.append (getText ());
+
+		// Append with the font and colour in the same call. `setFont()`/`setColour()` on an empty
+		// AttributedString apply to an empty range, so the appended text kept JUCE's default
+		// black - readable in the light theme, invisible in the dark one.
+		block.append (getText (), getFont (), findColour (juce::Label::textColourId));
 
 		juce::TextLayout layout;
 		layout.createLayout (block, (float) juce::jmax (1, getWidth ()));
