@@ -1,5 +1,7 @@
 #include "SyncedComboBox.h"
 
+#include "ComboPopup.h"
+
 namespace toybox::ui
 {
 
@@ -77,7 +79,7 @@ void SyncedComboBox::showPopup ()
 	menu.showMenuAsync (juce::PopupMenu::Options ()
 							.withTargetComponent (this)
 							.withMinimumWidth (getWidth ())
-							.withStandardItemHeight (juce::jmax (18, getHeight () - 6)),
+							.withStandardItemHeight (comboPopupItemHeight (getHeight ())),
 						[safe = juce::Component::SafePointer<SyncedComboBox> (this)] (int result)
 						{
 							if (safe == nullptr)

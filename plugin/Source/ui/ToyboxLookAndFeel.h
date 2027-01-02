@@ -53,6 +53,11 @@ public:
 					   int buttonX, int buttonY, int buttonW, int buttonH, juce::ComboBox&) override;
 	juce::Font getComboBoxFont (juce::ComboBox&) override;
 	void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
+
+	/** Applies the shared compact row height (`ComboPopup.h`) to every ComboBox popup; the base
+		would take it from the closed label, which made the taller Settings selectors open 30 px
+		menu rows. */
+	juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox&, juce::Label&) override;
 	void drawLabel (juce::Graphics&, juce::Label&) override;
 
 	/** The tooltip is a floating card rather than a flat JUCE rectangle: it reserves a transparent

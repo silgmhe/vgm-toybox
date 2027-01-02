@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "ButtonPaint.h"
+#include "ComboPopup.h"
 #include "RotaryArc.h"
 #include "SoftShadow.h"
 #include "Theme.h"
@@ -411,6 +412,16 @@ void ToyboxLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& 
 	// deforms glyphs in the narrow mixer strips. At 100 % a long item gets an ellipsis instead;
 	// the mixer's output selector additionally switches to its compact form (drawLabel below).
 	label.setMinimumHorizontalScale (1.0f);
+}
+
+juce::PopupMenu::Options ToyboxLookAndFeel::getOptionsForComboBoxPopupMenu (juce::ComboBox& box,
+																			juce::Label& label)
+{
+	// The base takes the popup row height from the closed label (box height - 2 in this LookAndFeel),
+	// so a 32 px Settings ComboBox opened 30 px menu rows while SyncedComboBox's selectors opened
+	// 18-24 px ones. Both paths now use comboPopupItemHeight().
+	return juce::LookAndFeel_V4::getOptionsForComboBoxPopupMenu (box, label)
+		.withStandardItemHeight (comboPopupItemHeight (box.getHeight ()));
 }
 
 void ToyboxLookAndFeel::drawLabel (juce::Graphics& g, juce::Label& label)

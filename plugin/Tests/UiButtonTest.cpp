@@ -34,6 +34,7 @@
 #include "ui/ButtonPaint.h"
 #include "ui/ChannelGlyphs.h"
 #include "ui/ChannelNameLayout.h"
+#include "ui/ComboPopup.h"
 #include "ui/ContentSlot.h"
 #include "ui/KeyboardLayout.h"
 #include "ui/KeyboardRowPaint.h"
@@ -1085,6 +1086,20 @@ void checkMixerContrast (void)
 	theme::setTheme (theme::Id::light);
 }
 
+/** **Every ComboBox popup row follows one height rule** (`ComboPopup.h`): 6 px shorter than the
+	control with an 18 px floor. The Settings selectors (32/28/26/24 px) drop from the JUCE default
+	of box height - 2 (30/26/24/22) to the same compact rows as the SyncedComboBox selectors. */
+void checkComboPopupHeight (void)
+{
+	check (comboPopupItemHeight (32) == 26, "a 32 px ComboBox opens 26 px popup rows");
+	check (comboPopupItemHeight (30) == 24, "a 30 px ComboBox opens 24 px popup rows");
+	check (comboPopupItemHeight (28) == 22, "a 28 px ComboBox opens 22 px popup rows");
+	check (comboPopupItemHeight (26) == 20, "a 26 px ComboBox opens 20 px popup rows");
+	check (comboPopupItemHeight (24) == 18, "a 24 px ComboBox opens 18 px popup rows");
+	check (comboPopupItemHeight (22) == 18 && comboPopupItemHeight (16) == 18,
+		   "the popup row height has an 18 px floor");
+}
+
 /** **The redraw rate follows the view** (D10): the oscilloscope reads `scope.refreshHz`, the mixer
 	and the keyboard share `keyboard.refreshHz`. Split out of `ContentSlot` so the selection is
 	asserted without a Timer or a message loop. */
@@ -1175,6 +1190,7 @@ int main()
 	checkPeakHold();
 	checkRotaryArc();
 	checkMixerContrast();
+	checkComboPopupHeight();
 	checkViewRefreshRate();
 	checkTitleBarStyle();
 	renderChannelGlyphSheet();
