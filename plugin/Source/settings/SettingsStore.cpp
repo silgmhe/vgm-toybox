@@ -45,6 +45,9 @@ namespace
 	/** The keyboard/mixer redraw rate. Absent means `settings::keyboard::defaultRefreshHz`. */
 	constexpr const char* kRefreshHzKey = "keyboard.refreshHz";
 
+	/** The Keyboard page's channel colour mode. Absent means `settings::color::defaultMode`. */
+	constexpr const char* kKeyboardColorModeKey = "keyboard.colorMode";
+
 	// The Oscilloscope page's display preferences (design doc §4.9). They are application-level,
 	// like the theme: how the scope draws, not part of a project.
 	constexpr const char* kScopeColumnsKey = "scope.columns";
@@ -424,6 +427,23 @@ void SettingsStore::setKeyboardRefreshHz (int hz)
 	{
 		storeNumericPreference (*setting, hz);
 	}
+}
+
+playback::ColorMode SettingsStore::getKeyboardColorMode (void) const
+{
+	return colorModeFromString (file != nullptr ? file->getValue (kKeyboardColorModeKey)
+												 : juce::String());
+}
+
+void SettingsStore::setKeyboardColorMode (playback::ColorMode mode)
+{
+	if (file == nullptr || mode == getKeyboardColorMode())
+	{
+		return;
+	}
+
+	file->setValue (kKeyboardColorModeKey, toString (mode));
+	commitStoredChange();
 }
 
 // --- the Oscilloscope page's display preferences --------------------------------------------
@@ -1153,9 +1173,9 @@ SettingsStore::FontMode SettingsStore::fontModeFromString (const juce::String& t
 
 namespace
 {
-	// One table per oscilloscope enum drives both directions (file <-> enum), so a spelling
-	// cannot be updated in `toString` but forgotten in `*FromString`. The first entry is the
-	// default: empty, unknown and out-of-range values read back as it.
+	// One table per enumerated preference drives both directions (file <-> enum), so a spelling
+	// cannot be updated in `toString` but forgotten in `*FromString`. Unknown/empty values fall
+	// back to the default each caller passes in (`peak`, `settings::color::defaultMode`, `zero`).
 	struct TriggerName { playback::scope::TriggerMode mode; const char* spelling; };
 	constexpr TriggerName kTriggerNames[]
 	{
@@ -1164,10 +1184,12 @@ namespace
 		{ playback::scope::TriggerMode::off,    "off" },
 	};
 
+	/** Shared by the oscilloscope (`scope.colorMode`) and the keyboard (`keyboard.colorMode`);
+		the default is `settings::color::defaultMode`, not a second literal here. */
 	struct ColorModeName { playback::ColorMode mode; const char* spelling; };
 	constexpr ColorModeName kColorModeNames[]
 	{
-		// `track` is the default: one colour per channel reads more clearly than seven family hues.
+		// `track` reads more clearly than seven family hues and is the shared default.
 		{ playback::ColorMode::track,  "track" },
 		{ playback::ColorMode::family, "family" },
 		{ playback::ColorMode::chip,   "chip" },

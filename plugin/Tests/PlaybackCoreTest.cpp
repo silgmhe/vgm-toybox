@@ -1130,8 +1130,12 @@ int main (int /*argc*/, char* /*argv*/[])
 			   "scope.windowMs defaults to 33 ms");
 		check (settings.getScopeTrigger() == toybox::playback::scope::TriggerMode::peak,
 			   "scope.trigger defaults to peak");
-		check (settings.getScopeColorMode() == toybox::playback::ColorMode::track,
+		check (settings.getScopeColorMode() == toybox::playback::ColorMode::track
+				   && settings.getScopeColorMode() == color::defaultMode,
 			   "scope.colorMode defaults to one colour per channel (track)");
+		check (settings.getKeyboardColorMode() == color::defaultMode
+				   && color::defaultMode == toybox::playback::ColorMode::track,
+			   "keyboard.colorMode defaults to the same shared mode (track)");
 		check (settings.getScopeRefreshHz() == scope::defaultRefreshHz,
 			   "scope.refreshHz defaults to 30 Hz");
 		check (settings.getScopeRemoveDc(), "scope.removeDc defaults on");
@@ -1218,6 +1222,27 @@ int main (int /*argc*/, char* /*argv*/[])
 		check (settings.getScopeColorMode() == toybox::playback::ColorMode::track,
 			   "scope.colorMode round-trips");
 
+		// The keyboard has its own colour mode (design doc D2): every value round-trips, reaches
+		// the file under keyboard.colorMode, and neither setting moves when the other changes.
+		for (const auto mode : { toybox::playback::ColorMode::family,
+								 toybox::playback::ColorMode::chip,
+								 toybox::playback::ColorMode::single,
+								 toybox::playback::ColorMode::track })
+		{
+			settings.setKeyboardColorMode (mode);
+			check (settings.getKeyboardColorMode() == mode, "keyboard.colorMode round-trips every mode");
+			check (settings.getScopeColorMode() == toybox::playback::ColorMode::track,
+				   "changing keyboard.colorMode leaves scope.colorMode alone");
+		}
+
+		settings.setKeyboardColorMode (toybox::playback::ColorMode::chip);
+		check (toybox::settings::SettingsStore::settingsFile().loadFileAsString().contains ("keyboard.colorMode"),
+			   "keyboard.colorMode reaches the file under its own key");
+		settings.setScopeColorMode (toybox::playback::ColorMode::family);
+		check (settings.getScopeColorMode() == toybox::playback::ColorMode::family
+				   && settings.getKeyboardColorMode() == toybox::playback::ColorMode::chip,
+			   "changing scope.colorMode leaves keyboard.colorMode alone");
+
 		settings.setScopeRemoveDc (false);
 		check (! settings.getScopeRemoveDc(), "scope.removeDc round-trips");
 		settings.setScopeNormalise (true);
@@ -1282,8 +1307,11 @@ int main (int /*argc*/, char* /*argv*/[])
 				   && Settings::colorModeFromString ("track") == ColorMode::track
 				   && Settings::colorModeFromString ("family") == ColorMode::family,
 			   "every stored colour-mode spelling reads back");
-		check (Settings::colorModeFromString ("something else") == ColorMode::track,
-			   "an unknown colour mode falls back to one colour per channel (track)");
+		check (Settings::colorModeFromString ("something else") == toybox::settings::color::defaultMode
+				   && Settings::colorModeFromString ("") == toybox::settings::color::defaultMode,
+			   "an unknown or empty colour mode falls back to the shared default (track)");
+		check (Settings::toString (toybox::settings::color::defaultMode) == "track",
+			   "the shared colour-mode default still writes the track spelling");
 		check (Settings::toString (ColorMode::chip) == "chip"
 				   && Settings::toString (ColorMode::single) == "single"
 				   && Settings::toString (ColorMode::track) == "track"
@@ -1314,6 +1342,7 @@ int main (int /*argc*/, char* /*argv*/[])
 				   "<PROPERTIES>\n"
 				   "  <VALUE name=\"scope.trigger\" val=\"bogus\"/>\n"
 				   "  <VALUE name=\"scope.colorMode\" val=\"bogus\"/>\n"
+				   "  <VALUE name=\"keyboard.colorMode\" val=\"bogus\"/>\n"
 				   "  <VALUE name=\"scope.columns\" val=\"99\"/>\n"
 				   "  <VALUE name=\"scope.windowMs\" val=\"999\"/>\n"
 				   "  <VALUE name=\"scope.refreshHz\" val=\"1\"/>\n"
@@ -1327,8 +1356,11 @@ int main (int /*argc*/, char* /*argv*/[])
 			   "a hand-written file with invalid oscilloscope values can be put there");
 		check (settings.reload(), "and it loads");
 		check (settings.getScopeTrigger() == TriggerMode::peak
-				   && settings.getScopeColorMode() == ColorMode::track,
+				   && settings.getScopeColorMode() == ColorMode::track
+				   && settings.getKeyboardColorMode() == ColorMode::track,
 			   "invalid stored enum spellings fall back to peak and track");
+		check (settings.getKeyboardColorMode() == toybox::settings::color::defaultMode,
+			   "an invalid stored keyboard colour mode falls back to the shared default");
 		check (settings.getScopeMutedDisplay() == toybox::playback::scope::MutedDisplayMode::zero,
 			   "an invalid stored muted-display spelling falls back to zero");
 		check (settings.getScopeColumns() == toybox::settings::scope::maxColumns
@@ -1343,6 +1375,9 @@ int main (int /*argc*/, char* /*argv*/[])
 	}
 
 	check (settings.resetToDefaults(), "the scope checks leave the store at its defaults");
+	check (settings.getKeyboardColorMode() == toybox::settings::color::defaultMode
+			   && settings.getScopeColorMode() == toybox::settings::color::defaultMode,
+		   "resetToDefaults puts both colour modes back to the shared default");
 
 	// The oscilloscope's new keys are complete in both built-in packs. Switching to Simplified
 	// Chinese must leave zero English keys missing (the count the Language page reports), and

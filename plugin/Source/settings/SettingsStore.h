@@ -270,6 +270,16 @@ public:
 	/** Stores it, writes it, and tells every listener. */
 	void setKeyboardRefreshHz (int hz);
 
+	/** **The Keyboard page's channel colour mode** (`keyboard.colorMode`): which source picks
+		each row's colour from the shared 32-colour palette. Independent of `scope.colorMode`;
+		only affects the drawing, never the audio or the mixer. The default lives in
+		`SettingsDefaults.h` (`settings::color::defaultMode`) and invalid values fall back to it.
+	*/
+	playback::ColorMode getKeyboardColorMode (void) const;
+
+	/** Stores it, writes it, and tells every listener. */
+	void setKeyboardColorMode (playback::ColorMode mode);
+
 	/** **The Oscilloscope page's display preferences** - application-level, written to
 		settings.xml, never part of a project. The defaults and bounds live in
 		`SettingsDefaults.h` (`settings::scope`); the setters clamp and ignore invalid values.
@@ -298,8 +308,9 @@ public:
 	playback::scope::MutedDisplayMode getScopeMutedDisplay (void) const;
 	void setScopeMutedDisplay (playback::scope::MutedDisplayMode mode);
 
-	/** The spellings the file uses for the three oscilloscope enums; anything else reads back as
-		the default (`peak` / `track` / `zero`), like `themeModeFromString` above. */
+	/** The spellings the file uses for the three enumerated display preferences; anything else
+		reads back as the default (`peak` / `settings::color::defaultMode` / `zero`), like
+		`themeModeFromString` above. */
 	static juce::String toString (playback::scope::TriggerMode mode);
 	static playback::scope::TriggerMode triggerModeFromString (const juce::String& text);
 	static juce::String toString (playback::ColorMode mode);
