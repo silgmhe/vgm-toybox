@@ -1,0 +1,1567 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VGMToybox · 混音台峰值线 / 32 色 / 声像弧 UI/UE 原型</title>
+<style>
+	* { box-sizing: border-box; }
+	html, body {
+		margin: 0; height: 100%; background: #0d1015; color: #d6dce6;
+		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+		-webkit-font-smoothing: antialiased; overflow: hidden;
+	}
+	button, select, input { font-family: inherit; }
+	[hidden] { display: none !important; }
+
+	.prototype-layout { display: flex; width: 100%; height: 100%; }
+	.stage { flex: 1; min-width: 0; padding: 14px; display: flex; }
+	.inspector { flex: none; width: 286px; border-left: 1px solid #252b35; background: #11151c; overflow-y: auto; padding: 12px 14px; font-size: 11.5px; color: #c3cbd8; }
+	.inspector.hidden { display: none; }
+	.inspector-show {
+		position: fixed; right: 12px; top: 12px; z-index: 40; height: 28px; padding: 0 10px;
+		border-radius: 7px; border: 1px solid #2c3543; background: #1a202a; color: #dfe7f2;
+		font-size: 11px; cursor: pointer;
+	}
+	.inspector-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+	.inspector-title { font-weight: 700; font-size: 12.5px; letter-spacing: 0.04em; color: #e6edf7; }
+	.inspector-note { font-size: 10.5px; line-height: 1.55; color: #7c8799; margin-bottom: 10px; }
+	.inspector-foot { margin-top: 12px; font-size: 10px; line-height: 1.5; color: #66707e; }
+	.ctrl { margin: 10px 0 0; }
+	.ctrl-label { font-size: 10.5px; font-weight: 600; color: #8e99ab; margin-bottom: 5px; letter-spacing: 0.02em; }
+	.ctrl-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+	.ctrl-seg button {
+		border: 1px solid #2c3543; background: #1a202a; color: #c3cbd8; border-radius: 6px;
+		padding: 4px 8px; font-size: 10.5px; cursor: pointer;
+	}
+	.ctrl-seg button.active { background: #2563a8; border-color: #4c8ee0; color: #fff; }
+	.ctrl-row { display: flex; align-items: center; gap: 8px; }
+	.ctrl-range { width: 100%; accent-color: #61afef; }
+	.ctrl-readout { font-variant-numeric: tabular-nums; color: #dfe7f2; min-width: 54px; text-align: right; }
+	.side-btn { border: 1px solid #2c3543; background: #1a202a; color: #c3cbd8; border-radius: 6px; padding: 4px 8px; font-size: 10.5px; cursor: pointer; }
+	.side-btn:hover { border-color: #4c8ee0; }
+	.side-btn.primary { background: #2563a8; border-color: #4c8ee0; color: #fff; }
+	.inspector .btn { width: 100%; margin-top: 8px; height: 28px; border-radius: 7px; border: 1px solid #2c3543; background: #1a202a; color: #dfe7f2; cursor: pointer; font-size: 11px; }
+	.inspector .btn:hover { border-color: #4c8ee0; }
+	.inspector .btn.primary { background: #2563a8; border-color: #4c8ee0; }
+	.inspector .btn-row { display: flex; gap: 6px; margin-top: 8px; }
+	.inspector .btn-row .btn { margin-top: 0; }
+	.inspector .switch-dark { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
+	.inspector .switch-dark input { accent-color: #61afef; }
+	.inspector code { color: #9fc7f5; font-size: 10px; }
+
+	/* ============================== app shell ============================== */
+	.app-window {
+		flex: 1; min-width: 0; height: 100%;
+		display: flex; flex-direction: column; position: relative;
+		background: linear-gradient(180deg, var(--window-top), var(--window-bottom));
+		color: var(--primary-text);
+		border-radius: 12px; overflow: hidden;
+		box-shadow: 0 18px 50px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.35);
+	}
+	.app-window[data-theme="light"] {
+		--window-top: #f9f9fc; --window-bottom: #ecedf2;
+		--card: #ffffff; --card-border: #e6e6ec; --border: #d7d7dd;
+		--primary-text: #1d1d1f; --secondary-text: #74747a;
+		--accent: #0a84ff; --on-accent: #ffffff;
+		--track: #dcdce2; --strip-bg: #f3f3f6;
+		--mute: #e5484d; --solo: #f5c518; --error: #d70015;
+		--meter-low: #34c759; --meter-mid: #ffcc00; --meter-high: #ff3b30;
+		--button: #ffffff; --button-hairline: #d0d0d8;
+		--control-face-top: #ffffff; --control-face-bottom: #e6e6ec;
+		--control-edge: #c5c5cb; --control-groove: #8e8e96;
+		--card-shadow: 0 1px 2px rgba(17, 17, 26, 0.05), 0 8px 20px rgba(17, 17, 26, 0.06);
+		--card-key-shadow: 0 1px 4px rgba(17, 17, 26, 0.12);
+		--select-bg: #ffffff; --select-border: #c5c5cb;
+		--shadow-tint: rgba(0, 0, 0, 0.28);
+	}
+	.app-window[data-theme="dark"] {
+		--window-top: #262a32; --window-bottom: #1a1e24;
+		--card: #2c313a; --card-border: #3e4451; --border: #181a1f;
+		--primary-text: #abb2bf; --secondary-text: #7f848e;
+		--accent: #61afef; --on-accent: #1b1f26;
+		--track: #3e4451; --strip-bg: #313741;
+		--mute: #e06c75; --solo: #e5c07b; --error: #e06c75;
+		--meter-low: #98c379; --meter-mid: #e5c07b; --meter-high: #e06c75;
+		--button: #353b45; --button-hairline: #4b5263;
+		--control-face-top: #4b5263; --control-face-bottom: #373d47;
+		--control-edge: #20242b; --control-groove: #20242b;
+		--card-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 10px 24px rgba(0, 0, 0, 0.22);
+		--card-key-shadow: 0 1px 4px rgba(0, 0, 0, 0.30);
+		--select-bg: #232831; --select-border: #3e4451;
+		--shadow-tint: rgba(0, 0, 0, 0.35);
+	}
+
+	.topbar {
+		flex: none; height: 38px; display: flex; align-items: center; justify-content: space-between;
+		gap: 12px; padding: 0 12px 0 14px; border-bottom: 1px solid var(--card-border);
+		background: color-mix(in srgb, var(--card) 45%, transparent); user-select: none;
+	}
+	.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+	.brand-mark {
+		width: 18px; height: 18px; border-radius: 5px; display: inline-grid; place-items: center;
+		background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 800;
+	}
+	.brand-sep { color: var(--secondary-text); font-weight: 400; }
+	.brand-crumb { color: var(--secondary-text); font-weight: 500; font-size: 12px; }
+	.top-actions { display: flex; align-items: center; gap: 6px; }
+	.top-btn {
+		height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--button-hairline);
+		background: var(--button); color: var(--primary-text); font-size: 11.5px; cursor: pointer;
+		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16); white-space: nowrap;
+	}
+	.top-btn:hover { border-color: var(--accent); }
+	.top-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+	.workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 14px; }
+	.card {
+		background: var(--card); border: 1px solid var(--card-border);
+		border-radius: 10px; box-shadow: var(--card-shadow);
+	}
+	.song-info {
+		flex: none; padding: 9px 14px 8px; display: flex; flex-direction: column; gap: 2px; justify-content: center;
+	}
+	.song-title { font-size: 16px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+	.song-meta { font-size: 11px; color: var(--secondary-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+	.chips-card { flex: none; padding: 7px 14px 8px; display: flex; align-items: center; gap: 10px; }
+	.chips-head {
+		font-size: 9.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+		color: var(--secondary-text); flex: none;
+	}
+	.chips-list { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+	.chip-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--primary-text); user-select: none; }
+	.chip-check input {
+		appearance: none; -webkit-appearance: none; width: 13px; height: 13px; margin: 0; flex: none;
+		border-radius: 3px; border: 1px solid var(--button-hairline); background: var(--button);
+		display: inline-grid; place-content: center; pointer-events: none;
+	}
+	.chip-check input:checked { background: var(--accent); border-color: var(--accent); }
+	.chip-check input:checked::before {
+		content: ""; width: 7px; height: 4px;
+		border-left: 1.7px solid var(--on-accent); border-bottom: 1.7px solid var(--on-accent);
+		transform: rotate(-45deg) translate(0.5px, -1px);
+	}
+
+	/* ============================== mixer card ============================== */
+	.mixer-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 14px 12px; }
+	.mixer-head { flex: none; height: 30px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+	.mixer-title { margin: 0; font-size: 14px; font-weight: 700; white-space: nowrap; }
+	.mixer-legend { display: flex; align-items: center; gap: 12px; font-size: 10.5px; color: var(--secondary-text); }
+	.mixer-legend .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+	.mixer-body { flex: 1; min-height: 0; display: flex; gap: 10px; }
+	.mixer-rows { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }
+	.master-col { flex: 0 0 88px; display: flex; flex-direction: column; }
+	.master-col .strip { flex: none; min-height: 250px; }
+
+	.group-block { display: flex; flex-direction: column; gap: 2px; }
+	.group-head {
+		height: 16px; display: flex; align-items: baseline; gap: 8px; padding: 0 2px;
+		font-size: 10px; color: var(--secondary-text); white-space: nowrap;
+	}
+	.group-name { font-weight: 700; letter-spacing: 0.04em; color: var(--primary-text); }
+	.group-count { opacity: 0.8; }
+	.strip-row { display: flex; gap: 6px; align-items: stretch; }
+
+	.strip {
+		width: 88px; flex: 0 0 88px; height: 250px; padding: 6px; border-radius: 6px;
+		background: var(--strip-bg); border: 1px solid var(--card-border);
+		display: flex; flex-direction: column; gap: 3px; user-select: none;
+	}
+	.strip-name {
+		height: 20px; flex: none; display: flex; align-items: center; justify-content: center; gap: 3px;
+		font-size: 10.5px; font-weight: 700; color: var(--primary-text);
+		white-space: nowrap; overflow: hidden;
+	}
+	.strip-name svg { flex: none; opacity: 0.75; }
+	.knob-row { height: 30px; flex: none; display: flex; align-items: center; justify-content: center; }
+	.knob { width: 28px; height: 28px; cursor: ns-resize; touch-action: none; filter: drop-shadow(0 1px 1.5px var(--shadow-tint)); }
+	.knob svg { display: block; width: 100%; height: 100%; overflow: visible; }
+	.knob-tick { stroke: var(--secondary-text); stroke-width: 1; stroke-linecap: round; opacity: 0.7; }
+	.knob-arc { fill: none; stroke: var(--strip-colour); stroke-width: 2.6; stroke-linecap: round; }
+	.knob-face { fill: var(--control-face-top); stroke: var(--control-edge); stroke-width: 1; }
+	.knob-pointer { stroke: var(--primary-text); stroke-width: 1.7; stroke-linecap: round; }
+	.knob-spacer { height: 30px; flex: none; }
+
+	.strip-main { flex: 1; min-height: 0; display: flex; gap: 3px; align-items: stretch; padding-top: 1px; }
+	.meter-area { width: 15px; flex: none; display: flex; gap: 3px; align-items: stretch; cursor: pointer; position: relative; }
+	.meter-bar {
+		width: 6px; position: relative; background: var(--track); border-radius: 1.5px; overflow: visible;
+	}
+	.meter-fill {
+		position: absolute; left: 0; right: 0; bottom: 0; border-radius: 1.5px;
+		height: calc(var(--pos) * 100%);
+		background: linear-gradient(to top,
+			var(--meter-low) 0%, var(--meter-low) 63.64%,
+			var(--meter-mid) 81.82%, var(--meter-high) 90.91%, var(--meter-high) 100%);
+		background-size: 100% var(--bar-h, 120px);
+		background-position: bottom;
+		background-repeat: no-repeat;
+	}
+	.peak-line {
+		position: absolute; left: 0; right: 0; height: 1.5px; border-radius: 1px;
+		background: var(--primary-text); opacity: 0.68;
+		bottom: 0;
+		display: none; pointer-events: none;
+	}
+	.peak-line.on { display: block; }
+	.peak-line.warn { background: var(--peak-warn); }
+	.meter-area:hover .meter-bar { box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-text) 28%, transparent); }
+
+	.scale { width: 16px; flex: none; position: relative; font-size: 7.5px; color: var(--secondary-text); }
+	.scale-item {
+		position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 1px;
+		bottom: calc(var(--pos) * 100%); transform: translateY(50%); line-height: 1;
+	}
+	.scale-item i { display: block; width: 5px; height: 1px; background: currentColor; opacity: 0.55; flex: none; }
+	.scale-item.zero { color: var(--primary-text); font-weight: 700; }
+	.scale-item.zero i { opacity: 0.75; }
+
+	.fader { flex: 1; min-width: 24px; position: relative; cursor: ns-resize; touch-action: none; }
+	.fader-rail { position: absolute; left: 50%; top: 7px; bottom: 7px; width: 28px; transform: translateX(-50%); }
+	.fader-groove { position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; transform: translateX(-50%); background: var(--track); border-radius: 2px; }
+	.fader-fill { position: absolute; left: 50%; bottom: 0; width: 4px; transform: translateX(-50%); height: calc(var(--gain-pos) * 100%); background: var(--strip-colour); border-radius: 2px; }
+	.fader-cap {
+		position: absolute; left: 50%; bottom: calc(var(--gain-pos) * 100%); width: 15px; height: 15px;
+		transform: translate(-50%, 50%); border-radius: 3.5px;
+		background: linear-gradient(180deg, var(--control-face-top), var(--control-face-bottom));
+		border: 1px solid var(--control-edge); box-shadow: 0 1px 2px var(--shadow-tint);
+	}
+	.fader-cap::before {
+		content: ""; position: absolute; left: 4px; right: 4px; top: 50%; height: 2px; margin-top: -1px;
+		background: var(--control-groove); border-radius: 1px;
+	}
+	.fader-cap::after {
+		content: ""; position: absolute; left: 4px; right: 4px; top: 50%; height: 1px; margin-top: 1px;
+		background: rgba(255, 255, 255, 0.25); border-radius: 1px;
+	}
+
+	.ms-row { height: 22px; display: flex; gap: 3px; flex: none; }
+	.ms-btn {
+		flex: 1; border: 1px solid var(--button-hairline); border-radius: 4px; background: var(--button);
+		color: var(--secondary-text); font-size: 9.5px; font-weight: 700; cursor: pointer; padding: 0;
+		box-shadow: 0 1px 1px rgba(0, 0, 0, 0.14);
+	}
+	.ms-btn:hover { border-color: var(--primary-text); }
+	.ms-btn.mute.on { background: var(--mute); border-color: var(--mute); color: var(--on-accent); }
+	.ms-btn.solo.on { background: var(--solo); border-color: var(--solo); color: var(--primary-text); }
+	.ms-row.master .ms-btn { flex: 0 0 calc(50% - 1.5px); }
+
+	.fake-combo {
+		height: 19px; flex: none; border: 1px solid var(--button-hairline); border-radius: 4px;
+		background: var(--button); color: var(--primary-text); font-size: 8px; padding: 0 11px 0 5px;
+		display: flex; align-items: center; justify-content: space-between; white-space: nowrap; overflow: hidden;
+		position: relative;
+	}
+	.fake-combo::after {
+		content: ""; position: absolute; right: 4px; top: 50%; width: 4px; height: 4px; margin-top: -3px;
+		border-right: 1px solid var(--secondary-text); border-bottom: 1px solid var(--secondary-text);
+		transform: rotate(45deg); opacity: 0.75;
+	}
+	.fake-combo span { overflow: hidden; text-overflow: ellipsis; }
+
+	/* ============================== settings overlay ============================== */
+	.settings-overlay {
+		position: absolute; inset: 0; background: rgba(0, 0, 0, 0.42); display: flex;
+		align-items: center; justify-content: center; z-index: 20;
+	}
+	.settings-panel {
+		width: min(720px, calc(100% - 36px)); height: min(660px, calc(100% - 36px));
+		background: var(--card); border: 1px solid var(--card-border); border-radius: 12px;
+		box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42); display: flex; flex-direction: column; overflow: hidden;
+	}
+	.settings-titlebar {
+		flex: none; padding: 12px 18px 8px; font-size: 12px; font-weight: 700; color: var(--secondary-text);
+		letter-spacing: 0.06em; text-transform: uppercase;
+	}
+	.settings-body { flex: 1; min-height: 0; display: flex; padding: 0 18px; }
+	.settings-sidebar { width: 150px; flex: none; display: flex; flex-direction: column; gap: 2px; padding-right: 12px; border-right: 1px solid var(--card-border); overflow-y: auto; }
+	.settings-nav-item {
+		border: 0; background: transparent; color: var(--primary-text); text-align: left;
+		font-size: 12px; padding: 6px 8px; border-radius: 6px; cursor: pointer;
+	}
+	.settings-nav-item:hover { background: color-mix(in srgb, var(--track) 45%, transparent); }
+	.settings-nav-item.active { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-weight: 600; }
+	.settings-content { flex: 1; min-width: 0; padding: 4px 6px 8px 16px; overflow-y: auto; }
+	.settings-content h2 { margin: 0 0 5px; font-size: 16px; font-weight: 700; }
+	.settings-expl { margin: 0 0 16px; font-size: 12px; line-height: 1.5; color: var(--secondary-text); }
+	.setting-row { margin-bottom: 14px; }
+	.setting-caption { font-size: 12.5px; color: var(--primary-text); margin-bottom: 5px; display: block; }
+	.setting-control { display: flex; align-items: center; gap: 10px; }
+	.select-wrap { position: relative; display: inline-flex; }
+	.select {
+		appearance: none; -webkit-appearance: none; background: var(--select-bg); color: var(--primary-text);
+		border: 1px solid var(--select-border); border-radius: 6px; padding: 4px 26px 4px 8px; font-size: 12px;
+		height: 26px; cursor: pointer;
+	}
+	.select-wrap::after {
+		content: ""; position: absolute; right: 9px; top: 50%; width: 5px; height: 5px; margin-top: -4px;
+		border-right: 1.5px solid var(--secondary-text); border-bottom: 1.5px solid var(--secondary-text);
+		transform: rotate(45deg); pointer-events: none;
+	}
+	.settings-select { width: 220px; }
+	.slider-wrap { display: flex; align-items: center; gap: 8px; flex: 1; max-width: 340px; }
+	.range { flex: 1; accent-color: var(--accent); height: 4px; border-radius: 3px; cursor: pointer; -webkit-appearance: none; appearance: none; }
+	.range::-webkit-slider-thumb {
+		-webkit-appearance: none; width: 12px; height: 16px; border-radius: 4px;
+		background: var(--control-face-top); border: 1px solid var(--control-edge);
+		box-shadow: 0 1px 2px var(--shadow-tint);
+	}
+	.range::-moz-range-thumb {
+		width: 12px; height: 16px; border-radius: 4px;
+		background: var(--control-face-top); border: 1px solid var(--control-edge);
+	}
+	.value-box {
+		width: 78px; height: 26px; border: 1px solid var(--select-border); border-radius: 6px;
+		background: var(--select-bg); color: var(--primary-text); font-size: 11.5px;
+		display: flex; align-items: center; justify-content: flex-end; padding: 0 8px;
+		font-variant-numeric: tabular-nums;
+	}
+	.settings-hint { margin: 16px 0 0; font-size: 11.5px; line-height: 1.6; color: var(--secondary-text); max-width: 470px; }
+	.settings-placeholder { font-size: 12px; color: var(--secondary-text); padding-top: 24px; }
+	.settings-footer {
+		flex: none; padding: 10px 18px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+	}
+	.settings-footer-note { font-size: 10.5px; color: var(--secondary-text); }
+	.btn {
+		height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--button-hairline);
+		background: var(--button); color: var(--primary-text); font-size: 11.5px; cursor: pointer;
+	}
+	.btn:hover { border-color: var(--accent); }
+
+	.toast {
+		position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+		background: color-mix(in srgb, var(--card) 88%, var(--primary-text) 12%);
+		border: 1px solid var(--card-border); color: var(--primary-text);
+		font-size: 11.5px; padding: 6px 12px; border-radius: 8px; box-shadow: var(--card-shadow);
+		opacity: 0; pointer-events: none; transition: opacity 0.18s ease; z-index: 30;
+	}
+	.toast.show { opacity: 1; }
+
+	@media (prefers-reduced-motion: no-preference) {
+		.meter-fill, .peak-line { transition: none; }
+	}
+	@media (max-width: 1100px) {
+		.inspector { width: 240px; }
+		.strip { width: 78px; flex-basis: 78px; }
+		.master-col { flex-basis: 78px; }
+		.master-col .strip { width: 78px; flex-basis: 78px; }
+	}
+</style>
+</head>
+<body>
+<div class="prototype-layout">
+	<main class="stage">
+		<div class="app-window" id="appWindow" data-theme="dark" data-lang="zh" data-color-mode="track">
+			<div class="topbar">
+				<div class="brand">
+					<span class="brand-mark">V</span>
+					<span>VGM Toybox</span>
+					<span class="brand-sep">/</span>
+					<span class="brand-crumb" id="crumb"></span>
+				</div>
+				<div class="top-actions">
+					<button class="top-btn" id="openSettings" type="button"></button>
+					<button class="top-btn" id="toggleTheme" type="button"></button>
+					<button class="top-btn" id="toggleLang" type="button"></button>
+				</div>
+			</div>
+
+			<div class="workspace">
+				<div class="card song-info">
+					<div class="song-title" id="songTitle"></div>
+					<div class="song-meta" id="songMeta"></div>
+				</div>
+
+				<div class="card chips-card">
+					<div class="chips-head" id="chipsHead"></div>
+					<div class="chips-list" id="chipsList"></div>
+				</div>
+
+				<div class="card mixer-card">
+					<div class="mixer-head">
+						<h1 class="mixer-title" id="mixerTitle"></h1>
+						<div class="mixer-legend" id="mixerLegend"></div>
+					</div>
+					<div class="mixer-body">
+						<div class="mixer-rows" id="mixerRows"></div>
+						<div class="master-col" id="masterCol"></div>
+					</div>
+				</div>
+			</div>
+
+			<div class="settings-overlay" id="settingsOverlay" hidden>
+				<div class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+					<div class="settings-titlebar"><span id="settingsTitle"></span></div>
+					<div class="settings-body">
+						<nav class="settings-sidebar" id="settingsSidebar" aria-label="Settings pages"></nav>
+						<div class="settings-content">
+							<div id="mixerSettingsPage">
+								<h2 id="setMixerTitle"></h2>
+								<p class="settings-expl" id="setMixerExpl"></p>
+
+								<div class="setting-row">
+									<label class="setting-caption" for="setMixerColor" id="lblMixerColor"></label>
+									<div class="setting-control">
+										<span class="select-wrap"><select class="select settings-select" id="setMixerColor"></select></span>
+									</div>
+								</div>
+
+								<div class="setting-row">
+									<label class="setting-caption" for="setPeakHold" id="lblPeakHold"></label>
+									<div class="setting-control">
+										<div class="slider-wrap">
+											<input class="range" type="range" id="setPeakHold" min="0" max="3000" step="100">
+											<div class="value-box" id="valPeakHold"></div>
+										</div>
+									</div>
+								</div>
+
+								<div class="setting-row">
+									<label class="setting-caption" for="setPeakFall" id="lblPeakFall"></label>
+									<div class="setting-control">
+										<div class="slider-wrap">
+											<input class="range" type="range" id="setPeakFall" min="6" max="120" step="6">
+											<div class="value-box" id="valPeakFall"></div>
+										</div>
+									</div>
+								</div>
+
+								<p class="settings-hint" id="setMixerHint"></p>
+							</div>
+							<div class="settings-placeholder" id="settingsPlaceholder" hidden></div>
+						</div>
+					</div>
+					<div class="settings-footer">
+						<span class="settings-footer-note" id="settingsFooterNote"></span>
+						<button class="btn" id="settingsClose" type="button"></button>
+					</div>
+				</div>
+			</div>
+
+			<div class="toast" id="toast" role="status" aria-live="polite"></div>
+			<pre id="protoState" hidden></pre>
+		</div>
+	</main>
+
+	<aside class="inspector" id="inspector" aria-label="原型控制面板">
+		<div class="inspector-head">
+			<span class="inspector-title" id="inspectorTitle"></span>
+			<button class="side-btn" id="inspectorHide" type="button"></button>
+		</div>
+		<div class="inspector-note" id="inspectorNote"></div>
+		<div id="inspectorBody"></div>
+		<div class="inspector-foot" id="inspectorFoot"></div>
+	</aside>
+	<button class="inspector-show" id="inspectorShow" type="button" hidden></button>
+</div>
+
+<script>
+(function () {
+	'use strict';
+
+	// ======================================================================
+	// Palette values match plugin/Source/ui/Theme.cpp (both themes).
+	// channelColors[32] is the shared oscilloscope/keyboard/mixer palette:
+	// slots 0..6 are ChannelFamily pulse/triangle/saw/noise/fm/wavetable/pcm;
+	// single uses slot 0; chip/track wrap modulo 32.
+	// ======================================================================
+	const PALETTES = {
+		light: {
+			card: '#ffffff', border: '#d7d7dd', cardBorder: '#e6e6ec', track: '#dcdce2',
+			primaryText: '#1d1d1f', secondaryText: '#74747a',
+			accent: '#0a84ff', onAccent: '#ffffff',
+			meterLow: '#34c759', meterMid: '#ffcc00', meterHigh: '#ff3b30',
+			channel: [
+				'#1d6fe8', '#1e9a62', '#9a7b00', '#d23f57', '#7a57e8', '#0e8a9e', '#c25b1a', '#833e21',
+				'#1d9a67', '#9529a3', '#76891a', '#255f93', '#ab2142', '#218326', '#481d9a', '#a37629',
+				'#1a8981', '#93257b', '#65ab21', '#213483', '#9a291d', '#29a358', '#651a89', '#938f25',
+				'#2187ab', '#83214c', '#319a1d', '#3929a3', '#894a1a', '#259374', '#ab21aa', '#658321',
+			],
+		},
+		dark: {
+			card: '#2c313a', border: '#181a1f', cardBorder: '#3e4451', track: '#3e4451',
+			primaryText: '#abb2bf', secondaryText: '#7f848e',
+			accent: '#61afef', onAccent: '#1b1f26',
+			meterLow: '#98c379', meterMid: '#e5c07b', meterHigh: '#e06c75',
+			channel: [
+				'#61afef', '#98c379', '#e5c07b', '#e06c75', '#c678dd', '#56b6c2', '#d19a66', '#de9e54',
+				'#5fe7cf', '#e576d8', '#a7e44e', '#658ae2', '#ea7172', '#54de7b', '#ae5fe7', '#e5d676',
+				'#4ecce4', '#e265a9', '#90ea71', '#5854de', '#e78c5f', '#76e5bb', '#d74ee4', '#c8e265',
+				'#71aeea', '#de5471', '#5fe76a', '#9f76e5', '#e4b14e', '#65e2dc', '#ea71cc', '#94de54',
+			],
+		},
+	};
+
+	// Colour maths mirrors theme::contrastRatio / theme::readableColor (Theme.cpp).
+	function hexToRgb(hex) {
+		const v = hex.replace('#', '');
+		return [parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16)];
+	}
+	function rgbToHex(rgb) {
+		return '#' + rgb.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+	}
+	function mixColor(a, b, t) {
+		const ca = hexToRgb(a), cb = hexToRgb(b);
+		return rgbToHex(ca.map((v, i) => v + (cb[i] - v) * t));
+	}
+	function channelLum(hex) {
+		const [r, g, b] = hexToRgb(hex).map((v) => {
+			const c = v / 255;
+			return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+		});
+		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	}
+	function contrastRatio(a, b) {
+		const la = channelLum(a), lb = channelLum(b);
+		const hi = Math.max(la, lb), lo = Math.min(la, lb);
+		return (hi + 0.05) / (lo + 0.05);
+	}
+	function readableColor(base, background, minRatio) {
+		if (contrastRatio(base, background) >= minRatio - 1e-9) { return base; }
+		const p = palette();
+		const target = contrastRatio(p.primaryText, background) >= contrastRatio(p.onAccent, background)
+			? p.primaryText : p.onAccent;
+		let lo = 0, hi = 1, best = target;
+		for (let i = 0; i < 24; i++) {
+			const mid = (lo + hi) / 2;
+			const candidate = mixColor(base, target, mid);
+			if (contrastRatio(candidate, background) >= minRatio) { best = candidate; hi = mid; }
+			else { lo = mid; }
+		}
+		return best;
+	}
+
+	const palette = () => PALETTES[state.theme];
+
+	// dB meter scale mirrors plugin/Source/ui/MeterScale.h.
+	const MIN_DB = -60, MAX_DB = 6;
+	const dbToPos = (db) => Math.max(0, Math.min(1, (db - MIN_DB) / (MAX_DB - MIN_DB)));
+	const levelToPos = (level) => (level > 0 ? dbToPos(20 * Math.log10(level)) : 0);
+	const posToDb = (pos) => MIN_DB + Math.max(0, Math.min(1, pos)) * (MAX_DB - MIN_DB);
+	const posToLevel = (pos) => Math.pow(10, posToDb(pos) / 20);
+
+	// Peak-hold state machine mirrors ui/MeterPeak.h (design §4.1).
+	function stepPeakHold(hold, current, elapsedMs) {
+		if (!state.playing) { hold.held = 0; hold.remaining = 0; return; }
+		current = Math.max(0, current);
+		if (current > hold.held) {
+			hold.held = current;
+			hold.remaining = state.peakHoldMs;
+			return;
+		}
+		let dt = Math.max(0, elapsedMs);
+		if (hold.remaining > 0) {
+			const used = Math.min(hold.remaining, dt);
+			hold.remaining -= used;
+			dt -= used;
+		}
+		if (dt > 0 && hold.held > 0) {
+			let db = 20 * Math.log10(Math.max(hold.held, 1e-9));
+			db -= state.peakFallDbPerSec * dt / 1000;
+			hold.held = db <= MIN_DB ? 0 : Math.pow(10, db / 20);
+		}
+		if (hold.held < current) { hold.held = current; }
+	}
+
+	const FAMILY_SLOT = { pulse: 0, triangle: 1, saw: 2, noise: 3, fm: 4, wavetable: 5, pcm: 6 };
+	const GROUPS = [
+		{ name: 'VRC7', count: 6 },
+		{ name: '2A03', count: 3 },
+	];
+	const TRACKS = [
+		{ name: 'FM 1',     family: 'fm',       group: 'VRC7', chip: 0, pan: -0.20, gainDb: 0,  notes: [0.86, 0.48, 0.70, 0.42, 0.92, 0.55, 0.62, 0.50], offset: 0.0, phase: 0.2, mute: false, solo: false },
+		{ name: 'FM 2',     family: 'fm',       group: 'VRC7', chip: 0, pan:  0.25, gainDb: 0,  notes: [0.52, 0.78, 0.40, 0.62, 0.00, 0.72, 0.50, 0.66], offset: 0.4, phase: 1.1, mute: false, solo: false },
+		{ name: 'FM 3',     family: 'fm',       group: 'VRC7', chip: 0, pan:  0.00, gainDb: 0,  notes: [0.68, 0.32, 0.82, 0.36, 0.56, 0.70, 0.45, 0.60], offset: 1.1, phase: 2.0, mute: false, solo: false },
+		{ name: 'FM 4',     family: 'fm',       group: 'VRC7', chip: 0, pan:  0.55, gainDb: -3, notes: [0.00, 0.52, 0.00, 0.46, 0.00, 0.56, 0.00, 0.42], offset: 2.0, phase: 2.7, mute: false, solo: false },
+		{ name: 'FM 5',     family: 'fm',       group: 'VRC7', chip: 0, pan: -0.55, gainDb: -2, notes: [0.42, 0.00, 0.36, 0.52, 0.00, 0.42, 0.46, 0.00], offset: 2.8, phase: 3.1, mute: false, solo: false },
+		{ name: 'FM 6',     family: 'fm',       group: 'VRC7', chip: 0, pan:  0.12, gainDb: -4, notes: [0.36, 0.31, 0.26, 0.00, 0.56, 0.36, 0.31, 0.46], offset: 0.7, phase: 4.0, mute: false, solo: false },
+		{ name: 'Pulse 1',  family: 'pulse',    group: '2A03', chip: 1, pan:  0.35, gainDb: -3, notes: [0.72, 0.00, 0.56, 0.00, 0.62, 0.00, 0.50, 0.00], offset: 0.3, phase: 0.6, mute: false, solo: false },
+		{ name: 'Pulse 2',  family: 'pulse',    group: '2A03', chip: 1, pan: -0.35, gainDb: -4, notes: [0.00, 0.46, 0.00, 0.52, 0.00, 0.46, 0.00, 0.42], offset: 1.7, phase: 1.6, mute: false, solo: false },
+		{ name: 'Triangle', family: 'triangle', group: '2A03', chip: 1, pan:  0.00, gainDb: -2, notes: [0.76, 0.66, 0.70, 0.62, 0.80, 0.70, 0.66, 0.62], offset: 0.9, phase: 2.9, mute: false, solo: false },
+	];
+	const MASTER = { name: 'Master', pan: 0, gainDb: 0, mute: false };
+
+	const TEXTS = {
+		zh: {
+			pageTitle: 'VGMToybox · 混音台峰值线 / 32 色 / 声像弧 UI/UE 原型',
+			crumb: '混音器',
+			songTitle: 'VRC7 示例曲目 — 主题音乐',
+			songMeta: 'VRC7 · 2A03 · 9 轨 · 1:42',
+			chipsHead: 'CHIPS',
+			mixerTitle: '混音器',
+			legendPeak: '峰值保持线',
+			legendWarn: '超过 0 dB 警示',
+			legendColour: '轨道色（声相弧 + 推子）',
+			settings: '设置',
+			toLight: '浅色主题',
+			toDark: '深色主题',
+			english: 'English',
+			chinese: '中文',
+			settingsTitle: '设置',
+			close: '关闭',
+			settingsFooter: '设置 → 混音器（原型）',
+			settingsPages: {
+				appearance: '外观', general: '常规', language: '语言', midi: 'MIDI', nes: 'NES', vgm: 'VGM',
+				keyboard: '键盘', oscilloscope: '示波器', mixer: '混音器', fm: 'FM', export: '导出', audio: '音频',
+			},
+			placeholder: '这一页不在本次原型范围内；请查看「混音器」页。',
+			mixerPageTitle: '混音器',
+			mixerPageExpl: '混音台的轨道配色与电平表峰值保持。',
+			mixerColor: '混音台配色',
+			mixerColorTooltip: '声相弧线和推子填充使用的颜色（与示波器、键盘相同的模式）。',
+			peakHold: '峰值保持时间',
+			peakHoldTooltip: '电平表上的峰值横线到达新峰值后停留多久再开始回落（0 ms 表示立即回落）。',
+			peakFall: '峰值回落速度',
+			peakFallTooltip: '峰值横线保持结束后每秒回落的 dB 数。',
+			mixerHint: '横线记录各声道到达过的最高峰值；超过 0 dBFS 变为警示色，点击电平表可立即归零。',
+			colorFamily: '按通道类型', colorChip: '按芯片', colorSingle: '单一颜色', colorTrack: '每个通道独立颜色',
+			inspectorTitle: '原型控制',
+			inspectorNote: '切换主题、语言、配色与峰值设置，拖动声相旋钮/推子，点击电平表归零。',
+			inspectorFoot: '配色与示波器/键盘共用槽位映射；峰值线超过 0 dBFS 变为警示色。状态镜像在 <code>#protoState</code>。URL 参数：<code>?theme=light|dark</code> · <code>?lang=zh|en</code> · <code>?color=family|chip|single|track</code> · <code>?hold=1000</code> · <code>?fall=24</code> · <code>?settings=mixer</code> · <code>?contrast=off</code>',
+			ctTheme: '界面主题', ctlThemeLight: '浅色', ctlThemeDark: '深色',
+			ctLang: '语言', ctlLangZh: '中文', ctlLangEn: 'English',
+			ctMode: '混音台配色（mixer.colorMode）',
+			ctContrast: '对比度校正（3:1）',
+			ctContrastNote: '关闭后显示调色板原始槽位色，用于对比可读性校正的效果。',
+			ctPeak: '峰值保持 / 回落',
+			ctHold: '保持时间', ctFall: '回落速度',
+			ctDemo: '演示控制',
+			btnPlay: '播放', btnPause: '暂停', btnStop: '停止并归零', btnInject: '注入 +3 dB 峰值',
+			openSettings: '打开混音器设置页',
+			panHint: '拖动调整声相，双击回中',
+			faderHint: '拖动调整增益，双击回 0 dB',
+			meterHint: '点击电平表：峰值保持立即归零',
+			toastReset: '该通道峰值保持已归零',
+			toastMove: '点击电平表可重置峰值保持',
+			note: '横线 = 峰值保持；居中声相无弧；超过 0 dB 警示',
+		},
+		en: {
+			pageTitle: 'VGMToybox · Mixer peak hold / 32 colours / centred pan arc UI/UE prototype',
+			crumb: 'Mixer',
+			songTitle: 'VRC7 Demo — Main Theme',
+			songMeta: 'VRC7 · 2A03 · 9 tracks · 1:42',
+			chipsHead: 'CHIPS',
+			mixerTitle: 'Mixer',
+			legendPeak: 'Peak hold line',
+			legendWarn: 'Warning above 0 dB',
+			legendColour: 'Track colour (pan arc + fader)',
+			settings: 'Settings',
+			toLight: 'Light theme',
+			toDark: 'Dark theme',
+			english: 'English',
+			chinese: '中文',
+			settingsTitle: 'Settings',
+			close: 'Close',
+			settingsFooter: 'Settings → Mixer (prototype)',
+			settingsPages: {
+				appearance: 'Appearance', general: 'General', language: 'Language', midi: 'MIDI', nes: 'NES', vgm: 'VGM',
+				keyboard: 'Keyboard', oscilloscope: 'Oscilloscope', mixer: 'Mixer', fm: 'FM', export: 'Export', audio: 'Audio',
+			},
+			placeholder: 'This page is outside the prototype scope; open Mixer.',
+			mixerPageTitle: 'Mixer',
+			mixerPageExpl: "Mixer strip colours and the level meter's peak-hold lines.",
+			mixerColor: 'Mixer colours',
+			mixerColorTooltip: 'Colour used by the pan arc and the fader fill (the same modes as the oscilloscope and keyboard).',
+			peakHold: 'Peak hold',
+			peakHoldTooltip: 'How long a meter\'s peak line stays on a new peak before it starts to fall (0 ms falls at once).',
+			peakFall: 'Peak fall speed',
+			peakFallTooltip: 'How many decibels per second the peak line falls after the hold time ends.',
+			mixerHint: "The line marks each channel's highest peak; it turns to the warning colour above 0 dBFS, and clicking a meter resets it to zero.",
+			colorFamily: 'By channel type', colorChip: 'By chip', colorSingle: 'Single colour', colorTrack: 'One colour per channel',
+			inspectorTitle: 'Prototype controls',
+			inspectorNote: 'Switch theme, language, colour mode and peak settings; drag pan knobs/faders; click a meter to reset.',
+			inspectorFoot: 'Slots match the oscilloscope/keyboard mapping; the line turns to the warning colour above 0 dBFS. State mirrors into <code>#protoState</code>. URL params: <code>?theme=light|dark</code> · <code>?lang=zh|en</code> · <code>?color=family|chip|single|track</code> · <code>?hold=1000</code> · <code>?fall=24</code> · <code>?settings=mixer</code> · <code>?contrast=off</code>',
+			ctTheme: 'Theme', ctlThemeLight: 'Light', ctlThemeDark: 'Dark',
+			ctLang: 'Language', ctlLangZh: '中文', ctlLangEn: 'English',
+			ctMode: 'Mixer colours (mixer.colorMode)',
+			ctContrast: 'Contrast correction (3:1)',
+			ctContrastNote: 'Off shows the raw palette slot colour, to preview the readability floor.',
+			ctPeak: 'Peak hold / fall',
+			ctHold: 'Hold', ctFall: 'Fall speed',
+			ctDemo: 'Simulation controls',
+			btnPlay: 'Play', btnPause: 'Pause', btnStop: 'Stop & reset', btnInject: 'Inject +3 dB peak',
+			openSettings: 'Open Mixer settings page',
+			panHint: 'Drag to set pan, double-click to centre',
+			faderHint: 'Drag to set gain, double-click to 0 dB',
+			meterHint: 'Click a meter: peak hold resets to zero',
+			toastReset: 'Peak hold cleared for this channel',
+			toastMove: 'Click a meter to reset peak hold',
+			note: 'Line = peak hold; centre pan has no arc; warning above 0 dB',
+		},
+	};
+
+	const PAGES = ['appearance', 'general', 'language', 'midi', 'nes', 'vgm', 'keyboard', 'oscilloscope', 'mixer', 'fm', 'export', 'audio'];
+
+	const state = {
+		theme: 'dark', lang: 'zh', colorMode: 'track', contrast: true,
+		peakHoldMs: 1000, peakFallDbPerSec: 24,
+		playing: true, settingsOpen: false, settingsPage: 'mixer',
+		simTime: 0, injectFrames: 0, injectLevel: 1.25,
+	};
+
+	const el = {};
+	const views = [];		// track strip views 0..8
+	let masterView = null;
+	let lastFrame = 0;
+	let stateTimer = 0;
+
+	const t = (key) => TEXTS[state.lang][key];
+	const cfg = () => PALETTES[state.theme];
+
+	function stripAccentColour(index) {
+		return cfg().accent;
+	}
+
+	function slotFor(mode, track) {
+		if (mode === 'family') { return FAMILY_SLOT[track.family] ?? -1; }
+		if (mode === 'chip') { return ((track.chip % 32) + 32) % 32; }
+		if (mode === 'single') { return 0; }
+		return ((indexOfTrack(track) % 32) + 32) % 32;
+	}
+	const indexOfTrack = (track) => TRACKS.indexOf(track);
+
+	function rawChannelColour(track) {
+		const slot = slotFor(state.colorMode, track);
+		return slot < 0 ? cfg().secondaryText : cfg().channel[slot];
+	}
+
+	function stripColour(track) {
+		const raw = rawChannelColour(track);
+		return state.contrast ? readableColor(raw, cfg().track, 3.0) : raw;
+	}
+
+	function peakLineColour(heldLinear, isMaster) {
+		if (heldLinear > 1.0) {
+			return readableColor(cfg().meterHigh, cfg().track, 3.0);
+		}
+		return cfg().primaryText;
+	}
+
+	function makeIcon(family) {
+		const paths = {
+			pulse: 'M1 10 H4 V4 H8 V10 H11 V4 H14',
+			triangle: 'M1 10 L4 4 L8 10 L11 4 L14 10',
+			saw: 'M1 10 L5 4 V10 L9 4 V10 L13 4',
+			noise: 'M1 8 L3 4 L5 10 L7 5 L9 9 L11 4 L13 8',
+			fm: 'M1 8 Q3 2 5 8 T9 8 T13 8',
+			wavetable: 'M1 10 V5 M4 10 V3 M7 10 V6 M10 10 V4 M13 10 V7',
+			pcm: 'M1 9 L2 5 L3 10 L4 6 L5 9 L6 4 L7 8 L8 5 L9 10 L10 6 L11 9 L12 5 L13 9',
+		};
+		const d = paths[family] || 'M2 8 H13';
+		return `<svg width="14" height="14" viewBox="0 0 15 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+	}
+
+	function buildScale() {
+		const ticks = [{ db: 0, label: '0' }, { db: -6, label: '6' }, { db: -12, label: '12' }, { db: -24, label: '24' }, { db: -48, label: '48' }];
+		return ticks.map((tick) => {
+			const pos = dbToPos(tick.db);
+			return `<div class="scale-item${tick.db === 0 ? ' zero' : ''}" style="--pos:${pos}"><i></i><span>${tick.label}</span></div>`;
+		}).join('');
+	}
+
+	function stripHtml(track, index, isMaster) {
+		const name = isMaster ? MASTER.name : track.name;
+		const icon = isMaster ? '' : makeIcon(track.family);
+		const panHtml = isMaster
+			? '<div class="knob-spacer"></div>'
+			: `<div class="knob-row"><div class="knob" data-track="${index}" title="${t('panHint')}">
+					<svg viewBox="0 0 30 30" aria-hidden="true">
+						<line class="knob-tick" x1="15" y1="1.4" x2="15" y2="4.2"/>
+						<path class="knob-arc" d=""/>
+						<circle class="knob-face" cx="15" cy="15" r="9.2"/>
+						<line class="knob-pointer" x1="15" y1="6.7" x2="15" y2="11.4" transform="rotate(0 15 15)"/>
+					</svg>
+				</div></div>`;
+		const msHtml = isMaster
+			? `<div class="ms-row master"><button class="ms-btn mute" data-ms="mute" data-track="${index}" type="button">M</button></div>`
+			: `<div class="ms-row"><button class="ms-btn mute" data-ms="mute" data-track="${index}" type="button">M</button><button class="ms-btn solo" data-ms="solo" data-track="${index}" type="button">S</button></div>`;
+		const outputText = isMaster ? (state.lang === 'zh' ? 'Out 1/2' : 'Out 1/2') : (state.lang === 'zh' ? 'Master' : 'Master');
+		const midiText = isMaster ? 'Ch.10' : `Ch.${(index % 16) + 1}`;
+		return `
+			<div class="strip-name">${icon}<span>${name}</span></div>
+			${panHtml}
+			<div class="strip-main">
+				<div class="meter-area" data-track="${index}" title="${t('meterHint')}">
+					<div class="meter-bar" data-ch="l"><div class="meter-fill"></div><div class="peak-line"></div></div>
+					<div class="meter-bar" data-ch="r"><div class="meter-fill"></div><div class="peak-line"></div></div>
+				</div>
+				<div class="scale">${buildScale()}</div>
+				<div class="fader" data-track="${index}" title="${t('faderHint')}">
+					<div class="fader-rail">
+						<div class="fader-groove"></div>
+						<div class="fader-fill"></div>
+						<div class="fader-cap"></div>
+					</div>
+				</div>
+			</div>
+			${msHtml}
+			<div class="fake-combo"><span>${outputText}</span></div>
+			<div class="fake-combo"><span>${midiText}</span></div>`;
+	}
+
+	function buildMixerDom() {
+		el.mixerRows.innerHTML = '';
+		el.masterCol.innerHTML = '';
+		views.length = 0;
+
+		let trackIndex = 0;
+		GROUPS.forEach((group) => {
+			const block = document.createElement('div');
+			block.className = 'group-block';
+			const head = document.createElement('div');
+			head.className = 'group-head';
+			head.innerHTML = `<span class="group-name">${group.name}</span><span class="group-count">${group.count} ch</span>`;
+			block.appendChild(head);
+			const row = document.createElement('div');
+			row.className = 'strip-row';
+			for (let i = 0; i < group.count && trackIndex < TRACKS.length; i++, trackIndex++) {
+				const track = TRACKS[trackIndex];
+				const strip = document.createElement('div');
+				strip.className = 'strip';
+				strip.dataset.track = String(trackIndex);
+				strip.innerHTML = stripHtml(track, trackIndex, false);
+				row.appendChild(strip);
+				views[trackIndex] = {
+					el: strip,
+					arc: strip.querySelector('.knob-arc'),
+					pointer: strip.querySelector('.knob-pointer'),
+					knob: strip.querySelector('.knob'),
+					fader: strip.querySelector('.fader'),
+					faderRail: strip.querySelector('.fader-rail'),
+					meterArea: strip.querySelector('.meter-area'),
+					bars: [...strip.querySelectorAll('.meter-bar')],
+					fills: [...strip.querySelectorAll('.meter-fill')],
+					lines: [...strip.querySelectorAll('.peak-line')],
+					mute: strip.querySelector('.ms-btn.mute'),
+					solo: strip.querySelector('.ms-btn.solo'),
+				};
+			}
+			block.appendChild(row);
+			el.mixerRows.appendChild(block);
+		});
+
+		const masterStrip = document.createElement('div');
+		masterStrip.className = 'strip';
+		masterStrip.dataset.track = 'master';
+		masterStrip.innerHTML = stripHtml(MASTER, TRACKS.length, true);
+		el.masterCol.appendChild(masterStrip);
+		masterView = {
+			el: masterStrip,
+			fader: masterStrip.querySelector('.fader'),
+			faderRail: masterStrip.querySelector('.fader-rail'),
+			meterArea: masterStrip.querySelector('.meter-area'),
+			bars: [...masterStrip.querySelectorAll('.meter-bar')],
+			fills: [...masterStrip.querySelectorAll('.meter-fill')],
+			lines: [...masterStrip.querySelectorAll('.peak-line')],
+			mute: masterStrip.querySelector('.ms-btn.mute'),
+		};
+	}
+
+	const sim = {
+		barsL: new Array(TRACKS.length).fill(0), barsR: new Array(TRACKS.length).fill(0),
+		holdsL: TRACKS.map(() => ({ held: 0, remaining: 0 })), holdsR: TRACKS.map(() => ({ held: 0, remaining: 0 })),
+		masterL: 0, masterR: 0,
+		masterHoldL: { held: 0, remaining: 0 }, masterHoldR: { held: 0, remaining: 0 },
+		masterMute: false,
+	};
+
+	function trackRaw(track, time) {
+		const beat = time * 2.0;		// 120 BPM
+		const pos = (((beat - track.offset) % 8) + 8) % 8;
+		const idx = Math.floor(pos);
+		const frac = pos - idx;
+		const velocity = track.notes[idx];
+		if (velocity <= 0) { return 0; }
+		const vibrato = 0.86 + 0.14 * Math.sin(time * 5.3 + track.phase);
+		const envelope = Math.pow(Math.max(0, 1 - frac), 2.4);
+		return velocity * vibrato * envelope;
+	}
+
+	function currentMasterGain() { return Math.pow(10, MASTER.gainDb / 20); }
+
+	function stepSimulation(dtMs) {
+		if (state.playing) { state.simTime += dtMs / 1000; }
+		const decay = Math.pow(state.playing ? 0.82 : 0.55, dtMs / (1000 / 15));
+		const anySolo = TRACKS.some((track) => track.solo);
+		let sumL = 0, sumR = 0;
+
+		TRACKS.forEach((track, i) => {
+			let raw = state.playing ? trackRaw(track, state.simTime) : 0;
+			if (state.injectFrames > 0 && i === 0) { raw = Math.max(raw, state.injectLevel); }
+			const audible = !track.mute && (!anySolo || track.solo);
+			const gain = Math.pow(10, track.gainDb / 20);
+			const pan = Math.max(-1, Math.min(1, track.pan));
+			const left = audible ? raw * gain * (pan > 0 ? 1 - pan : 1) : 0;
+			const right = audible ? raw * gain * (pan < 0 ? 1 + pan : 1) : 0;
+			sumL += left;
+			sumR += right;
+
+			const barL = Math.max(left, sim.barsL[i] * decay);
+			const barR = Math.max(right, sim.barsR[i] * decay);
+			sim.barsL[i] = barL < 0.0005 ? 0 : barL;
+			sim.barsR[i] = barR < 0.0005 ? 0 : barR;
+			stepPeakHold(sim.holdsL[i], sim.barsL[i], dtMs);
+			stepPeakHold(sim.holdsR[i], sim.barsR[i], dtMs);
+		});
+
+		let masterRawL = 0, masterRawR = 0;
+		if (state.playing && !sim.masterMute) {
+			const kickPos = ((state.simTime * 2.0) % 2 + 2) % 2;
+			const kick = Math.pow(Math.max(0, 1.2 - kickPos), 3) * 0.68;
+			masterRawL = sumL * 0.26 + kick;
+			masterRawR = sumR * 0.26 + kick * 0.96;
+			if (state.injectFrames > 0) {
+				masterRawL = Math.max(masterRawL, state.injectLevel);
+				masterRawR = Math.max(masterRawR, state.injectLevel * 0.98);
+			}
+			const masterGain = currentMasterGain();
+			masterRawL *= masterGain;
+			masterRawR *= masterGain;
+		}
+		sim.masterL = Math.max(masterRawL, sim.masterL * decay);
+		sim.masterR = Math.max(masterRawR, sim.masterR * decay);
+		if (sim.masterL < 0.0005) { sim.masterL = 0; }
+		if (sim.masterR < 0.0005) { sim.masterR = 0; }
+		stepPeakHold(sim.masterHoldL, sim.masterL, dtMs);
+		stepPeakHold(sim.masterHoldR, sim.masterR, dtMs);
+		if (state.injectFrames > 0) { state.injectFrames -= 1; }
+	}
+
+	function stripColourValue(track, isMaster) {
+		return isMaster ? stripAccentColour() : stripColour(track);
+	}
+
+	function updatePanControl(view, track) {
+		if (!view.arc) { return; }
+		const pan = Math.max(-1, Math.min(1, track.pan));
+		const angle = pan * 135;		// degrees from top; -135..+135
+		view.pointer.setAttribute('transform', `rotate(${angle} 15 15)`);
+		if (Math.abs(angle) < 0.5) {
+			view.arc.setAttribute('d', '');
+			return;
+		}
+		const cx = 15, cy = 15, r = 11.2;
+		const point = (deg) => {
+			const rad = (deg - 90) * Math.PI / 180;
+			return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+		};
+		const start = point(0);
+		const end = point(angle);
+		const sweep = angle > 0 ? 1 : 0;
+		view.arc.setAttribute('d', `M ${start[0].toFixed(2)} ${start[1].toFixed(2)} A ${r} ${r} 0 0 ${sweep} ${end[0].toFixed(2)} ${end[1].toFixed(2)}`);
+	}
+
+	function updateKnobAndFader(view, track, isMaster) {
+		const colour = stripColourValue(track, isMaster);
+		view.el.style.setProperty('--strip-colour', colour);
+		const gainPos = levelToPos(Math.max(0, Math.pow(10, (isMaster ? MASTER.gainDb : track.gainDb) / 20)));
+		view.el.style.setProperty('--gain-pos', String(gainPos));
+		if (!isMaster) { updatePanControl(view, track); }
+	}
+
+	function measureBars() {
+		if (el.mixerRows && masterView) {
+			const rows = el.mixerRows;
+			const last = rows.lastElementChild;
+			let contentHeight = 250;
+			if (last) {
+				const base = rows.getBoundingClientRect().top - rows.scrollTop;
+				contentHeight = Math.round(last.getBoundingClientRect().bottom - base);
+			}
+			masterView.el.style.height = Math.max(250, contentHeight) + 'px';
+		}
+		const measure = (view) => {
+			if (!view || !view.meterArea) { return; }
+			const height = Math.max(20, Math.floor(view.meterArea.clientHeight));
+			view.meterHeight = height;
+			view.bars.forEach((bar) => { bar.style.setProperty('--bar-h', height + 'px'); });
+		};
+		views.forEach(measure);
+		measure(masterView);
+		renderAllMeters();
+	}
+
+	function renderMeterSide(view, side, level, hold) {
+		const pos = levelToPos(level);
+		const holdPos = levelToPos(hold.held);
+		const bar = view.bars[side === 'l' ? 0 : 1];
+		const fill = view.fills[side === 'l' ? 0 : 1];
+		const line = view.lines[side === 'l' ? 0 : 1];
+		bar.style.setProperty('--pos', String(Math.max(pos, 0.0001)));
+		fill.style.opacity = pos <= 0.0005 ? '0' : '1';
+		const showLine = hold.held > 0 && holdPos > pos + 0.0005;
+		line.classList.toggle('on', showLine);
+		line.classList.toggle('warn', showLine && hold.held > 1.0);
+		if (showLine) {
+			const height = view.meterHeight || 100;
+			line.style.bottom = Math.max(0, Math.min(height - 2, holdPos * height)).toFixed(1) + 'px';
+		}
+	}
+
+	function renderAllMeters() {
+		TRACKS.forEach((track, i) => {
+			const view = views[i];
+			if (!view) { return; }
+			renderMeterSide(view, 'l', sim.barsL[i], sim.holdsL[i]);
+			renderMeterSide(view, 'r', sim.barsR[i], sim.holdsR[i]);
+		});
+		if (masterView) {
+			renderMeterSide(masterView, 'l', sim.masterL, sim.masterHoldL);
+			renderMeterSide(masterView, 'r', sim.masterR, sim.masterHoldR);
+		}
+	}
+
+	function applyThemeAndLanguage() {
+		el.appWindow.dataset.theme = state.theme;
+		el.appWindow.dataset.lang = state.lang;
+		el.appWindow.dataset.colorMode = state.colorMode;
+		document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+		document.title = t('pageTitle');
+
+		el.crumb.textContent = t('crumb');
+		el.openSettings.textContent = t('settings');
+		el.toggleTheme.textContent = state.theme === 'dark' ? t('toLight') : t('toDark');
+		el.toggleLang.textContent = state.lang === 'zh' ? 'English' : '中文';
+		el.songTitle.textContent = t('songTitle');
+		el.songMeta.textContent = t('songMeta');
+		el.chipsHead.textContent = t('chipsHead');
+		el.mixerTitle.textContent = t('mixerTitle');
+		el.mixerLegend.innerHTML = `
+			<span><span class="dot" style="background:var(--primary-text)"></span>${t('legendPeak')}</span>
+			<span><span class="dot" style="background:var(--peak-warn)"></span>${t('legendWarn')}</span>
+			<span><span class="dot" style="background:var(--strip-colour)"></span>${t('legendColour')}</span>`;
+
+		// Keep chips markup.
+		el.chipsList.innerHTML = ['VRC7', '2A03'].map((name) =>
+			`<label class="chip-check"><input type="checkbox" checked disabled>${name}</label>`).join('');
+
+		// Settings overlay chrome.
+		el.settingsTitle.textContent = t('settingsTitle');
+		el.settingsClose.textContent = t('close');
+		el.settingsFooterNote.textContent = t('settingsFooter');
+		el.setMixerTitle.textContent = t('mixerPageTitle');
+		el.setMixerExpl.textContent = t('mixerPageExpl');
+		el.lblMixerColor.textContent = t('mixerColor');
+		el.setMixerColor.title = t('mixerColorTooltip');
+		el.lblPeakHold.textContent = t('peakHold');
+		el.setPeakHold.title = t('peakHoldTooltip');
+		el.lblPeakFall.textContent = t('peakFall');
+		el.setPeakFall.title = t('peakFallTooltip');
+		el.setMixerHint.textContent = t('mixerHint');
+		el.settingsPlaceholder.textContent = t('placeholder');
+		el.settingsSidebar.innerHTML = PAGES.map((page) =>
+			`<button class="settings-nav-item${state.settingsPage === page ? ' active' : ''}" type="button" data-page="${page}">${t('settingsPages')[page]}</button>`).join('');
+		el.setMixerColor.innerHTML = ['family', 'chip', 'single', 'track'].map((mode) => {
+			const label = mode === 'family' ? t('colorFamily') : mode === 'chip' ? t('colorChip') : mode === 'single' ? t('colorSingle') : t('colorTrack');
+			return `<option value="${mode}"${state.colorMode === mode ? ' selected' : ''}>${label}</option>`;
+		}).join('');
+		el.setPeakHold.value = String(state.peakHoldMs);
+		el.setPeakFall.value = String(state.peakFallDbPerSec);
+		el.valPeakHold.textContent = state.peakHoldMs + ' ms';
+		el.valPeakFall.textContent = state.peakFallDbPerSec + ' dB/s';
+
+		// Per-strip tooltips and text (rebuild names/labels when language changes).
+		views.forEach((view, i) => {
+			if (!view) { return; }
+			view.knob.title = t('panHint');
+			view.fader.title = t('faderHint');
+			view.meterArea.title = t('meterHint');
+			// fake combo output text is language-neutral enough; only title/tooltips matter.
+		});
+		if (masterView) {
+			masterView.fader.title = t('faderHint');
+			masterView.meterArea.title = t('meterHint');
+		}
+		renderInspector();
+		updateSettingsVisibility();
+	}
+
+	function applyColours() {
+		const p = palette();
+		el.appWindow.style.setProperty('--peak-warn', readableColor(p.meterHigh, p.track, 3.0));
+		TRACKS.forEach((track, i) => {
+			const view = views[i];
+			if (!view) { return; }
+			updateKnobAndFader(view, track, false);
+		});
+		if (masterView) { updateKnobAndFader(masterView, MASTER, true); }
+		el.appWindow.style.setProperty('--strip-colour', views[0] ? stripColour(TRACKS[0]) : cfg().accent);
+		el.mixerLegend.innerHTML = `
+			<span><span class="dot" style="background:var(--primary-text)"></span>${t('legendPeak')}</span>
+			<span><span class="dot" style="background:var(--peak-warn)"></span>${t('legendWarn')}</span>
+			<span><span class="dot" style="background:var(--strip-colour)"></span>${t('legendColour')}</span>`;
+		renderMetersOnce();
+		syncControls();
+	}
+
+	function renderMetersOnce() { renderAllMeters(); }
+
+	function applyAll() {
+		applyThemeAndLanguage();
+		applyColours();
+		updateProtoState();
+	}
+
+	function renderInspector() {
+		const p = TEXTS[state.lang];
+		el.inspectorTitle.textContent = p.inspectorTitle;
+		el.inspectorNote.textContent = p.inspectorNote;
+		el.inspectorFoot.innerHTML = p.inspectorFoot;
+		el.inspectorHide.textContent = state.lang === 'zh' ? '收起' : 'Hide';
+
+		const seg = (attr, current, opts) => `<div class="ctrl-seg">${opts.map(([value, label]) =>
+			`<button type="button" data-${attr}="${value}" class="${current === value ? 'active' : ''}">${label}</button>`).join('')}</div>`;
+
+		el.inspectorBody.innerHTML = `
+			<div class="ctrl">
+				<div class="ctrl-label">${p.ctTheme}</div>
+				${seg('theme-opt', state.theme, [['light', p.ctlThemeLight], ['dark', p.ctlThemeDark]])}
+			</div>
+			<div class="ctrl">
+				<div class="ctrl-label">${p.ctLang}</div>
+				${seg('lang-opt', state.lang, [['zh', p.ctlLangZh], ['en', p.ctlLangEn]])}
+			</div>
+			<div class="ctrl">
+				<div class="ctrl-label">${p.ctMode}</div>
+				${seg('mode-opt', state.colorMode, [['family', p.colorFamily], ['chip', p.colorChip], ['single', p.colorSingle], ['track', p.colorTrack]])}
+			</div>
+			<div class="ctrl">
+				<div class="ctrl-row">
+					<label class="switch-dark"><input type="checkbox" id="inspContrast"${state.contrast ? ' checked' : ''}>${p.ctContrast}</label>
+				</div>
+				<div class="inspector-note" style="margin:4px 0 0">${p.ctContrastNote}</div>
+			</div>
+			<div class="ctrl">
+				<div class="ctrl-label">${p.ctPeak}</div>
+				<div class="ctrl-row" style="margin-top:4px">
+					<span style="width:76px">${p.ctHold}</span>
+					<input class="ctrl-range" id="inspHold" type="range" min="0" max="3000" step="100" value="${state.peakHoldMs}">
+					<span class="ctrl-readout" id="inspHoldVal">${state.peakHoldMs} ms</span>
+				</div>
+				<div class="ctrl-row" style="margin-top:5px">
+					<span style="width:76px">${p.ctFall}</span>
+					<input class="ctrl-range" id="inspFall" type="range" min="6" max="120" step="6" value="${state.peakFallDbPerSec}">
+					<span class="ctrl-readout" id="inspFallVal">${state.peakFallDbPerSec} dB/s</span>
+				</div>
+			</div>
+			<div class="ctrl">
+				<div class="ctrl-label">${p.ctDemo}</div>
+				<div class="btn-row">
+					<button class="btn${state.playing ? ' primary' : ''}" id="inspPlay" type="button">${p.btnPlay}</button>
+					<button class="btn${state.playing ? '' : ' primary'}" id="inspPause" type="button">${p.btnPause}</button>
+				</div>
+				<div class="btn-row">
+					<button class="btn" id="inspStop" type="button">${p.btnStop}</button>
+					<button class="btn" id="inspInject" type="button">${p.btnInject}</button>
+				</div>
+			</div>
+			<button class="btn primary" id="inspOpenSettings" type="button">${p.openSettings}</button>`;
+
+		el.inspHold = document.getElementById('inspHold');
+		el.inspFall = document.getElementById('inspFall');
+		el.inspOpenSettings = document.getElementById('inspOpenSettings');
+		el.inspContrast = document.getElementById('inspContrast');
+
+		el.inspectorBody.querySelectorAll('button[data-theme-opt]').forEach((btn) => {
+			btn.addEventListener('click', () => { state.theme = btn.dataset.themeOpt; applyAll(); });
+		});
+		el.inspectorBody.querySelectorAll('button[data-lang-opt]').forEach((btn) => {
+			btn.addEventListener('click', () => { state.lang = btn.dataset.langOpt; rebuildLanguageDependentDom(); });
+		});
+		el.inspectorBody.querySelectorAll('button[data-mode-opt]').forEach((btn) => {
+			btn.addEventListener('click', () => { state.colorMode = btn.dataset.modeOpt; applyAll(); });
+		});
+		el.inspContrast.addEventListener('change', () => { state.contrast = el.inspContrast.checked; applyColours(); updateProtoState(); });
+		el.inspHold.addEventListener('input', () => {
+			state.peakHoldMs = Number(el.inspHold.value);
+			document.getElementById('inspHoldVal').textContent = state.peakHoldMs + ' ms';
+			syncSettingsFromState();
+			updateProtoState();
+		});
+		el.inspFall.addEventListener('input', () => {
+			state.peakFallDbPerSec = Number(el.inspFall.value);
+			document.getElementById('inspFallVal').textContent = state.peakFallDbPerSec + ' dB/s';
+			syncSettingsFromState();
+			updateProtoState();
+		});
+		document.getElementById('inspPlay').addEventListener('click', () => { state.playing = true; renderInspector(); updateProtoState(); });
+		document.getElementById('inspPause').addEventListener('click', () => { state.playing = false; renderInspector(); updateProtoState(); });
+		document.getElementById('inspStop').addEventListener('click', () => {
+			state.playing = false;
+			resetAllPeaks();
+			renderInspector();
+			toast(t('toastReset'));
+			updateProtoState();
+		});
+		document.getElementById('inspInject').addEventListener('click', () => {
+			state.playing = true;
+			state.injectFrames = 6;
+			state.injectLevel = 1.25;
+			renderInspector();
+			updateProtoState();
+		});
+		el.inspOpenSettings.addEventListener('click', () => openSettings('mixer'));
+	}
+
+	function rebuildLanguageDependentDom() {
+		// Settings page strings and strip tooltips depend on language; rebuild mixer DOM
+		// (strips re-created) and re-apply state.
+		buildMixerDom();
+		applyThemeAndLanguage();
+		applyColours();
+		measureBars();
+		updateProtoState();
+	}
+
+	function syncControls() {
+		if (!el.setMixerColor) { return; }
+		el.setMixerColor.value = state.colorMode;
+		el.setPeakHold.value = String(state.peakHoldMs);
+		el.setPeakFall.value = String(state.peakFallDbPerSec);
+		el.valPeakHold.textContent = state.peakHoldMs + ' ms';
+		el.valPeakFall.textContent = state.peakFallDbPerSec + ' dB/s';
+		if (el.inspHold) { el.inspHold.value = String(state.peakHoldMs); document.getElementById('inspHoldVal').textContent = state.peakHoldMs + ' ms'; }
+		if (el.inspFall) { el.inspFall.value = String(state.peakFallDbPerSec); document.getElementById('inspFallVal').textContent = state.peakFallDbPerSec + ' dB/s'; }
+		syncSliderFill(el.setPeakHold);
+		syncSliderFill(el.setPeakFall);
+		el.appWindow.dataset.colorMode = state.colorMode;
+	}
+
+	function syncSliderFill(input) {
+		if (!input) { return; }
+		const min = Number(input.min), max = Number(input.max), value = Number(input.value);
+		const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
+		input.style.background = `linear-gradient(to right, var(--accent) ${pct}%, var(--track) ${pct}%)`;
+		input.style.borderRadius = '3px';
+		input.style.height = '4px';
+		input.style.webkitAppearance = 'none';
+		input.style.outline = 'none';
+	}
+
+	function syncSettingsFromState() {
+		if (el.setPeakHold) { el.setPeakHold.value = String(state.peakHoldMs); el.valPeakHold.textContent = state.peakHoldMs + ' ms'; }
+		if (el.setPeakFall) { el.setPeakFall.value = String(state.peakFallDbPerSec); el.valPeakFall.textContent = state.peakFallDbPerSec + ' dB/s'; }
+		syncSliderFill(el.setPeakHold);
+		syncSliderFill(el.setPeakFall);
+	}
+
+	function resetStripPeaks(index) {
+		if (index === 'master') {
+			sim.masterHoldL.held = 0; sim.masterHoldL.remaining = 0;
+			sim.masterHoldR.held = 0; sim.masterHoldR.remaining = 0;
+		} else {
+			const i = Number(index);
+			if (!Number.isFinite(i) || i < 0 || i >= TRACKS.length) { return; }
+			sim.holdsL[i].held = 0; sim.holdsL[i].remaining = 0;
+			sim.holdsR[i].held = 0; sim.holdsR[i].remaining = 0;
+		}
+		renderAllMeters();
+		toast(t('toastReset'));
+		updateProtoState();
+	}
+
+	function resetAllPeaks() {
+		sim.holdsL.forEach((h) => { h.held = 0; h.remaining = 0; });
+		sim.holdsR.forEach((h) => { h.held = 0; h.remaining = 0; });
+		sim.masterHoldL.held = 0; sim.masterHoldL.remaining = 0;
+		sim.masterHoldR.held = 0; sim.masterHoldR.remaining = 0;
+		renderAllMeters();
+	}
+
+	let toastTimer = 0;
+	function toast(message) {
+		if (!el.toast) { return; }
+		el.toast.textContent = message;
+		el.toast.classList.add('show');
+		clearTimeout(toastTimer);
+		toastTimer = setTimeout(() => el.toast.classList.remove('show'), 1400);
+	}
+
+	function openSettings(page) {
+		state.settingsOpen = true;
+		state.settingsPage = page || 'mixer';
+		updateSettingsVisibility();
+		el.settingsSidebar.querySelectorAll('[data-page]').forEach((btn) => {
+			btn.classList.toggle('active', btn.dataset.page === state.settingsPage);
+		});
+		updateProtoState();
+	}
+
+	function closeSettings() {
+		state.settingsOpen = false;
+		updateSettingsVisibility();
+		updateProtoState();
+	}
+
+	function updateSettingsVisibility() {
+		if (!el.settingsOverlay) { return; }
+		el.settingsOverlay.hidden = !state.settingsOpen;
+		const showMixer = state.settingsPage === 'mixer';
+		el.mixerSettingsPage.hidden = !showMixer;
+		el.settingsPlaceholder.hidden = showMixer;
+		if (el.settingsSidebar) {
+			el.settingsSidebar.querySelectorAll('[data-page]').forEach((btn) => {
+				btn.classList.toggle('active', btn.dataset.page === state.settingsPage);
+			});
+		}
+	}
+
+	function updateProtoState() {
+		if (!el.protoState) { return; }
+		const visibleHolds = [];
+		TRACKS.forEach((track, i) => {
+			const view = views[i];
+			if (!view) { return; }
+			['l', 'r'].forEach((side, s) => {
+				const line = view.lines[s];
+				if (line.classList.contains('on')) {
+					visibleHolds.push({
+						track: i, side, warn: line.classList.contains('warn'),
+						held: Number((s === 0 ? sim.holdsL[i].held : sim.holdsR[i].held).toFixed(4)),
+					});
+				}
+			});
+		});
+		const masterHolds = ['l', 'r'].map((side, s) => {
+			const line = masterView.lines[s];
+			return {
+				on: line.classList.contains('on'),
+				warn: line.classList.contains('warn'),
+				held: Number((s === 0 ? sim.masterHoldL.held : sim.masterHoldR.held).toFixed(4)),
+			};
+		});
+		const data = {
+			theme: state.theme, lang: state.lang, colorMode: state.colorMode,
+			contrast: state.contrast, peakHoldMs: state.peakHoldMs, peakFallDbPerSec: state.peakFallDbPerSec,
+			playing: state.playing, settingsOpen: state.settingsOpen, settingsPage: state.settingsPage,
+			pans: TRACKS.map((track) => Number(track.pan.toFixed(2))),
+			gainsDb: TRACKS.map((track) => Number(track.gainDb.toFixed(1))),
+			masterColour: stripAccentColour(),
+			stripColours: TRACKS.map((track) => stripColour(track)),
+			peakWarnColour: readableColor(cfg().meterHigh, cfg().track, 3.0),
+			visibleHolds, masterHolds,
+		};
+		el.protoState.textContent = JSON.stringify(data, null, 2);
+	}
+
+	function applyUrlParams() {
+		const params = new URLSearchParams(location.search);
+		const get = (key) => params.get(key);
+		if (get('theme') === 'light' || get('theme') === 'dark') { state.theme = get('theme'); }
+		if (get('lang') === 'zh' || get('lang') === 'en') { state.lang = get('lang'); }
+		if (['family', 'chip', 'single', 'track'].includes(get('color'))) { state.colorMode = get('color'); }
+		if (get('contrast') === 'off') { state.contrast = false; }
+		if (get('settings') === 'mixer') { state.settingsOpen = true; state.settingsPage = 'mixer'; }
+		if (get('hold') !== null) {
+			const hold = Number(get('hold'));
+			if (Number.isFinite(hold)) { state.peakHoldMs = Math.max(0, Math.min(3000, Math.round(hold / 100) * 100)); }
+		}
+		if (get('fall') !== null) {
+			const fall = Number(get('fall'));
+			if (Number.isFinite(fall)) { state.peakFallDbPerSec = Math.max(6, Math.min(120, Math.round(fall / 6) * 6)); }
+		}
+		if (get('demo') === 'pause' || get('demo') === 'stop') { state.playing = false; }
+	}
+
+	function bindEvents() {
+		el.openSettings.addEventListener('click', () => openSettings('mixer'));
+		el.toggleTheme.addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; applyAll(); });
+		el.toggleLang.addEventListener('click', () => { state.lang = state.lang === 'zh' ? 'en' : 'zh'; rebuildLanguageDependentDom(); });
+		window.addEventListener('resize', () => { measureBars(); });
+		el.settingsClose.addEventListener('click', closeSettings);
+		el.settingsOverlay.addEventListener('click', (event) => { if (event.target === el.settingsOverlay) { closeSettings(); } });
+		el.settingsSidebar.addEventListener('click', (event) => {
+			const btn = event.target.closest('[data-page]');
+			if (!btn) { return; }
+			state.settingsPage = btn.dataset.page;
+			updateSettingsVisibility();
+			updateProtoState();
+		});
+		el.setMixerColor.addEventListener('change', () => { state.colorMode = el.setMixerColor.value; applyColours(); updateProtoState(); });
+		el.setPeakHold.addEventListener('input', () => {
+			state.peakHoldMs = Number(el.setPeakHold.value);
+			el.valPeakHold.textContent = state.peakHoldMs + ' ms';
+			syncSliderFill(el.setPeakHold);
+			syncControls();
+			updateProtoState();
+		});
+		el.setPeakFall.addEventListener('input', () => {
+			state.peakFallDbPerSec = Number(el.setPeakFall.value);
+			el.valPeakFall.textContent = state.peakFallDbPerSec + ' dB/s';
+			syncSliderFill(el.setPeakFall);
+			syncControls();
+			updateProtoState();
+		});
+		document.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape' && state.settingsOpen) { closeSettings(); }
+		});
+
+		el.inspectorHide.addEventListener('click', () => {
+			el.inspector.classList.add('hidden');
+			el.inspectorShow.hidden = false;
+		});
+		el.inspectorShow.addEventListener('click', () => {
+			el.inspector.classList.remove('hidden');
+			el.inspectorShow.hidden = true;
+		});
+
+		// Mixer interactions are delegated so rebuilding DOM on language change keeps them.
+		el.mixerRows.addEventListener('pointerdown', onPointerDown);
+		el.masterCol.addEventListener('pointerdown', onPointerDown);
+		el.mixerRows.addEventListener('click', onClick);
+		el.masterCol.addEventListener('click', onClick);
+		el.mixerRows.addEventListener('dblclick', onDoubleClick);
+		el.masterCol.addEventListener('dblclick', onDoubleClick);
+		window.addEventListener('pointermove', onPointerMove);
+		window.addEventListener('pointerup', onPointerUp);
+		window.addEventListener('pointercancel', onPointerUp);
+	}
+
+	let drag = null;
+
+	function trackFromIndex(index) {
+		if (index === 'master') { return MASTER; }
+		const i = Number(index);
+		return TRACKS[i] || null;
+	}
+
+	function onPointerDown(event) {
+		const knob = event.target.closest('.knob');
+		const fader = event.target.closest('.fader');
+		const target = knob || fader;
+		if (!target) { return; }
+		const trackIndex = target.dataset.track;
+		if (trackIndex === undefined) { return; }
+		const index = trackIndex === 'master' ? 'master' : Number(trackIndex);
+		const track = trackFromIndex(index);
+		if (!track) { return; }
+		event.preventDefault();
+		target.setPointerCapture(event.pointerId);
+		if (knob) {
+			drag = { kind: 'pan', index, startX: event.clientX, startY: event.clientY, startPan: track.pan };
+		} else {
+			const rail = target.querySelector('.fader-rail');
+			drag = { kind: 'gain', index, rail, pointerId: event.pointerId };
+			applyGainFromPointer(event);
+		}
+	}
+
+	function applyGainFromPointer(event) {
+		if (!drag || drag.kind !== 'gain') { return; }
+		const track = trackFromIndex(drag.index);
+		if (!track) { return; }
+		const rect = drag.rail.getBoundingClientRect();
+		const pos = Math.max(0, Math.min(1, (rect.bottom - event.clientY) / rect.height));
+		const level = posToLevel(pos);
+		track.gainDb = Math.max(-60, Math.min(6, 20 * Math.log10(Math.max(level, 1e-6))));
+		if (drag.index === 'master') { updateKnobAndFader(masterView, MASTER, true); }
+		else { updateKnobAndFader(views[drag.index], track, false); }
+		updateProtoState();
+	}
+
+	function onPointerMove(event) {
+		if (!drag) { return; }
+		if (drag.kind === 'pan') {
+			const track = trackFromIndex(drag.index);
+			if (!track) { return; }
+			const delta = (drag.startX - event.clientX) * 0.9 + (drag.startY - event.clientY) * 0.7;
+			track.pan = Math.max(-1, Math.min(1, drag.startPan + delta / 120));
+			updatePanControl(views[drag.index], track);
+			updateProtoState();
+		} else if (drag.kind === 'gain') {
+			applyGainFromPointer(event);
+		}
+	}
+
+	function onPointerUp() {
+		drag = null;
+	}
+
+	function onClick(event) {
+		const meter = event.target.closest('.meter-area');
+		if (meter) {
+			resetStripPeaks(meter.dataset.track);
+			return;
+		}
+		const ms = event.target.closest('.ms-btn');
+		if (ms) {
+			const index = ms.dataset.track;
+			if (index === 'master') {
+				sim.masterMute = !sim.masterMute;
+				ms.classList.toggle('on', sim.masterMute);
+			} else {
+				const track = TRACKS[Number(index)];
+				if (!track) { return; }
+				if (ms.dataset.ms === 'mute') { track.mute = !track.mute; ms.classList.toggle('on', track.mute); }
+				else { track.solo = !track.solo; ms.classList.toggle('on', track.solo); }
+			}
+			updateProtoState();
+		}
+	}
+
+	function onDoubleClick(event) {
+		const knob = event.target.closest('.knob');
+		if (knob) {
+			const index = Number(knob.dataset.track);
+			const track = TRACKS[index];
+			if (track) { track.pan = 0; updatePanControl(views[index], track); updateProtoState(); }
+			return;
+		}
+		const fader = event.target.closest('.fader');
+		if (fader) {
+			const rawIndex = fader.dataset.track;
+			const track = trackFromIndex(rawIndex);
+			if (!track) { return; }
+			track.gainDb = 0;
+			if (rawIndex === 'master') { updateKnobAndFader(masterView, MASTER, true); }
+			else { updateKnobAndFader(views[Number(rawIndex)], track, false); }
+			updateProtoState();
+		}
+	}
+
+	function cacheElements() {
+		const ids = [
+			'appWindow', 'crumb', 'openSettings', 'toggleTheme', 'toggleLang', 'songTitle', 'songMeta',
+			'chipsHead', 'chipsList', 'mixerTitle', 'mixerLegend', 'mixerRows', 'masterCol',
+			'settingsOverlay', 'settingsTitle', 'settingsSidebar', 'settingsClose', 'settingsFooterNote',
+			'mixSettingsPage', 'mixerSettingsPage', 'settingsPlaceholder', 'setMixerTitle', 'setMixerExpl',
+			'lblMixerColor', 'setMixerColor', 'lblPeakHold', 'setPeakHold', 'valPeakHold',
+			'lblPeakFall', 'setPeakFall', 'valPeakFall', 'setMixerHint',
+			'toast', 'protoState', 'inspector', 'inspectorTitle', 'inspectorNote', 'inspectorBody',
+			'inspectorFoot', 'inspectorHide', 'inspectorShow',
+		];
+		ids.forEach((id) => { el[id] = document.getElementById(id); });
+	}
+
+	function frame(now) {
+		const dt = lastFrame ? Math.min(120, Math.max(0, now - lastFrame)) : 16.7;
+		lastFrame = now;
+		stepSimulation(dt);
+		renderAllMeters();
+		stateTimer += dt;
+		if (stateTimer >= 200) {
+			stateTimer = 0;
+			updateProtoState();
+		}
+		requestAnimationFrame(frame);
+	}
+
+	function init() {
+		cacheElements();
+		applyUrlParams();
+		buildMixerDom();
+		bindEvents();
+		applyThemeAndLanguage();
+		applyColours();
+		measureBars();
+		syncControls();
+		updateProtoState();
+		requestAnimationFrame(frame);
+	}
+
+	init();
+})();
+</script>
+</body>
+</html>
