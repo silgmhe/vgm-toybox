@@ -5,6 +5,7 @@
 > 审查范围：`git diff 3dd0668..HEAD`（`TrackScope`、`PlaybackEngine` 逐轨捕获与 `chipIndex`、`OscilloscopePanel`、`ScopeLayout`、`Theme`、`SettingsStore` / `NumericSettings`、`OscilloscopeSettingsPage`、`ContentSlot` 接线、i18n 与测试/脚本）
 > 对照文档：`docs/research/2027-01-01-oscilloscope-panel.md`、`docs/desgin/2027-01-01-oscilloscope-panel.md`、`.codebuddy/rules/code-quality.md`
 > 本轮基线：干净构建（删除 `build/` 后 `uv run --project tools toybox-build --test --no-deploy`，MSVC 14.51 + Ninja Release）通过；`ctest` 63/63（68.5 s）；`vgm_chip_test` 1472 OK / 0 FAIL；`uv run --project tools pytest` 50 passed。
+> 后续复审：M6/M7 之后的完整复审见 `docs/review/2027-01-02-oscilloscope-panel-review.md`（本文件保留当时的 M1–M5 记录与基线，不改写）。
 
 ## 一、结论
 

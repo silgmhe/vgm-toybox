@@ -721,7 +721,7 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 			track.name = name;
 			track.groupName = trackGroup;
 			// `device` is always the head here, including for linked voice sets: they belong to
-			// the head's chip card entry (design doc §4.6).
+			// the head's chip card entry (design doc §4.2).
 			const auto chipIt = chipIndexById.find (device.id);
 			track.chipIndex = chipIt != chipIndexById.end () ? chipIt->second : -1;
 			// **Capability belongs to the source device, not to the head.** A linked YMF262 has

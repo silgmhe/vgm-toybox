@@ -213,6 +213,7 @@ bool isTrackAudible (size_t trackIndex) const; // !mute && !(anySolo && !solo)�
 - **采集**：在 `mixTracks()` 两种路径汇合后的逐轨循环内（`PlaybackEngine.cpp:2116-2185`）写，位置如 §2.1。`effectiveGain` 提取为局部变量，同时用于输出 `gainL/gainR` 与捕获；输出公式逐项保持原样。`trackScopeWanted` 用 `memory_order_relaxed` 每块读一次缓存在局部，不在内循环反复读原子。
 - **能力判断**：`hasTrackScopes()` 返回逐轨播放器存在且 `mixerEnabled`、`trackLayout` 非空；它来自 `installSong()` 的构建事实（`perTrack || inPlace`），不猜。
 - **可听判定单一**：`isTrackAudible(trackIndex)` 读取 `TrackState::mute/solo` 与 `soloCount`，规则与 `mixTracks()` 的 `effectiveGain` 相同（可提取一个共用内联函数），供 D14 的显示层使用；不修改音频路径，也不包含芯片卡片静音（芯片静音由后端输出 0）。
+- **芯片分组的来源**：`chips` 卡片条目与轨道归属必须来自同一份构建结果。设计上给 `TrackInfo` 增加 `chipIndex`（轨道与芯片列表在同一次 `describeSong` / 后端构建中产生，填 `[0, chips.size())`；联动设备如 YM2610 的 SSG、OPL4 的 YMF262 跟随其主芯片卡片条目），颜色模式、芯片卡片与测试读同一个字段；不在 UI 里按名称字符串猜。`chip` 模式因此组数恒等于 `engine.getChips().size()`。
 - 现有 `captureScope()` / `readScope()` 保持原状，继续供 Mixer 关闭/不支持隔离时的总混音降级；本功能不把逐轨数据塞进 `readScope`。
 - 实时性验证：`render()` 仍只做算术+原子写；`vgm_app_test` 的 `AllocProbe`/现有 starved blocks 断言不回归。
 
@@ -295,7 +296,6 @@ bool isTrackAudible (size_t trackIndex) const; // !mute && !(anySolo && !solo)�
   | `single`（单色） | 所有轨道 | `0` |
   | `track`（每个通道独立颜色，默认） | `engine.getTracks()` 的第 t 条轨道 | `t % 32` |
   超过 32 组/32 轨按 `% 32` 循环。
-- **芯片分组的来源**：`chips` 卡片条目与轨道归属必须来自同一份构建结果。设计上给 `TrackInfo` 增加 `chipIndex`（轨道与芯片列表在同一次 `describeSong` / 后端构建中产生，填 `[0, chips.size())`；联动设备如 YM2610 的 SSG、OPL4 的 YMF262 跟随其主芯片卡片条目），颜色模式、芯片卡片与测试读同一个字段；不在 UI 里按名称字符串猜。`chip` 模式因此组数恒等于 `engine.getChips().size()`。
 - 颜色不是唯一分类依据：每条曲线始终伴随通道类型图标与文字标签（无障碍）。
 - 32 色未来可供键盘页复用，见 `docs/memo/2027-01-01-keyboard-page-shared-32-colours.md`。
 - **M/S 按钮颜色不新增调色板字段**：复用现有 `theme::mute()`、`theme::solo()`、`theme::muteGlow()`、`theme::soloGlow()`、`theme::onAccent()`、`theme::primaryText()`、`theme::secondaryText()`、`theme::buttonMaterial()` 等；按钮面由 `drawButtonFace()`/`drawButtonGlow()` 绘制，不在格子绘制处写色值。

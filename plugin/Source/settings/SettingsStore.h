@@ -305,10 +305,6 @@ public:
 	static juce::String toString (playback::scope::MutedDisplayMode mode);
 	static playback::scope::MutedDisplayMode mutedDisplayFromString (const juce::String& text);
 
-	/** The range the setting accepts is in `SettingsDefaults.h` (`settings::window`), with every
-		other preference default. It is not repeated here: the store, the slider and the engine all
-		read the one table, and a class static was a second place to forget. */
-
 	/** Whether the Keyboard page's export writes looped files, and how long they are.
 
 		Two settings rather than one: the mode and the length are separate decisions, and a sampler
