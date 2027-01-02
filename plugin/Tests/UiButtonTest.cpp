@@ -30,6 +30,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "Standalone/TitleBar.h"
 #include "ui/ButtonPaint.h"
 #include "ui/ChannelGlyphs.h"
 #include "ui/ChannelNameLayout.h"
@@ -893,6 +894,57 @@ void checkViewRefreshRate (void)
 		   "the mixer and the keyboard share the keyboard refresh rate");
 }
 
+/** **The native title bar follows the palette** (design doc `2027-01-02-titlebar-theme.md` §4.1):
+	`windowTop` as the caption so it meets the content gradient's top edge, `primaryText` as the
+	title text, `border` as the frame, and the dark-chrome flag equal to the theme. The text has
+	to clear WCAG AA on the caption, and Windows' COLORREF byte order is pinned because swapping
+	red and blue still produces a plausible-looking colour. */
+void checkTitleBarStyle (void)
+{
+	using namespace toybox::ui;
+
+	double lightContrast = 0.0;
+	double darkContrast = 0.0;
+
+	for (const auto id : { theme::Id::light, theme::Id::dark })
+	{
+		theme::setTheme (id);
+		const auto& palette = theme::palette();
+		const auto style = toybox::standalone::titleBarStyleFor (palette, id);
+
+		check (style.darkChrome == (id == theme::Id::dark),
+			   "the title bar asks for dark chrome exactly in the dark theme");
+		check (style.caption == palette.windowTop,
+			   "the caption uses windowTop so it meets the content's top edge");
+		check (style.text == palette.primaryText && style.border == palette.border,
+			   "the title text and frame use primaryText and border");
+
+		const double ratio = theme::contrastRatio (style.text, style.caption);
+		check (ratio >= 4.5, "the title text clears 4.5:1 on the caption in both themes");
+
+		if (id == theme::Id::light)
+		{
+			lightContrast = ratio;
+		}
+		else
+		{
+			darkContrast = ratio;
+		}
+	}
+
+	check (std::abs (lightContrast - 16.02) < 0.01 && std::abs (darkContrast - 6.75) < 0.01,
+		   "the title text contrast matches the design's values (16.02 / 6.75)");
+
+	check (toybox::standalone::colorRefFor (juce::Colour (0xff262a32)) == 0x00322A26u
+			   && toybox::standalone::colorRefFor (juce::Colour (0xfff9f9fc)) == 0x00FCF9F9u
+			   && toybox::standalone::colorRefFor (juce::Colour (0xff1d1d1f)) == 0x001F1D1Du,
+		   "colorRefFor writes Windows' 0x00BBGGRR byte order");
+	check (toybox::standalone::colorRefFor (juce::Colour (0x801d1d1f)) == 0x001F1D1Du,
+		   "colorRefFor drops alpha, because DWM caption colours are opaque");
+
+	theme::setTheme (theme::Id::light);
+}
+
 int main()
 {
 	const juce::ScopedJuceInitialiser_GUI init;
@@ -916,6 +968,7 @@ int main()
 	checkScopePalette();
 	checkChannelContrast();
 	checkViewRefreshRate();
+	checkTitleBarStyle();
 	renderChannelGlyphSheet();
 
 	std::printf ("Result    : %s\n", (toybox::test::failures() == 0) ? "all checks passed" : "FAILURES");
