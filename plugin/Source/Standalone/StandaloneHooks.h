@@ -4,6 +4,8 @@
 
 #include <functional>
 
+namespace juce { class Component; }
+
 namespace toybox::standalone
 {
 
@@ -36,6 +38,12 @@ struct Hooks
 		leave this empty: the host owns their window. */
 	std::function<void (void)> paletteApplied;
 
+	/** Applies the palette in force to one of the app's own native-title-bar windows - the font
+		chooser dialog, which is built in the shared editor UI and therefore cannot reach the
+		standalone's platform code directly. Plugins leave this empty: their own dialogs keep the
+		system title bar. */
+	std::function<void (juce::Component&)> applyWindowTitleBar;
+
 	/** Puts the table back to "nobody filled it in", for when the holder the hooks point into is
 		gone. Lives next to the fields on purpose: a third hook added later is added here too,
 		where the clear is impossible to miss - a field left pointing into a destroyed holder
@@ -49,6 +57,7 @@ struct Hooks
 		describeAudioDevice = std::function<juce::String (void)>();
 		showAudioSettings = std::function<void (void)>();
 		paletteApplied = std::function<void (void)>();
+		applyWindowTitleBar = std::function<void (juce::Component&)>();
 	}
 };
 

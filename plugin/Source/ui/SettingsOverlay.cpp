@@ -322,7 +322,18 @@ void AppearanceSettingsPage::chooseFont (void)
 	options.escapeKeyTriggersCloseButton = true;
 	options.useNativeTitleBar = true;
 	options.resizable = false;
-	options.launchAsync();
+
+	// create() + enterModalState() is what launchAsync() does, split so the standalone can apply
+	// the palette to the native title bar before the dialog is first shown. Plugins leave the
+	// hook empty and keep the system title bar.
+	auto* window = options.create ();
+
+	if (auto& table = toybox::standalone::hooks(); table.applyWindowTitleBar != nullptr)
+	{
+		table.applyWindowTitleBar (*window);
+	}
+
+	window->enterModalState (true, nullptr, true);
 }
 
 void AppearanceSettingsPage::refresh (void)

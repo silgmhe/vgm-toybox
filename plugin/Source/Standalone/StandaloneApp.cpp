@@ -347,6 +347,14 @@ public:
 	}
 
 private:
+	/** Styles one of our native-title-bar windows with the palette in force (main window or a
+		dialog). */
+	void applyTitleBarToWindow (juce::Component& window)
+	{
+		standalone::applyTitleBarStyle (window,
+										standalone::titleBarStyleFor (ui::theme::palette (), ui::theme::current ()));
+	}
+
 	/** Puts the main window's native title bar into the palette that is in force. Called after
 		the window is shown and whenever the editor applies a palette: a stored theme change, or
 		the system switching light/dark while following it (TitleBar.h, design doc §3.3).
@@ -354,7 +362,10 @@ private:
 		The palette id is cached because every settings broadcast runs the editor's applyPalette()
 		and so reaches this method; without the cache a slider drag would call SetWindowPos
 		(SWP_FRAMECHANGED) on every movement. A missing peer leaves the cache untouched so the
-		next call (after the window is on the desktop) still applies. */
+		next call (after the window is on the desktop) still applies.
+
+		Any open dialog follows the same change: a modal dialog blocks the app's own controls,
+		but the desktop can still switch light/dark while the theme follows the system. */
 	void applyTitleBar (void)
 	{
 		if (mainWindow == nullptr || mainWindow->getWindowHandle () == nullptr)
@@ -371,8 +382,49 @@ private:
 
 		lastTitleBarTheme = id;
 		titleBarApplied = true;
-		standalone::applyTitleBarStyle (*mainWindow,
-										standalone::titleBarStyleFor (ui::theme::palette (), id));
+		applyTitleBarToWindow (*mainWindow);
+
+		auto& desktop = juce::Desktop::getInstance ();
+
+		for (int i = 0; i < desktop.getNumComponents (); ++i)
+		{
+			if (auto* dialog = dynamic_cast<juce::DialogWindow*> (desktop.getComponent (i)))
+			{
+				applyTitleBarToWindow (*dialog);
+			}
+		}
+	}
+
+	/** JUCE's showAudioSettingsDialog() creates and shows its DialogWindow in one synchronous
+		call and keeps SettingsComponent private, so the new top-level window is found by diffing
+		the desktop list around the call, then styled in the same message turn (before the next
+		frame is composited). */
+	void showThemedAudioSettingsDialog (juce::StandalonePluginHolder& holder)
+	{
+		auto& desktop = juce::Desktop::getInstance ();
+		juce::Array<juce::Component*> before;
+
+		for (int i = 0; i < desktop.getNumComponents (); ++i)
+		{
+			before.add (desktop.getComponent (i));
+		}
+
+		holder.showAudioSettingsDialog ();
+
+		for (int i = 0; i < desktop.getNumComponents (); ++i)
+		{
+			auto* component = desktop.getComponent (i);
+
+			if (before.contains (component))
+			{
+				continue;
+			}
+
+			if (auto* dialog = dynamic_cast<juce::DialogWindow*> (component))
+			{
+				applyTitleBarToWindow (*dialog);
+			}
+		}
 	}
 
 	juce::StandaloneFilterWindow* createWindow (void)
@@ -486,11 +538,15 @@ private:
 				   + juce::String (channels) + " out";
 		};
 
-		table.showAudioSettings = [&holder] { holder.showAudioSettingsDialog(); };
+		table.showAudioSettings = [this, &holder] { showThemedAudioSettingsDialog (holder); };
 
 		// The main window is not a child of the editor, so a palette change reaches its native
 		// title bar through this hook rather than through the component tree.
 		table.paletteApplied = [this] { applyTitleBar (); };
+
+		// The font chooser is built in the shared editor UI, so it asks the standalone to style
+		// its native title bar before showing it; plugin wrappers leave this hook empty.
+		table.applyWindowTitleBar = [this] (juce::Component& window) { applyTitleBarToWindow (window); };
 	}
 
 	std::unique_ptr<juce::StandalonePluginHolder> createPluginHolder (void)
