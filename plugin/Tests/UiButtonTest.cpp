@@ -36,6 +36,7 @@
 #include "ui/ChannelNameLayout.h"
 #include "ui/ContentSlot.h"
 #include "ui/KeyboardLayout.h"
+#include "ui/KeyboardRowPaint.h"
 #include "ui/IconButton.h"
 #include "ui/Icons.h"
 #include "ui/MidiMenu.h"
@@ -805,8 +806,10 @@ void checkScopePalette (void)
 }
 
 /** **The keyboard's readability floor** (design doc D5): every one of the 32 shared colours,
-	in both themes, must reach 4.5:1 as key-label text and 3:1 as a graphical fill on each
-	surface it is drawn on - and colours that already reach the floor must be returned unchanged. */
+	in both themes, must reach the text floor as key-label ink and the graphic floor as a fill on
+	each surface it is drawn on - and colours that already reach the floor must be returned
+	unchanged. The surfaces and alphas come from the painters themselves (KeyboardRowPaint.h,
+	Theme.h), so a changed backdrop or alpha cannot pass against a stale copy. */
 void checkChannelContrast (void)
 {
 	using namespace toybox::ui;
@@ -821,8 +824,6 @@ void checkChannelContrast (void)
 	check (std::abs (theme::contrastRatio (theme::card(), theme::card()) - 1.0) < 1e-9,
 		   "and 1:1 for a colour against itself");
 
-	bool keptOriginal = false;
-
 	for (const auto id : { theme::Id::light, theme::Id::dark })
 	{
 		theme::setTheme (id);
@@ -830,7 +831,7 @@ void checkChannelContrast (void)
 		const juce::Colour keyWhite = theme::keyWhite();
 		const juce::Colour track = theme::track();
 		const juce::Colour card = theme::card();
-		const juce::Colour waveBg = card.darker (0.05f);
+		const juce::Colour waveBg = keyboard::waveBackground();
 		bool themeKept = false;
 
 		for (int i = 0; i < 32; ++i)
@@ -854,27 +855,52 @@ void checkChannelContrast (void)
 				}
 			};
 
-			checkFloor (base, keyWhite, 4.5, 1.0f, "key label text reaches 4.5:1 on keyWhite");
-			checkFloor (base, keyWhite, 3.0, 1.0f, "lit white and black keys reach 3:1 against keyWhite");
-			checkFloor (base, track, 3.0, 0.9f, "meter fill reaches 3:1 on the track slot");
-			checkFloor (base, card, 3.0, 1.0f, "wave hover ring reaches 3:1 on the card");
-			checkFloor (base, waveBg, 3.0, 0.9f, "active waveform reaches 3:1 in its window");
-			checkFloor (base, keyWhite, 3.0, 0.9f, "off-range arrow reaches 3:1 on the keys");
+			checkFloor (base, keyWhite, theme::kTextContrastFloor, 1.0f,
+						"key label text reaches the text floor on keyWhite");
+			checkFloor (base, keyWhite, theme::kGraphicContrastFloor, 1.0f,
+						"lit white and black keys reach the graphic floor against keyWhite");
+			checkFloor (base, track, theme::kGraphicContrastFloor, keyboard::kActiveFillAlpha,
+						"meter fill reaches the graphic floor on the track slot");
+			checkFloor (base, card, theme::kGraphicContrastFloor, 1.0f,
+						"wave hover ring reaches the graphic floor on the card");
+			checkFloor (base, waveBg, theme::kGraphicContrastFloor, keyboard::kActiveFillAlpha,
+						"active waveform reaches the graphic floor in its window");
+			checkFloor (base, keyWhite, theme::kGraphicContrastFloor, keyboard::kActiveFillAlpha,
+						"off-range arrow reaches the graphic floor on the keys");
 		}
 
-		check (themeKept, "at least one colour already met each floor without adjustment");
-		keptOriginal = keptOriginal || themeKept;
-	}
+		check (themeKept, "at least one colour already met a floor and was left unchanged");
 
-	check (keptOriginal, "readableColor does not recolour already-readable channels");
+		// A floor no colour can reach (above WCAG's 21:1 maximum) returns the palette ink with
+		// the most contrast on this surface rather than a half-blended colour.
+		const auto inkContrast = [card] (juce::Colour ink)
+		{
+			return theme::contrastRatio (ink, card);
+		};
+		const juce::Colour expectedInk
+			= inkContrast (theme::primaryText()) >= inkContrast (theme::onAccent())
+				  ? theme::primaryText()
+				  : theme::onAccent();
+		check (theme::readableColor (theme::channelColor (0), card, 100.0) == expectedInk,
+			   "an unreachable floor returns the higher-contrast palette ink");
+
+		// `alpha` is clamped to 0..1 before it is composited.
+		check (theme::readableColor (theme::channelColor (0), card, theme::kGraphicContrastFloor, 5.0f)
+				   == theme::readableColor (theme::channelColor (0), card, theme::kGraphicContrastFloor, 1.0f)
+			   && theme::readableColor (theme::channelColor (0), card, theme::kGraphicContrastFloor, -1.0f)
+					  == theme::readableColor (theme::channelColor (0), card, theme::kGraphicContrastFloor, 0.0f),
+			   "alpha is clamped to 0..1 before compositing");
+	}
 
 	// Regression: pressed black keys used to darken the channel colour and contrast it against
 	// keyBlack (the lighter face in dark). Mid-bright palette colours became near-background
 	// blocks; on the keyWhite backdrop the same colours stay themselves.
 	theme::setTheme (theme::Id::dark);
-	check (theme::readableColor (theme::channelColor (3), theme::keyWhite(), 3.0)
+	check (theme::readableColor (theme::channelColor (3), theme::keyWhite(),
+								 theme::kGraphicContrastFloor)
 			   == theme::channelColor (3)
-			   && theme::readableColor (theme::channelColor (4), theme::keyWhite(), 3.0)
+			   && theme::readableColor (theme::channelColor (4), theme::keyWhite(),
+										theme::kGraphicContrastFloor)
 					  == theme::channelColor (4),
 		   "dark-theme pressed black keys keep their bright channel colours");
 	theme::setTheme (theme::Id::light);
