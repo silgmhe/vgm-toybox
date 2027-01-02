@@ -178,9 +178,11 @@ content area. **View** (Ctrl+1/2/3) switches the content area between:
   The chip card above the mixer mutes a whole chip at a time.
 - **Keyboard** - one row per channel, grouped by chip: channel name, mute/solo, current note,
   waveform/table preview, a live piano keyboard with the sounding key lit, and a level meter. The
-  octave range follows the window width; **Settings → Keyboard** picks the lowest key, note-off
-  delay and whether out-of-range notes draw an arrow at the keyboard edge. Chips that report
-  per-channel state fill their rows; others show a notice.
+  waveform, lit keys, hover ring and level meter take the row's channel colour from the same
+  32-colour palette as the oscilloscope. **Settings → Keyboard** picks the lowest key, note-off
+  delay, middle C naming, keyboard colours (channel type / chip / single / one per channel,
+  default one per channel), refresh rate, and whether out-of-range notes draw an arrow at the
+  keyboard edge. Chips that report per-channel state fill their rows; others show a notice.
 - **Oscilloscope** - one tile per track showing that track's live waveform after gain and
   mute/solo, before pan. Each tile has M/S buttons and a readout (`33 ms · 1.00×`); Ctrl+wheel
   changes that tile's window (10-100 ms), Alt+wheel its visual amplitude (0.25x up to the

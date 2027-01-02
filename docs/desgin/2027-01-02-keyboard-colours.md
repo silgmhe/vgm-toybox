@@ -5,8 +5,8 @@
 > 调研：`docs/research/2027-01-02-keyboard-32-colours.md`（Q1–Q8 已确认）
 > 关联：`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6（32 色与槽位映射）、`docs/desgin/keyboard-view-design.md`、`docs/desgin/keyboard-visual-refinement.md`、`docs/memo/2027-01-01-keyboard-page-shared-32-colours.md`、`.codebuddy/rules/code-quality.md`
 > 原型：`docs/desgin/2027-01-02-keyboard-colours-prototype.html`
-> 状态：**设计完成，原型待评审；未开工**
-> 本轮基线（实测）：本地 `ctest --test-dir build` **65/65 通过**；颜色字面量自检（除 `Theme.cpp` 外无 `Colour (0x` / 非 `transparentBlack` 的 `Colours::`）为空；`git diff --check` 为空。
+> 状态：**已实现**（M0–M5 完成；干净构建 `ctest` 66/66，见 §5 与提交 `4ef113c`/`94baf75`/`9666f69`/`ea1225d`/`facb95a`）
+> 本轮基线（实测）：`master` `c723bff` 的本地 `ctest` **65/65**；实现后干净构建 `ctest` **66/66**（新增 `app.keyboard-colours`）；颜色字面量自检（除 `Theme.cpp` 外无 `Colour (0x` / 非 `transparentBlack` 的 `Colours::`）为空；`git diff --check` 为空。
 
 ## 0. 结论先行
 
@@ -42,7 +42,7 @@ Q1–Q8 的讨论结论（调研文档 §8）落为以下设计决策：
 
 | # | 决策 | 内容与理由 |
 |---|---|---|
-| **D1** | 共用颜色定义与命名（Q1） | `ColorMode`、`kChannelColorCount() = 32` 与 `channelColorSlot()` 移到 `plugin/Source/playback/ChannelColors.{h,cpp}`，命名空间 `toybox::playback`；`Palette::scopeColors` → `channelColors`，`theme::scopeColor()` → `theme::channelColor()`；`scopeTile`/`scopeGrid` 保留（示波器表面色）。把 `playback::scope::ColorMode/colorSlot/kScopeColorCount` 从 `TrackScope` 移出并更新全部引用；作为纯重构单独提交，行为零变化。理由：键盘是第二个完整使用者，`scope` 前缀已成为误导；同时让 `SettingsDefaults.h` 可直接引用 `ColorMode` 定义共享默认（见 D2） |
+| **D1** | 共用颜色定义与命名（Q1） | `ColorMode`、`kChannelColorCount = 32` 与 `channelColorSlot()` 移到 `plugin/Source/playback/ChannelColors.{h,cpp}`，命名空间 `toybox::playback`；`Palette::scopeColors` → `channelColors`，`theme::scopeColor()` → `theme::channelColor()`；`scopeTile`/`scopeGrid` 保留（示波器表面色）。把 `playback::scope::ColorMode/colorSlot/kScopeColorCount` 从 `TrackScope` 移出并更新全部引用；作为纯重构单独提交，行为零变化。理由：键盘是第二个完整使用者，`scope` 前缀已成为误导；同时让 `SettingsDefaults.h` 可直接引用 `ColorMode` 定义共享默认（见 D2） |
 | **D2** | 独立设置与单一默认（Q2） | 新增应用级设置 `keyboard.colorMode`，读写 `getKeyboardColorMode/setKeyboardColorMode`，与 `scope.colorMode` 互不影响；四个值与序列化拼写沿用 `SettingsStore` 现有 `kColorModeNames`（首项 `track`）。默认值收进 `SettingsDefaults.h`：`settings::color::defaultMode = playback::ColorMode::track`，`getScopeColorMode` 与 `getKeyboardColorMode` 的空/非法回退都引用它；测试钉住「表首项 == 默认」。`SettingsDefaults.h` 通过 include `playback/ChannelColors.h` 获得该类型（`ChannelColors.h` 不反向 include 设置头，无循环） |
 | **D3** | 键盘取色来源与未知兜底（Q3、Q6） | 每行按 `channelColorSlot(mode, family, chipIndex, trackIndex)` 解析槽位；`family = chips::familyOf(channel.channelKind)`，若为 `none` 且 `trackIndex` 有效，再用 `engine.getTracks()[trackIndex].channelKind` 的 `familyOf()` 补全；`chipIndex` 取 `engine.getTracks()[trackIndex].chipIndex`（`trackIndex` 无效时为 `-1`）；`trackIndex = channel.trackIndex`。槽位 `-1` 时基础色回退 `theme::secondaryText()`（与示波器未知 family 的回退一致），不另用 accent。`track` 模式下共享一根轨道的多行同色（如无法按通道隔离的设备），与示波器/混音器一致 |
 | **D4** | 纳入通道色的元素（Q4） | 每行原先使用 `theme::accent()` 的位置全部改为该行通道色：① 波形/采样曲线（描边或填充）；② 波形窗口悬停外环与内环；③ 响度条填充；④ 按下白键/黑键填充；⑤ 键上音名文字与离键圆盘音名文字；⑥ 离键箭头、箭头光晕与离键圆盘的光晕。以下**不跟通道色**：按下键底部亮线与内阴影（按压质感，保持 `theme::onAccent()`/阴影）、键上圆盘底与边框（`keyWhite`/`cardBorder`）、M/S（`mute`/`solo`）、通道名/音高/MOD/`-` 占位（`primaryText`/`secondaryText`）、类型图标（`primaryText(0.75)`）、卡片/琴床/组头（主题角色色）、页面头部平移箭头（页面控件，`accent`） |
@@ -344,18 +344,18 @@ ContentSlot::KeyboardPanel::paint()
 
 ## 5. 里程碑与验收
 
-> 状态在实现过程中回写本表；当前基线以 `master` `c723bff` 为准：`ctest` 65/65，颜色字面量自检为空，工作区干净。
+> 状态在实现过程中回写本表；当前基线以 `master` `c723bff` 为准：`ctest` 65/65（实现后 66/66），颜色字面量自检为空，工作区干净。
 
 ### 5.1 一次交付阶段（本功能）
 
 | 里程碑 | 内容 | 可数验收 | 状态 |
 |---|---|---|---|
-| **M0** 调研、决策、设计文档与原型 | 调研文档、本文设计、单文件交互原型（四种模式、主题/语言、设置页键盘子页与对比度开关）及 Q1–Q8 决策记录 | 调研与设计文档落地并经确认；原型在无头 Chrome 中无脚本错误，四模式/两主题/两语言/设置页状态可切换并留下截图评审；Q1–Q8 全部有书面结论（调研 §8、本文 §2） | **进行中**（调研、Q1–Q8 决策、设计文档与原型已完成并通过无头 Chrome 自检与截图查看；待用户评审原型后改为完成） |
-| **M1** 共用颜色模块与可读性纯函数（纯重构） | `playback/ChannelColors.{h,cpp}`；`Theme` 的 `channelColors`/`channelColor`、`Palette` 注释与 `static_assert`；`SettingsDefaults::color::defaultMode`；`SettingsStore`/`OscilloscopePanel`/`SettingsOverlay`/测试的命名迁移；`theme::contrastRatio` / `theme::readableColor` 及调色板/对比度断言 | `rg` 不再出现 `playback::scope::ColorMode`/`colorSlot`/`kScopeColorCount`/`scopeColors`/`theme::scopeColor`；纯重构提交不改变任何现有行为；`vgm_ui_test` 新增对比度断言：两套主题 × 32 色对 `keyWhite`（4.5）、`keyWhite` 填充/`card` 悬停/`card().darker(0.05)` 波形（3.0）、`track`（3.0，0.9 alpha）、`keyBlack`（3.0，darker 0.22）全部达标，且已达标色保持原值；全量 `ctest` 65/65 不回归；颜色字面量自检为空 | **未开始** |
-| **M2** 键盘配色设置与默认值 | `keyboard.colorMode` 键与 getter/setter、共享默认常量、枚举表首项绑定默认、`PlaybackCoreTest` 设置断言与 i18n 键清单更新 | `vgm_core_test` 新增 ≥ 8 条断言（两设置默认等于 `settings::color::defaultMode` 且为 `track`；四值 round-trip；空/未知/大小写回退；键盘与示波器设置互不影响；reset to defaults；`PlaybackCoreTest` 文案键完整性含 `settings.keyboard.colorMode`/选项新键且无旧键缺失）；全量 `ctest` 通过 | **未开始** |
-| **M3** 键盘视图接入通道色与对比度校正 | `KeyboardPanel` 解析槽位并传给 `paintChannelRow`；`paintWave`/`paintMeter`/`paintKeyboard` 按 §3.3 表取色；悬停环、按下键、音名、离键箭头/光晕、响度条全部切换；未知 family/空行回退；不缓存颜色 | `vgm_core_test`/`vgm_ui_test` 槽位与对比度断言全绿；新增 harness 查询（如 `assert engine keyboardSlot.<n>`）验证 `track`/`family`/`chip`/`single` 四模式与设置切换后的实际槽位（含同轨多行共享、未知 family → -1）；`keyboard-shot.txt` 扩展浅/深两主题 × 四模式截图并人工查看（按下键、响度条、波形、离键音符、中/英）；原 `keyboard-shot` 与全量 `ctest` 不回归 | **未开始** |
-| **M4** 键盘设置页下拉框与文案 | `KeyboardSettingsPage` 新增行（id `settings.keyboard.colorMode`）、共享 `ColorItem`/enum 助手、共享选项文案键改名、中文/英文标题与 tooltip、`language.txt`/`oscilloscope-settings.txt` 相关断言 | harness 脚本断言 `settings.keyboard.colorMode` 存在且默认选中 `track`，依次切换四种模式并读回/影响键盘页槽位；中/英切换后标题与选项文本正确；`oscilloscope-settings.txt` 选项文本断言仍通过；`settings-shot` 与新增截图确认键盘页六个控件在 660 px 面板内完整、无裁切、无横向压字；全量 `ctest` 通过 | **未开始** |
-| **M5** 全量回归、文档与审查 | 干净构建与全量测试、更新 README/调研与设计文档/备忘、必要时 Code Review 记录 | `uv run --project tools toybox-build --test --no-deploy` 通过且 `ctest` 全绿（基线 65，新增后计数只增不减）；`vgm_chip_test` 1472 OK / 0 FAIL 不回归；`pytest` 若改动 `tools/` 则通过（本功能不改 `tools/`）；颜色字面量自检为空；`docs/research/2027-01-02-keyboard-32-colours.md` 的 Q 与 `docs/memo/2027-01-01-keyboard-page-shared-32-colours.md` 状态更新；README 中键盘/配色描述同步；截图产物已查看 | **未开始** |
+| **M0** 调研、决策、设计文档与原型 | 调研文档、本文设计、单文件交互原型（四种模式、主题/语言、设置页键盘子页与对比度开关）及 Q1–Q8 决策记录 | 调研与设计文档落地并经确认；原型在无头 Chrome 中无脚本错误，四模式/两主题/两语言/设置页状态可切换并留下截图评审；Q1–Q8 全部有书面结论（调研 §8、本文 §2） | **完成**（调研、设计、原型已评审确认；决策与文档提交 `4ef113c`；原型无头 Chrome 自检与截图通过） |
+| **M1** 共用颜色模块与可读性纯函数（纯重构） | `playback/ChannelColors.{h,cpp}`；`Theme` 的 `channelColors`/`channelColor`、`Palette` 注释与 `static_assert`；`SettingsDefaults::color::defaultMode`；`SettingsStore`/`OscilloscopePanel`/`SettingsOverlay`/测试的命名迁移；`theme::contrastRatio` / `theme::readableColor` 及调色板/对比度断言 | `rg` 不再出现 `playback::scope::ColorMode`/`colorSlot`/`kScopeColorCount`/`scopeColors`/`theme::scopeColor`；纯重构提交不改变任何现有行为；`vgm_ui_test` 新增对比度断言：两套主题 × 32 色对 `keyWhite`（4.5）、`keyWhite` 填充/`card` 悬停/`card().darker(0.05)` 波形（3.0）、`track`（3.0，0.9 alpha）、`keyBlack`（3.0，darker 0.22）全部达标，且已达标色保持原值；全量 `ctest` 65/65 不回归；颜色字面量自检为空 | **完成**（`94baf75`；旧名代码中 0 命中；对比度断言覆盖两套主题 × 32 色 × 7 个表面/alpha 组合；构建测试全绿） |
+| **M2** 键盘配色设置与默认值 | `keyboard.colorMode` 键与 getter/setter、共享默认常量、枚举表首项绑定默认、`PlaybackCoreTest` 设置断言与 i18n 键清单更新 | `vgm_core_test` 新增 ≥ 8 条断言（两设置默认等于 `settings::color::defaultMode` 且为 `track`；四值 round-trip；空/未知/大小写回退；键盘与示波器设置互不影响；reset to defaults；`PlaybackCoreTest` 文案键完整性含 `settings.keyboard.colorMode`/选项新键且无旧键缺失）；全量 `ctest` 通过 | **完成**（`9666f69`；`PlaybackCoreTest` 新增两项默认共享、键盘/示波器互不影响、四值 round-trip、非法文件回退、reset 与默认拼写断言） |
+| **M3** 键盘视图接入通道色与对比度校正 | `KeyboardPanel` 解析槽位并传给 `paintChannelRow`；`paintWave`/`paintMeter`/`paintKeyboard` 按 §3.3 表取色；悬停环、按下键、音名、离键箭头/光晕、响度条全部切换；未知 family/空行回退；不缓存颜色 | `vgm_core_test`/`vgm_ui_test` 槽位与对比度断言全绿；新增 harness 查询（如 `assert engine keyboardSlot.<n>`）验证 `track`/`family`/`chip`/`single` 四模式与设置切换后的实际槽位（含同轨多行共享、未知 family → -1）；新增 `keyboard-colours-shot.txt` 提供浅/深两主题 × 四模式截图并人工查看（按下键、响度条、波形、离键音符、中/英）；原 `keyboard-shot` 与全量 `ctest` 不回归 | **完成**（`ea1225d`；新增 `keyboardColourSlotForTrack` 与 `assert engine keyboardSlot.<track>`；实际产品截图覆盖深/浅主题与四模式并人工查看；四模式槽位与暂停切换由 `keyboard-colours.txt` 断言） |
+| **M4** 键盘设置页下拉框与文案 | `KeyboardSettingsPage` 新增行（id `settings.keyboard.colorMode`）、共享 `ColorItem`/enum 助手、共享选项文案键改名、中文/英文标题与 tooltip、`language.txt`/`oscilloscope-settings.txt` 相关断言 | harness 脚本断言 `settings.keyboard.colorMode` 存在且默认选中 `track`，依次切换四种模式并读回/影响键盘页槽位；中/英切换后标题与选项文本正确；`oscilloscope-settings.txt` 选项文本断言仍通过；`settings-shot` 与新增截图确认键盘页六个控件在 660 px 面板内完整、无裁切、无横向压字；全量 `ctest` 通过 | **完成**（`facb95a`；`keyboard-colours.txt` 新增并注册为 `app.keyboard-colours`，`language.txt` 补键盘配色中/英断言；`settings-keyboard` 深/浅、中/英截图确认六行完整；`keyboard-colours-shot.txt` 纳入截图脚本清单） |
+| **M5** 全量回归、文档与审查 | 干净构建与全量测试、更新 README/调研与设计文档/备忘、必要时 Code Review 记录 | `uv run --project tools toybox-build --test --no-deploy` 通过且 `ctest` 全绿（基线 65，新增后计数只增不减）；`vgm_chip_test` 1472 OK / 0 FAIL 不回归；`pytest` 若改动 `tools/` 则通过（本功能不改 `tools/`）；颜色字面量自检为空；`docs/research/2027-01-02-keyboard-32-colours.md` 的 Q 与 `docs/memo/2027-01-01-keyboard-page-shared-32-colours.md` 状态更新；README 中键盘/配色描述同步；截图产物已查看 | **完成**（干净构建 `toybox-build --test --no-deploy` 通过；`ctest` 66/66；`vgm_chip_test` 1472 OK / 0 FAIL；颜色字面量自检为空；README 中/英、调研与备忘状态、示波器设计 §4.6 命名说明均已更新；深/浅与中/英键盘页/设置页截图已人工查看） |
 
 ### 5.2 长期覆盖目标
 

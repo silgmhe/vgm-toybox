@@ -3,7 +3,7 @@
 > 日期：2027-01-02
 > 分支：`feature/optimisation`（基于 `master` `c723bff`）
 > 关联：`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6（32 色与 `colorSlot`）、`docs/memo/2027-01-01-keyboard-page-shared-32-colours.md`（复用这份调色板的备忘）、`docs/desgin/keyboard-view-design.md`、`docs/desgin/keyboard-visual-refinement.md`、`docs/desgin/2027-01-02-keyboard-colours.md`（设计）、`docs/desgin/2027-01-02-keyboard-colours-prototype.html`（UI/UE 原型）
-> 状态：**调研完成，Q1–Q8 已确认；设计文档与交互原型已产出，待评审；未开工**
+> 状态：**调研完成并已实现**（Q1–Q8 已确认；设计/原型评审通过；M1–M4 提交 `94baf75`/`9666f69`/`ea1225d`/`facb95a`，干净构建 `ctest` 66/66）
 
 ## 0. 结论先行
 
@@ -291,15 +291,8 @@ trackIndex = channel.trackIndex
 ## 9. 下一步
 
 1. ~~用户回复 Q1–Q8（及 Q4 子项）→ 拍板方案~~ **已完成**（见 §8.1）。
-2. ~~更新设计文档与原型~~ **已完成**（`docs/desgin/2027-01-02-keyboard-colours.md` 与 `...prototype.html`）；等待用户评审原型。
-3. 评审通过后按设计文档 M1–M5 编码：
-   - ① 纯重构（Q1 的共用模块/命名 + `SettingsDefaults.h` 默认值，先保证既有 65 项 `ctest` 不变）；
-   - ② `keyboard.colorMode` 存储与单测；
-   - ③ 键盘绘制接入通道色与可读性下限（§3.3/§3.4）；
-   - ④ 键盘设置页下拉框 + 共享文案键/语言；
-   - ⑤ harness 断言与截图核验；
-   - ⑥ README / 设计文档 / 备忘状态同步。
-4. 按项目规则：每步后跑 `uv run --project tools toybox-build --test --no-deploy`；界面改动用 `vgm_app_test` 截图人工检查（不要启动有窗口的 GUI）。
+2. ~~更新设计文档与原型~~ **已完成**（`docs/desgin/2027-01-02-keyboard-colours.md` 与 `...prototype.html`），并已按设计文档 M1–M5 完成实现与验证（见设计文档 §5）。
+3. 后续代码维护遵守设计文档 D1–D8：共用 `playback::ChannelColors` 与 `theme::channelColor()`、`playback::ColorMode`、`theme::readableColor()`，设置与文案走 `keyboard.colorMode`、`settings::color::defaultMode`、共享 `settings.colorMode.*` 键。
 
 ---
 

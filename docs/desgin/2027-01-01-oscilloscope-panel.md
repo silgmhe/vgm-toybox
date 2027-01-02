@@ -268,6 +268,8 @@ bool isTrackAudible (size_t trackIndex) const; // !mute && !(anySolo && !solo)�
 
 ### 4.6 `plugin/Source/ui/Theme.{h,cpp}`（修改）
 
+> **2027-01-02 命名更新**：键盘页复用后，`Palette::scopeColors` 与 `theme::scopeColor()` 已改名为 `Palette::channelColors` / `theme::channelColor()`；`ColorMode`、`colorSlot()`、`kScopeColorCount` 移入 `playback/ChannelColors.{h,cpp}`（`playback::ColorMode`、`channelColorSlot()`、`kChannelColorCount`），并新增对比度函数 `theme::contrastRatio()` / `theme::readableColor()`。本节及下文保留示波器交付时的历史名称作为当时记录；现状与键盘用法见 `docs/desgin/2027-01-02-keyboard-colours.md`。
+
 按规则 §7 的四步，在 `Palette` **末尾**追加（两份初始化列表同位置追加，避免初始化错位）：
 
 | 字段 | Light | Dark | 角色 |
@@ -298,7 +300,7 @@ bool isTrackAudible (size_t trackIndex) const; // !mute && !(anySolo && !solo)�
   | `track`（每个通道独立颜色，默认） | `engine.getTracks()` 的第 t 条轨道 | `t % 32` |
   超过 32 组/32 轨按 `% 32` 循环。
 - 颜色不是唯一分类依据：每条曲线始终伴随通道类型图标与文字标签（无障碍）。
-- 32 色未来可供键盘页复用，见 `docs/memo/2027-01-01-keyboard-page-shared-32-colours.md`。
+- 32 色现在由键盘页复用（见 `docs/desgin/2027-01-02-keyboard-colours.md`）；原备忘 `docs/memo/2027-01-01-keyboard-page-shared-32-colours.md` 已标记落地。
 - **M/S 按钮颜色不新增调色板字段**：复用现有 `theme::mute()`、`theme::solo()`、`theme::muteGlow()`、`theme::soloGlow()`、`theme::onAccent()`、`theme::primaryText()`、`theme::secondaryText()`、`theme::buttonMaterial()` 等；按钮面由 `drawButtonFace()`/`drawButtonGlow()` 绘制，不在格子绘制处写色值。
 - 提交前按规则自检：除 `Theme.cpp` 外不出现 `Colour(0x...)`/`Colours::xxx` 字面量（`transparentBlack` 除外）。
 

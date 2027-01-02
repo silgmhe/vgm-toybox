@@ -1,8 +1,10 @@
 # 键盘页复用示波器的 32 色变化调色板：备忘
 
 > 日期：2027-01-01
-> 状态：**想法记录，不在本次示波器交付范围内**
-> 关联：`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6（D7 配色）
+> 状态：**已实现**（键盘页复用 32 色，见 `docs/desgin/2027-01-02-keyboard-colours.md`，提交记录见 `feature/optimisation`）
+> 关联：`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6（D7 配色）、`docs/desgin/2027-01-02-keyboard-colours.md`（落地设计）、`docs/research/2027-01-02-keyboard-32-colours.md`（调研）
+>
+> 落地后的实际 API 名称：`playback::ColorMode` / `playback::kChannelColorCount` / `playback::channelColorSlot()`（`playback/ChannelColors.{h,cpp}`），以及 `Palette::channelColors` / `theme::channelColor()`；`scopeTile`/`scopeGrid` 仍是示波器专用表面色。下文保留当时的方案记录与旧名称，供追溯。
 
 ## 一、这次已经落下的地基
 
