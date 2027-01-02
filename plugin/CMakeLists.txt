@@ -844,6 +844,10 @@ add_executable(vgm_ui_test EXCLUDE_FROM_ALL
 	Source/ui/ChannelGlyphs.generated.cpp
 	Source/ui/KeyboardLayout.cpp
 	Source/ui/Theme.cpp
+	Source/ui/ToyboxLookAndFeel.cpp
+	Source/ui/UiFont.cpp
+	Source/settings/SettingsStore.cpp
+	Source/settings/NumericSettings.cpp
 	Source/Standalone/TitleBar.cpp
 	)
 target_include_directories(vgm_ui_test PRIVATE Source)

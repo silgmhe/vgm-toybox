@@ -47,6 +47,7 @@
 #include "ui/ScopeLayout.h"
 #include "ui/SyncedComboBox.h"
 #include "ui/Theme.h"
+#include "ui/ToyboxLookAndFeel.h"
 
 #include "TestSettings.h"
 #include "TestSupport.h"
@@ -1087,8 +1088,8 @@ void checkMixerContrast (void)
 }
 
 /** **Every ComboBox popup row follows one height rule** (`ComboPopup.h`): 6 px shorter than the
-	control with an 18 px floor. The Settings selectors (32/28/26/24 px) drop from the JUCE default
-	of box height - 2 (30/26/24/22) to the same compact rows as the SyncedComboBox selectors. */
+	control with an 18 px floor. The settings selector heights are 28 (Language), 26 (Keyboard,
+	Mixer, Oscilloscope) and 24 (Export); the helper also keeps the old 32/30 boundary covered. */
 void checkComboPopupHeight (void)
 {
 	check (comboPopupItemHeight (32) == 26, "a 32 px ComboBox opens 26 px popup rows");
@@ -1098,6 +1099,25 @@ void checkComboPopupHeight (void)
 	check (comboPopupItemHeight (24) == 18, "a 24 px ComboBox opens 18 px popup rows");
 	check (comboPopupItemHeight (22) == 18 && comboPopupItemHeight (16) == 18,
 		   "the popup row height has an 18 px floor");
+
+	// The rule has to reach a plain ComboBox through the LookAndFeel, not merely exist as a
+	// helper: the Settings pages' popups come from getOptionsForComboBoxPopupMenu(). Asserting
+	// the returned Options' standard item height catches a lost override or a return to deriving
+	// it from the closed label (which is box height - 2 in this LookAndFeel).
+	ToyboxLookAndFeel lookAndFeel;
+	juce::ComboBox box;
+	juce::Label label;
+
+	for (const int height : { 28, 26, 24 })
+	{
+		box.setBounds (0, 0, 200, height);
+		label.setBounds (1, 1, 170, height - 2);
+
+		const auto options = lookAndFeel.getOptionsForComboBoxPopupMenu (box, label);
+		check (options.getStandardItemHeight() == comboPopupItemHeight (height),
+			   "the LookAndFeel gives a " + juce::String (height)
+				   + " px ComboBox the compact popup row height");
+	}
 }
 
 /** **The redraw rate follows the view** (D10): the oscilloscope reads `scope.refreshHz`, the mixer
