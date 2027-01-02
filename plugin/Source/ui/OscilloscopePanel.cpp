@@ -283,24 +283,21 @@ void OscilloscopePanel::rebuildTiles (const std::vector<playback::TrackInfo>& tr
 	traceStates.resize (tracks.size());
 }
 
-void OscilloscopePanel::refresh (void)
+void OscilloscopePanel::applySettings (void)
 {
 	const auto& store = settings::SettingsStore::getInstance();
 	columnsSetting = store.getScopeColumns();
 	appliedWindowMs = store.getScopeWindowMs();
-	const auto triggerMode = store.getScopeTrigger();
-	const auto colorMode = store.getScopeColorMode();
-	const bool removeDc = store.getScopeRemoveDc();
-	const bool normalise = store.getScopeNormalise();
-	const auto mutedDisplay = store.getScopeMutedDisplay();
+	appliedTrigger = store.getScopeTrigger();
+	appliedColorMode = store.getScopeColorMode();
+	appliedRemoveDc = store.getScopeRemoveDc();
+	appliedNormalise = store.getScopeNormalise();
+	appliedMutedDisplay = store.getScopeMutedDisplay();
+}
 
-	appliedTrigger = triggerMode;
-	appliedRemoveDc = removeDc;
-	appliedNormalise = normalise;
-	appliedMutedDisplay = mutedDisplay;
-
-	const auto& tracks = engine.getTracks();
-	const bool loaded = engine.isLoaded();
+void OscilloscopePanel::syncTilesWithEngine (const std::vector<playback::TrackInfo>& tracks,
+											 bool loaded)
+{
 	const bool hasTracks = loaded && ! tracks.empty();
 	const bool fallback = hasTracks && (! engine.hasTrackScopes() || ! engine.isMixerEnabled());
 	const Mode wantedMode = ! hasTracks ? Mode::empty : (fallback ? Mode::fallback : Mode::tracks);
@@ -321,15 +318,15 @@ void OscilloscopePanel::refresh (void)
 
 		if (mode == Mode::tracks)
 		{
-			rebuildTiles (tracks, false, colorMode);
+			rebuildTiles (tracks, false, appliedColorMode);
 		}
 		else if (mode == Mode::fallback)
 		{
-			rebuildTiles ({}, true, colorMode);
+			rebuildTiles ({}, true, appliedColorMode);
 		}
 		else
 		{
-			rebuildTiles ({}, false, colorMode);		// clears tiles and trace states
+			rebuildTiles ({}, false, appliedColorMode);		// clears tiles and trace states
 		}
 	}
 	else if (mode == Mode::tracks)
@@ -337,7 +334,8 @@ void OscilloscopePanel::refresh (void)
 		// Colour mode can change without a song event; re-derive the slot, keep the traces.
 		for (auto& tile : tiles)
 		{
-			tile.colorSlot = playback::scope::colorSlot (colorMode, tile.family, tile.chipIndex, tile.trackIndex);
+			tile.colorSlot = playback::scope::colorSlot (appliedColorMode, tile.family, tile.chipIndex,
+														  tile.trackIndex);
 		}
 	}
 
@@ -347,25 +345,10 @@ void OscilloscopePanel::refresh (void)
 	{
 		trackViews.resize (tracks.size());
 	}
+}
 
-	if (mode == Mode::empty)
-	{
-		const bool modeChanged = (mode != lastMode);
-		lastMode = mode;
-
-		if (modeChanged)
-		{
-			resized();
-		}
-		else
-		{
-			layoutCanvasIfNeeded();
-		}
-
-		repaint();
-		return;
-	}
-
+double OscilloscopePanel::frameSeconds (void)
+{
 	const double nowMs = juce::Time::getMillisecondCounterHiRes();
 	double dt = (lastRefreshMs > 0.0) ? (nowMs - lastRefreshMs) / 1000.0 : 0.0;
 	lastRefreshMs = nowMs;
@@ -377,14 +360,12 @@ void OscilloscopePanel::refresh (void)
 		dt = 0.0;
 	}
 
-	dt = juce::jmax (0.0, dt);
+	return juce::jmax (0.0, dt);
+}
 
+void OscilloscopePanel::prepareHistory (void)
+{
 	windowSamples = playback::scope::windowSamplesFor (cachedSampleRate, appliedWindowMs);
-
-	playback::scope::TraceOptions options;
-	options.trigger = triggerMode;
-	options.removeDc = removeDc;
-	options.normalise = normalise;
 
 	int neededHistory = 3 * windowSamples;
 
@@ -407,78 +388,92 @@ void OscilloscopePanel::refresh (void)
 	{
 		history.assign ((size_t) neededHistory, 0.0f);
 	}
+}
 
-	if (mode == Mode::fallback)
+void OscilloscopePanel::refreshFallbackTile (double dt,
+											 const playback::scope::TraceOptions& options)
+{
+	if (tiles.empty())
 	{
-		if (! tiles.empty())
-		{
-			Tile& tile = tiles.front();
-			const int historyRequest = 3 * windowSamples;
-			const int count = engine.readScope (history.data(), historyRequest);
-
-			// readScope() does not report an absolute sample count to hold a trigger against, so
-			// the combined card aligns every frame on its own (the peak smoother still carries).
-			fallbackState.hasTrigger = false;
-			tile.trace = playback::scope::computeTrace (history.data(), count, (uint64_t) count,
-														windowSamples, dt, fallbackState, options);
-			fillPoints (tile, removeDc);
-		}
+		return;
 	}
-	else if (mode == Mode::tracks)
+
+	Tile& tile = tiles.front();
+	const int historyRequest = 3 * windowSamples;
+	const int count = engine.readScope (history.data(), historyRequest);
+
+	// readScope() does not report an absolute sample count to hold a trigger against, so
+	// the combined card aligns every frame on its own (the peak smoother still carries).
+	fallbackState.hasTrigger = false;
+	tile.trace = playback::scope::computeTrace (history.data(), count, (uint64_t) count,
+												windowSamples, dt, fallbackState, options);
+	fillPoints (tile, appliedRemoveDc);
+}
+
+void OscilloscopePanel::syncMuteSoloButtons (Tile& tile, size_t trackIndex)
+{
+	if (tile.muteButton != nullptr)
 	{
-		for (size_t i = 0; i < tiles.size() && i < traceStates.size(); ++i)
+		const bool muted = engine.isTrackMuted (trackIndex);
+
+		if (tile.muteButton->getToggleState() != muted)
 		{
-			Tile& tile = tiles[i];
-			const size_t trackIndex = (size_t) tile.trackIndex;
-
-			if (tile.muteButton != nullptr)
-			{
-				const bool muted = engine.isTrackMuted (trackIndex);
-				if (tile.muteButton->getToggleState() != muted)
-				{
-					tile.muteButton->setToggleState (muted, juce::dontSendNotification);
-				}
-			}
-
-			if (tile.soloButton != nullptr)
-			{
-				const bool soloed = engine.isTrackSoloed (trackIndex);
-				if (tile.soloButton->getToggleState() != soloed)
-				{
-					tile.soloButton->setToggleState (soloed, juce::dontSendNotification);
-				}
-			}
-
-			if (! engine.isTrackAudible (trackIndex))
-			{
-				if (mutedDisplay == playback::scope::MutedDisplayMode::zero)
-				{
-					// Display-only override (D14): the ring still receives zeros, but the tile
-					// reads as silent at once, even while paused or frozen.
-					tile.trace = playback::scope::Trace {};
-					tile.trace.flat = true;
-					tile.points.clear();
-				}
-
-				// freeze: keep the last audible trace/points and do not advance this track's
-				// trigger or peak state while it is muted/excluded.
-				continue;
-			}
-
-			const int trackWindowSamples = playback::scope::windowSamplesFor (
-				cachedSampleRate, effectiveWindowMs (tile.trackIndex));
-			const int historyRequest = 3 * trackWindowSamples;
-			uint64_t endSample = 0;
-			const int count = engine.readTrackScope (trackIndex, history.data(), historyRequest, &endSample);
-
-			playback::scope::TraceOptions tileOptions = options;
-			tileOptions.amplitudeZoom = effectiveAmplitudeZoom (tile.trackIndex);
-			tile.trace = playback::scope::computeTrace (history.data(), count, endSample,
-														trackWindowSamples, dt, traceStates[i], tileOptions);
-			fillPoints (tile, removeDc);
+			tile.muteButton->setToggleState (muted, juce::dontSendNotification);
 		}
 	}
 
+	if (tile.soloButton != nullptr)
+	{
+		const bool soloed = engine.isTrackSoloed (trackIndex);
+
+		if (tile.soloButton->getToggleState() != soloed)
+		{
+			tile.soloButton->setToggleState (soloed, juce::dontSendNotification);
+		}
+	}
+}
+
+void OscilloscopePanel::refreshTrackTile (size_t tileIndex, double dt,
+										  const playback::scope::TraceOptions& options)
+{
+	Tile& tile = tiles[tileIndex];
+	const int trackIndex = tile.trackIndex;
+	const size_t track = (size_t) trackIndex;
+
+	syncMuteSoloButtons (tile, track);
+	tile.readout = readoutText (tile);
+
+	if (! engine.isTrackAudible (track))
+	{
+		if (appliedMutedDisplay == playback::scope::MutedDisplayMode::zero)
+		{
+			// Display-only override (D14): the ring still receives zeros, but the tile
+			// reads as silent at once, even while paused or frozen.
+			tile.trace = playback::scope::Trace {};
+			tile.trace.flat = true;
+			tile.points.clear();
+		}
+
+		// freeze: keep the last audible trace/points and do not advance this track's
+		// trigger or peak state while it is muted/excluded.
+		return;
+	}
+
+	const int trackWindowSamples = playback::scope::windowSamplesFor (
+		cachedSampleRate, effectiveWindowMs (trackIndex));
+	const int historyRequest = 3 * trackWindowSamples;
+	uint64_t endSample = 0;
+	const int count = engine.readTrackScope (track, history.data(), historyRequest, &endSample);
+
+	playback::scope::TraceOptions tileOptions = options;
+	tileOptions.amplitudeZoom = effectiveAmplitudeZoom (trackIndex);
+	tile.trace = playback::scope::computeTrace (history.data(), count, endSample,
+												trackWindowSamples, dt, traceStates[tileIndex], tileOptions);
+	fillPoints (tile, appliedRemoveDc);
+}
+
+void OscilloscopePanel::finishFrame (void)
+{
 	const bool modeChanged = (mode != lastMode);
 	lastMode = mode;
 
@@ -492,6 +487,42 @@ void OscilloscopePanel::refresh (void)
 	}
 
 	repaint();
+}
+
+void OscilloscopePanel::refresh (void)
+{
+	applySettings();
+
+	const auto& tracks = engine.getTracks();
+	syncTilesWithEngine (tracks, engine.isLoaded());
+
+	if (mode == Mode::empty)
+	{
+		finishFrame();
+		return;
+	}
+
+	const double dt = frameSeconds();
+	prepareHistory();
+
+	playback::scope::TraceOptions options;
+	options.trigger = appliedTrigger;
+	options.removeDc = appliedRemoveDc;
+	options.normalise = appliedNormalise;
+
+	if (mode == Mode::fallback)
+	{
+		refreshFallbackTile (dt, options);
+	}
+	else
+	{
+		for (size_t i = 0; i < tiles.size() && i < traceStates.size(); ++i)
+		{
+			refreshTrackTile (i, dt, options);
+		}
+	}
+
+	finishFrame();
 }
 
 void OscilloscopePanel::fillPoints (Tile& tile, bool removeDc)
@@ -528,6 +559,8 @@ void OscilloscopePanel::refreshLanguage (void)
 
 	for (auto& tile : tiles)
 	{
+		tile.readout = readoutText (tile);
+
 		if (tile.muteButton != nullptr)
 		{
 			tile.muteButton->setTooltip (i18n::tr ("mixer.muteTooltip"));
@@ -714,7 +747,7 @@ juce::String OscilloscopePanel::readoutTextForTrack (int trackIndex) const
 	{
 		if (! tile.mix && tile.trackIndex == trackIndex)
 		{
-			return readoutText (tile);
+			return tile.readout;
 		}
 	}
 
@@ -1003,84 +1036,10 @@ void OscilloscopePanel::paintTile (juce::Graphics& g, const Tile& tile,
 		return;
 	}
 
-	const auto tileArea = area.toFloat();
-
-	// Recessed background: a subtle vertical gradient from the tile colour towards the grid line.
-	{
-		juce::ColourGradient gradient (theme::scopeTile(), tileArea.getCentreX(), tileArea.getY(),
-									   tileBottomColour(), tileArea.getCentreX(), tileArea.getBottom(),
-									   false);
-		g.setGradientFill (gradient);
-		g.fillRoundedRectangle (tileArea, kTileCornerRadius);
-	}
-
-	g.setColour (hovered ? theme::accent() : theme::scopeGrid());
-	g.drawRoundedRectangle (tileArea.reduced (kBorderInset), kTileCornerRadius, kBorderThickness);
-
-	// A toggled M/S button glows; the glow reaches past the button's own bounds, so the container
-	// paints it before the child buttons draw themselves (ButtonPaint.h).
-	if (tile.muteButton != nullptr && tile.muteButton->getToggleState())
-	{
-		drawButtonGlow (g, tile.muteButton->getBounds(), theme::muteGlow(), theme::compactGlowBlur);
-	}
-
-	if (tile.soloButton != nullptr && tile.soloButton->getToggleState())
-	{
-		drawButtonGlow (g, tile.soloButton->getBounds(), theme::soloGlow(), theme::compactGlowBlur);
-	}
-
-	// --- the label row: icon + name (primary) + "(group)" (secondary, ellipsised) ---------------
-	{
-		auto labelArea = area.withTrimmedLeft (kTileLabelInset)
-							 .withTrimmedRight (kTileLabelInset + (tile.mix ? 0 : kTileButtonPairWidth))
-							 .withTrimmedTop (kTileLabelTop)
-							 .withHeight (kTileLabelHeight);
-		auto textArea = labelArea;
-
-		if (tile.family != chips::ChannelFamily::none)
-		{
-			const auto iconArea = textArea.removeFromLeft (kTileIconSize)
-									  .withSizeKeepingCentre (kTileIconSize, kTileIconSize);
-			drawChannelGlyph (g, tile.family, iconArea.toFloat(), theme::secondaryText());
-			textArea.removeFromLeft (kTileIconGap);
-		}
-
-		const juce::Font nameFont { juce::FontOptions (kTileLabelFontSize, juce::Font::bold) };
-		const juce::Font groupFont { juce::FontOptions (kTileLabelFontSize) };
-
-		if (textArea.getWidth() > 0)
-		{
-			const float nameWidth = nameFont.getStringWidthFloat (tile.name);
-			const int drawnNameWidth = juce::jmin (textArea.getWidth(),
-												   (int) std::ceil (nameWidth) + 1);
-			g.setFont (nameFont);
-			g.setColour (theme::primaryText());
-			g.drawText (tile.name, textArea.removeFromLeft (drawnNameWidth),
-						juce::Justification::centredLeft, true);
-
-			if (tile.groupName.isNotEmpty() && textArea.getWidth() > kTileGroupMinWidth)
-			{
-				textArea.removeFromLeft (kTileGroupGap);
-				g.setFont (groupFont);
-				g.setColour (theme::secondaryText());
-				g.drawText ("(" + tile.groupName + ")", textArea,
-							juce::Justification::centredLeft, true);
-			}
-		}
-	}
-
-	// --- the constant readout: effective window and amplitude (D16) -----------------------------
-	if (! tile.mix)
-	{
-		const auto readoutArea = tileReadoutArea (area);
-
-		if (readoutArea.getWidth() > 0 && readoutArea.getHeight() > 0)
-		{
-			g.setFont (juce::Font (juce::FontOptions (kTileReadoutFontSize)));
-			g.setColour (theme::secondaryText());
-			g.drawText (readoutText (tile), readoutArea, juce::Justification::centred, true);
-		}
-	}
+	paintTileBackground (g, area.toFloat(), hovered);
+	paintTileGlow (g, tile);
+	paintTileLabel (g, tile, area);
+	paintTileReadout (g, tile, area);
 
 	// --- the plot area ---------------------------------------------------------------------------
 	auto plot = area.withTrimmedLeft (kTilePlotInset)
@@ -1093,6 +1052,101 @@ void OscilloscopePanel::paintTile (juce::Graphics& g, const Tile& tile,
 		return;
 	}
 
+	paintTileTrace (g, tile, plot);
+}
+
+void OscilloscopePanel::paintTileBackground (juce::Graphics& g, const juce::Rectangle<float>& tileArea,
+											 bool hovered)
+{
+	// Recessed background: a subtle vertical gradient from the tile colour towards the grid line.
+	juce::ColourGradient gradient (theme::scopeTile(), tileArea.getCentreX(), tileArea.getY(),
+								   tileBottomColour(), tileArea.getCentreX(), tileArea.getBottom(),
+								   false);
+	g.setGradientFill (gradient);
+	g.fillRoundedRectangle (tileArea, kTileCornerRadius);
+
+	g.setColour (hovered ? theme::accent() : theme::scopeGrid());
+	g.drawRoundedRectangle (tileArea.reduced (kBorderInset), kTileCornerRadius, kBorderThickness);
+}
+
+void OscilloscopePanel::paintTileGlow (juce::Graphics& g, const Tile& tile)
+{
+	// A toggled M/S button glows; the glow reaches past the button's own bounds, so the container
+	// paints it before the child buttons draw themselves (ButtonPaint.h).
+	if (tile.muteButton != nullptr && tile.muteButton->getToggleState())
+	{
+		drawButtonGlow (g, tile.muteButton->getBounds(), theme::muteGlow(), theme::compactGlowBlur);
+	}
+
+	if (tile.soloButton != nullptr && tile.soloButton->getToggleState())
+	{
+		drawButtonGlow (g, tile.soloButton->getBounds(), theme::soloGlow(), theme::compactGlowBlur);
+	}
+}
+
+void OscilloscopePanel::paintTileLabel (juce::Graphics& g, const Tile& tile, juce::Rectangle<int> area)
+{
+	// The label row: icon + name (primary) + "(group)" (secondary, ellipsised).
+	auto labelArea = area.withTrimmedLeft (kTileLabelInset)
+						 .withTrimmedRight (kTileLabelInset + (tile.mix ? 0 : kTileButtonPairWidth))
+						 .withTrimmedTop (kTileLabelTop)
+						 .withHeight (kTileLabelHeight);
+	auto textArea = labelArea;
+
+	if (tile.family != chips::ChannelFamily::none)
+	{
+		const auto iconArea = textArea.removeFromLeft (kTileIconSize)
+								  .withSizeKeepingCentre (kTileIconSize, kTileIconSize);
+		drawChannelGlyph (g, tile.family, iconArea.toFloat(), theme::secondaryText());
+		textArea.removeFromLeft (kTileIconGap);
+	}
+
+	const juce::Font nameFont { juce::FontOptions (kTileLabelFontSize, juce::Font::bold) };
+	const juce::Font groupFont { juce::FontOptions (kTileLabelFontSize) };
+
+	if (textArea.getWidth() > 0)
+	{
+		const float nameWidth = nameFont.getStringWidthFloat (tile.name);
+		const int drawnNameWidth = juce::jmin (textArea.getWidth(),
+											   (int) std::ceil (nameWidth) + 1);
+		g.setFont (nameFont);
+		g.setColour (theme::primaryText());
+		g.drawText (tile.name, textArea.removeFromLeft (drawnNameWidth),
+					juce::Justification::centredLeft, true);
+
+		if (tile.groupName.isNotEmpty() && textArea.getWidth() > kTileGroupMinWidth)
+		{
+			textArea.removeFromLeft (kTileGroupGap);
+			g.setFont (groupFont);
+			g.setColour (theme::secondaryText());
+			g.drawText ("(" + tile.groupName + ")", textArea,
+						juce::Justification::centredLeft, true);
+		}
+	}
+}
+
+void OscilloscopePanel::paintTileReadout (juce::Graphics& g, const Tile& tile, juce::Rectangle<int> area)
+{
+	// The constant readout: effective window and amplitude (D16). The text was built in refresh().
+	if (tile.mix)
+	{
+		return;
+	}
+
+	const auto readoutArea = tileReadoutArea (area);
+
+	if (readoutArea.getWidth() <= 0 || readoutArea.getHeight() <= 0)
+	{
+		return;
+	}
+
+	g.setFont (juce::Font (juce::FontOptions (kTileReadoutFontSize)));
+	g.setColour (theme::secondaryText());
+	g.drawText (tile.readout, readoutArea, juce::Justification::centred, true);
+}
+
+void OscilloscopePanel::paintTileTrace (juce::Graphics& g, const Tile& tile, juce::Rectangle<int> plot)
+{
 	const float plotLeft = (float) plot.getX();
 	const float plotRight = (float) plot.getRight();
 	const float centreY = (float) plot.getCentreY();

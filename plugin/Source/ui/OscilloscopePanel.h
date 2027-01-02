@@ -106,6 +106,7 @@ private:
 		juce::String name;
 		juce::String groupName;
 		juce::String tooltip;
+		juce::String readout;			// cached readout row text; refresh() sets it, paint() only reads
 		playback::scope::Trace trace;
 		std::vector<float> points;		// normalised (-1..1) samples for the current window
 		std::unique_ptr<juce::TextButton> muteButton;
@@ -121,6 +122,22 @@ private:
 
 	void rebuildTiles (const std::vector<playback::TrackInfo>& tracks, bool fallbackMode,
 					   playback::scope::ColorMode colorMode);
+	/** Reads the oscilloscope preferences into the `applied*` members. */
+	void applySettings (void);
+	/** Rebuilds tiles when the song, view mode or generation changed, and re-derives colour slots. */
+	void syncTilesWithEngine (const std::vector<playback::TrackInfo>& tracks, bool loaded);
+	/** Seconds since the previous frame, zero while paused (freezes the peak decay too). */
+	double frameSeconds (void);
+	/** Sets `windowSamples` and grows `history` for the largest effective window on screen. */
+	void prepareHistory (void);
+	/** One frame of the single combined card (mixer off or no per-track capture). */
+	void refreshFallbackTile (double dt, const playback::scope::TraceOptions& options);
+	/** One frame of one track tile: button sync, readout, audibility rule and the trace. */
+	void refreshTrackTile (size_t tileIndex, double dt, const playback::scope::TraceOptions& options);
+	/** Mirrors the engine's mute/solo state into a tile's M/S buttons. */
+	void syncMuteSoloButtons (Tile& tile, size_t trackIndex);
+	/** Applies the layout and repaints after a frame; `resized()` runs only when the mode changed. */
+	void finishFrame (void);
 	/** Fills `tile.points` from the current `history` buffer using the trace's window. */
 	void fillPoints (Tile& tile, bool removeDc);
 	/** Computes the grid and resizes the scrolled canvas to it. */
@@ -133,6 +150,11 @@ private:
 	void styleTileButton (juce::TextButton& button, bool mute) const;
 	void paintTiles (juce::Graphics& g, juce::Rectangle<int> area);
 	void paintTile (juce::Graphics& g, const Tile& tile, juce::Rectangle<int> area, bool hovered);
+	void paintTileBackground (juce::Graphics& g, const juce::Rectangle<float>& tileArea, bool hovered);
+	void paintTileGlow (juce::Graphics& g, const Tile& tile);
+	void paintTileLabel (juce::Graphics& g, const Tile& tile, juce::Rectangle<int> area);
+	void paintTileReadout (juce::Graphics& g, const Tile& tile, juce::Rectangle<int> area);
+	void paintTileTrace (juce::Graphics& g, const Tile& tile, juce::Rectangle<int> plot);
 	int tileIndexAt (juce::Point<int> canvasPosition) const;
 	juce::Rectangle<int> tileCellArea (int tileIndex) const;
 	void updateHover (juce::Point<int> canvasPosition);
@@ -157,6 +179,7 @@ private:
 
 	// The display options the last refresh() fed to the pure pipeline (see the harness queries).
 	playback::scope::TriggerMode appliedTrigger = playback::scope::TriggerMode::peak;
+	playback::scope::ColorMode appliedColorMode = playback::scope::ColorMode::track;
 	bool appliedRemoveDc = true;
 	bool appliedNormalise = false;
 	int appliedWindowMs = settings::scope::defaultWindowMs;
