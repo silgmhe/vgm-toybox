@@ -1608,6 +1608,14 @@ void MixerSettingsPage::refreshLanguage (void)
 
 	hint.setText (i18n::tr ("settings.mixer.hint"), juce::dontSendNotification);
 	refresh ();
+
+	// The wrapped hint's height follows its translated text; refreshLanguage() is called after a
+	// language change while the page may still hold the previous language's bounds.
+	if (getWidth() > 0)
+	{
+		resized();
+	}
+
 	repaint ();
 }
 
