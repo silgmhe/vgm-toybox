@@ -10,6 +10,7 @@
 #include "OscilloscopePanel.h"
 #include "Theme.h"
 #include "i18n/LanguageManager.h"
+#include "playback/ChannelColors.h"
 #include "playback/PlaybackEngine.h"
 #include "playback/NoteWaveform.h"
 #include "playback/WaveExport.h"
@@ -75,6 +76,37 @@ namespace
 	juce::String noteName (int note, int octaveShift)
 	{
 		return midiNoteName (note, octaveShift);
+	}
+
+	/** One keyboard row's resolved colour (D3): a palette slot, or -1 when no family is known. */
+	struct ResolvedChannelColour
+	{
+		int slot = -1;
+		juce::Colour colour;
+	};
+
+	/** Maps a channel to its shared palette slot. `family` prefers the live channel state and
+		falls back to the track's own kind for a row that has not sounded yet; `chipIndex` comes
+		from the same `TrackInfo` the oscilloscope reads, never from a name. The caller owns both
+		lists (message thread only, like `getTracks()`). */
+	ResolvedChannelColour resolveChannelColour (toybox::playback::ColorMode mode,
+												const toybox::playback::ChannelState& channel,
+												const std::vector<toybox::playback::TrackInfo>& tracks)
+	{
+		const bool hasTrack = channel.trackIndex >= 0
+						   && (std::size_t) channel.trackIndex < tracks.size ();
+
+		toybox::chips::ChannelFamily family = toybox::chips::familyOf (channel.channelKind);
+
+		if (family == toybox::chips::ChannelFamily::none && hasTrack)
+		{
+			family = toybox::chips::familyOf (tracks[(std::size_t) channel.trackIndex].channelKind);
+		}
+
+		const int chipIndex = hasTrack ? tracks[(std::size_t) channel.trackIndex].chipIndex : -1;
+		const int slot = toybox::playback::channelColorSlot (mode, family, chipIndex,
+															 channel.trackIndex);
+		return { slot, slot >= 0 ? theme::channelColor (slot) : theme::secondaryText () };
 	}
 } // namespace
 
@@ -209,6 +241,25 @@ public:
 		used to read the slot's, and reported "nothing to export" over a screen full of waveforms.
 	*/
 	const toybox::playback::ChipStateSnapshot& drawnSnapshot (void) const { return snapshot; }
+
+	/** **The palette slot the keyboard gives track `trackIndex`**, or -1 when that row has no
+		family colour, or -2 when no row carries that track. Read by the harness so a settings
+		change can be asserted against the panel's own resolution instead of a second copy. */
+	int colourSlotForTrack (int trackIndex) const
+	{
+		const auto mode = toybox::settings::SettingsStore::getInstance ().getKeyboardColorMode ();
+		const auto& tracks = engine.getTracks ();
+
+		for (const auto& channel : snapshot.channels)
+		{
+			if (channel.trackIndex == trackIndex)
+			{
+				return resolveChannelColour (mode, channel, tracks).slot;
+			}
+		}
+
+		return -2;
+	}
 
 	/** Everything both setSnapshot overloads do once the copy is in place. */
 	void afterSnapshot (void)
@@ -393,6 +444,9 @@ public:
 		g.reduceClipRegion (getLocalBounds ().withTrimmedTop (kHeader));
 
 		const int octaveShift = octaveShiftForNaming ();
+		const auto colorMode
+			= toybox::settings::SettingsStore::getInstance ().getKeyboardColorMode ();
+		const auto& tracks = engine.getTracks ();
 
 		if (rowCaches.size () < snapshot.channels.size ())
 		{
@@ -437,11 +491,14 @@ public:
 				// row's shadow and its keyboard bed's shadow, none of which change while the song
 				// plays at a steady level.
 				keyboard::RowPaintCache& cache = rowCaches[(std::size_t) row.channel];
+				const auto resolved = resolveChannelColour (colorMode, channel, tracks);
 
 				keyboard::paintChannelRow (g, row, channel, muted, soloed, octaveShift, hover,
-										   hoveredWaveChannel == row.channel,
-										   [this, &cache] (juce::Graphics& graphics, juce::Rectangle<int> area, int note)
-										   { paintKeyboard (graphics, area, note, cache.bedShadow); },
+										   hoveredWaveChannel == row.channel, resolved.colour,
+										   [this, &cache] (juce::Graphics& graphics, juce::Rectangle<int> area,
+														   int note, juce::Colour channelColour)
+										   { paintKeyboard (graphics, area, note, cache.bedShadow,
+															channelColour); },
 										   cache);
 			}
 		}
@@ -981,7 +1038,8 @@ private:
 		`bedShadow` is the row's cache for the bed's drop shadow - the keys themselves are rebuilt
 		every frame (the lit one moves), the shadow behind them is not.
 	*/
-	void paintKeyboard (juce::Graphics& g, juce::Rectangle<int> area, int note, ShadowImage& bedShadow)
+	void paintKeyboard (juce::Graphics& g, juce::Rectangle<int> area, int note,
+						ShadowImage& bedShadow, juce::Colour channelColour)
 	{
 		if (area.getWidth () < 60 || area.getHeight () < 12)
 		{
@@ -1026,11 +1084,15 @@ private:
 		g.drawRoundedRectangle (bed.reduced (0.5f), 5.0f, 1.0f);
 
 		// The keys take their colours from the palette; nothing here mixes card and text, because a
-		// ratio that reads well on the light card is mud on the dark one.
+		// ratio that reads well on the light card is mud on the dark one. The lit keys carry the
+		// row's channel colour, lifted to a 3:1 floor against the key they are pressed over
+		// (D5); the note ink on the keyWhite disc needs 4.5:1 because it is small text.
 		const juce::Colour whiteKey = theme::keyWhite ();
 		const juce::Colour blackKey = theme::keyBlack ();
-		const juce::Colour litKey = theme::accent ();
-		const juce::Colour litBlack = theme::accent ().darker (0.22f);
+		const juce::Colour litKey = theme::readableColor (channelColour, whiteKey, 3.0f);
+		const juce::Colour litBlack
+			= theme::readableColor (channelColour.darker (0.22f), blackKey, 3.0f);
+		const juce::Colour keyInk = theme::readableColor (channelColour, whiteKey, 4.5f);
 
 		const auto drawKey = [&] (int keyNote, juce::Rectangle<float> key, bool black)
 		{
@@ -1062,8 +1124,8 @@ private:
 			if (lit)
 			{
 				// The note this key is playing sits on a disc of its own rather than being painted
-				// straight onto the key. The key is already the accent colour, so the label cannot
-				// be - a disc in the palette's on-accent colour with the accent in it keeps the two
+				// straight onto the key. The key is already the channel colour, so the label cannot
+				// be - a disc in the key-white colour with readable channel ink keeps the two
 				// apart on the light and the dark palette alike. It used to carry a drop shadow to
 				// lift it off the key; the hairline below does that job for nothing, and the shadow
 				// was the last gaussian blur in a repaint that runs at the view's own rate.
@@ -1094,7 +1156,7 @@ private:
 					juce::Font font (juce::FontOptions (size, juce::Font::bold));
 					font.setHorizontalScale (black ? 0.82f : 1.0f);
 
-					g.setColour (theme::accent ());
+					g.setColour (keyInk);
 					g.setFont (font);
 					g.drawText (noteName (keyNote, octaveShift), disc.toNearestInt (),
 								juce::Justification::centred, false);
@@ -1237,15 +1299,18 @@ private:
 
 			// A blurred halo behind the arrow: it sits on top of the keys, and a hard triangle on a
 			// keyboard reads as a stray mark. The blur is the same helper the cards use.
-			drawSoftShadow (g, juce::Rectangle<float> (cx - 7.0f, cy - 7.0f, 14.0f, 14.0f), 7.0f,
-							theme::accentGlow (), 6, juce::Point<int> (0, 0));
+			const juce::Colour arrowColour
+				= theme::readableColor (channelColour, theme::keyWhite (), 3.0f, 0.9f);
 
-			g.setColour (theme::accent ().withAlpha (0.9f));
+			drawSoftShadow (g, juce::Rectangle<float> (cx - 7.0f, cy - 7.0f, 14.0f, 14.0f), 7.0f,
+							arrowColour.withAlpha (0.30f), 6, juce::Point<int> (0, 0));
+
+			g.setColour (arrowColour.withAlpha (0.9f));
 			g.fillPath (arrow);
 
 			// The note that is off the edge, named on a disc in the middle of the keyboard. It is
 			// the one thing in this row that is not a key, and painting it straight onto the keys
-			// read as small print on whichever key happened to be under it - the accent disc says
+			// read as small print on whichever key happened to be under it - the coloured disc says
 			// "this note is somewhere else" the same way the arrows do.
 			const auto label = noteName (note, octaveShift);
 			const float diameter = juce::jmax (20.0f, (float) label.length () * 6.6f + 9.0f);
@@ -1255,7 +1320,8 @@ private:
 
 			// The same halo the arrows use: both sit on top of the keys, and a hard shape there
 			// reads as a stray mark rather than as something floating above them.
-			drawSoftShadow (g, disc.expanded (1.0f), 6.0f, theme::accentGlow (), 6, juce::Point<int> (0, 0));
+			drawSoftShadow (g, disc.expanded (1.0f), 6.0f, arrowColour.withAlpha (0.30f), 6,
+							juce::Point<int> (0, 0));
 
 			// White on the light palette, the white key's own colour, and a mid grey on the dark
 			// one. The on-accent colour this replaces is pure black there, which reads as a hole
@@ -1267,7 +1333,7 @@ private:
 			g.setColour (theme::cardBorder ().withAlpha (0.45f));
 			g.drawEllipse (disc.reduced (0.5f), 1.0f);
 
-			g.setColour (theme::accent ());
+			g.setColour (keyInk);
 			g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
 			g.drawText (label, disc.toNearestInt (), juce::Justification::centred, false);
 		}
@@ -1501,6 +1567,7 @@ private:
 ContentSlot::ContentSlot (toybox::PlaybackEngine& engineToUse)
 	: engine (engineToUse)
 {
+	setComponentID ("content.slot");
 	mixer = std::make_unique<MixerPanel> (engine);
 
 	keyboardPanel = std::make_unique<KeyboardPanel> (engine);
@@ -1789,6 +1856,16 @@ int ContentSlot::channelRowCount (void) const
 	// The first version of this query returned `snapshot.channels.size ()` and answered zero for a
 	// page showing eight rows, which is the same moved-from mistake §11 of the rules describes.
 	return lastChannelCount < 0 ? 0 : lastChannelCount;
+}
+
+int ContentSlot::keyboardColourSlotForTrack (int trackIndex) const
+{
+	if (current != ContentView::keyboard || keyboardPanel == nullptr)
+	{
+		return -2;
+	}
+
+	return keyboardPanel->colourSlotForTrack (trackIndex);
 }
 
 void ContentSlot::refresh (void)

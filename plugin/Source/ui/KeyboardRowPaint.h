@@ -18,7 +18,7 @@ namespace toybox::ui::keyboard
 	position and the pressed key, none of which a painter should have to know about. Everything
 	else here is a pure function of the row's rectangle and the channel's state.
 */
-using KeyPainter = std::function<void (juce::Graphics&, juce::Rectangle<int>, int note)>;
+using KeyPainter = std::function<void (juce::Graphics&, juce::Rectangle<int>, int note, juce::Colour channelColour)>;
 
 /** A chip's title, with how many channels it has. `channelCount` is the caller's, because the
 	rows no longer carry the snapshot. */
@@ -83,7 +83,12 @@ struct RowPaintCache
 };
 
 /** One channel: its card, its name, its mute and solo, its note, its waveform, its keys and its
-	meter. The keys come from `paintKeys`; everything else is drawn here. */
+	meter. The keys come from `paintKeys`; everything else is drawn here.
+
+	`channelColour` is the row's resolved base colour from the shared 32-colour palette (or
+	`theme::secondaryText()` when the family has no slot); each painter applies its own
+	readability floor against the surface it draws on.
+*/
 void paintChannelRow (juce::Graphics& g,
 					  const Row& row,
 					  const playback::ChannelState& channel,
@@ -92,6 +97,7 @@ void paintChannelRow (juce::Graphics& g,
 					  int octaveShift,
 					  RowHover hover,
 					  bool waveHovered,
+					  juce::Colour channelColour,
 					  const KeyPainter& paintKeys,
 					  RowPaintCache& cache);
 
@@ -103,18 +109,18 @@ void paintToggle (juce::Graphics& g, juce::Rectangle<int> area,
 
 /** The waveform column: a rounded window over the card, a hairline, and the cycle inside it.
 
-	`hovered` draws the window in the accent with a ring outside it, which is how the view says
-	"this one can be dragged out". It is a parameter rather than something worked out from the
-	channel because only the panel knows where the pointer is - and the cache in `cache` is keyed on
-	the shape, not on where the pointer sits, so a hover change repaints two strokes and rebuilds
-	nothing.
+	`hovered` draws the window in the channel colour with a ring outside it, which is how the view
+	says "this one can be dragged out". It is a parameter rather than something worked out from
+	the channel because only the panel knows where the pointer is - and the cache in `cache` is
+	keyed on the shape, not on where the pointer sits, so a hover change repaints two strokes and
+	rebuilds nothing.
 */
 void paintWave (juce::Graphics& g, juce::Rectangle<int> area,
 				const playback::ChannelState& channel, WavePathCache& cache,
-				bool hovered = false);
+				bool hovered, juce::Colour channelColour);
 
 /** The note's velocity, not its loudness - see the comment on the implementation. */
 void paintMeter (juce::Graphics& g, juce::Rectangle<int> area,
-				 const playback::ChannelState& channel);
+				 const playback::ChannelState& channel, juce::Colour channelColour);
 
 } // namespace toybox::ui::keyboard

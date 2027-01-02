@@ -55,6 +55,7 @@
 #include "Standalone/StandaloneHooks.h"
 #include "i18n/LanguageManager.h"
 #include "settings/SettingsStore.h"
+#include "ui/ContentSlot.h"
 #include "ui/OscilloscopePanel.h"
 #include "ui/UiFont.h"
 #include "UiSnapshot.h"
@@ -1185,6 +1186,28 @@ private:
 			return;
 		}
 
+		// `assert engine keyboardSlot.<trackIndex>` reads the slot the keyboard panel resolves
+		// from the shared colour mode and the live snapshot. Kept on the ContentSlot so the query
+		// sees the same rows and the same settings the painter uses.
+		if (tokens[1] == "engine" && tokens[2].startsWith ("keyboardSlot."))
+		{
+			auto* slot = dynamic_cast<toybox::ui::ContentSlot*> (findByID (editor, "content.slot"));
+
+			if (slot == nullptr)
+			{
+				report (false, "assert engine " + tokens[2] + ": no content slot");
+				return;
+			}
+
+			const int trackIndex = tokens[2].fromFirstOccurrenceOf (".", false, false).getIntValue();
+			const int actual = slot->keyboardColourSlotForTrack (trackIndex);
+
+			report (fieldMatches (juce::String (actual), tokens[3], tokens[4]),
+					"engine." + tokens[2] + " " + tokens[3] + " '" + tokens[4]
+						+ "'   (was: " + juce::String (actual) + ")");
+			return;
+		}
+
 		// `assert engine scope*` read the oscilloscope panel's own numbers. The panel is a
 		// component in the tree (id view.oscilloscope), so the harness asks the same object the
 		// painting code uses instead of keeping a second count. The applied-option queries are
@@ -1378,6 +1401,7 @@ private:
 		std::printf ("            checked enabled label             (menu entries, as menu.<entryId>)\n");
 		std::printf ("    assert engine position <op> <value>   the transport, in seconds\n");
 		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback|scopeWindowSamples|scopeTrigger|scopeRemoveDc|scopeNormalise|scopeMutedDisplay|scopeMsButtons|scopeReadoutHover|scopeTooltip|scopeEmpty|scopeSlot.<n>|scopeFlat.<n>|scopeTileWindow.<n>|scopeTileZoom.<n>|scopeReadout.<n> <op> <value>\n");
+		std::printf ("    assert engine keyboardSlot.<trackIndex> <op> <value>   the keyboard row's resolved palette slot\n");
 		std::printf ("    ops: == != contains ~= (~= is numeric, within 0.05 = one block of slack)\n");
 	}
 

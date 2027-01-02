@@ -119,6 +119,12 @@ public:
 	*/
 	int channelRowCount (void) const;
 
+	/** **The palette slot the keyboard resolves for `trackIndex`** - 0..31, -1 when that row has
+		no family colour, or -2 when no row carries the track (or the keyboard is not the current
+		view). Same purpose as `channelRowCount()`: lets the harness assert what the painting code
+		resolves for the four colour modes. */
+	int keyboardColourSlotForTrack (int trackIndex) const;
+
 	void refresh (void);
 	void refreshLanguage (void);
 	void songChanged (void);

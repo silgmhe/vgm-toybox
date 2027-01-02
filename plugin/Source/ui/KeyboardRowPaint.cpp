@@ -32,6 +32,24 @@ namespace
 	constexpr int kTileShadowOffsetY = 2;
 	constexpr float kTileTintAlpha = 0.32f;
 	constexpr float kTileBorderAlpha = 0.6f;
+
+	/** The waveform window's fill: the surface every curve is contrasted against (D5). */
+	juce::Colour waveBackground (void)
+	{
+		return theme::card ().darker (0.05f);
+	}
+
+	/** A waveform's ink: the channel colour, dimmed when the channel is quiet, lifted to the
+		3:1 floor while active so a dark or pale palette slot still reads as a trace. */
+	juce::Colour waveColour (const playback::ChannelState& channel, juce::Colour channelColour)
+	{
+		if (! channel.active)
+		{
+			return channelColour.withAlpha (0.35f);
+		}
+
+		return theme::readableColor (channelColour, waveBackground (), 3.0, 0.9f).withAlpha (0.9f);
+	}
 }
 
 void paintGroupHeader (juce::Graphics& g, const Row& row, int channelCount)
@@ -61,6 +79,7 @@ void paintChannelRow (juce::Graphics& g,
 					  int octaveShift,
 					  RowHover hover,
 					  bool waveHovered,
+					  juce::Colour channelColour,
 					  const KeyPainter& paintKeys,
 					  RowPaintCache& cache)
 {
@@ -135,7 +154,7 @@ void paintChannelRow (juce::Graphics& g,
 	g.drawText (midiNoteName (channel.note, octaveShift), row.note,
 				juce::Justification::centred, false);
 
-	paintWave (g, row.wave, channel, cache.wave, waveHovered);
+	paintWave (g, row.wave, channel, cache.wave, waveHovered, channelColour);
 
 	if (paintKeys != nullptr)
 	{
@@ -144,10 +163,10 @@ void paintChannelRow (juce::Graphics& g,
 		// sound had stopped, because a decoder's pitch registers go on holding their last value -
 		// most visibly on a drum, whose note comes from the song's sample table rather than from a
 		// register that ever clears.
-		paintKeys (g, row.keys, audible ? channel.note : -1);
+		paintKeys (g, row.keys, audible ? channel.note : -1, channelColour);
 	}
 
-	paintMeter (g, row.meter, channel);
+	paintMeter (g, row.meter, channel, channelColour);
 }
 
 void paintToggle (juce::Graphics& g, juce::Rectangle<int> area,
@@ -320,11 +339,12 @@ namespace
 }
 
 void paintWave (juce::Graphics& g, juce::Rectangle<int> area,
-				const playback::ChannelState& channel, WavePathCache& cache, bool hovered)
+				const playback::ChannelState& channel, WavePathCache& cache, bool hovered,
+				juce::Colour channelColour)
 {
 	const auto window = area.toFloat ();
 
-	g.setColour (theme::card ().darker (0.05f));
+	g.setColour (waveBackground ());
 	g.fillRoundedRectangle (window, kWindowRadius);
 
 	{
@@ -339,15 +359,18 @@ void paintWave (juce::Graphics& g, juce::Rectangle<int> area,
 		g.fillRoundedRectangle (window, kWindowRadius);
 	}
 
-	// Two strokes rather than a blur: a ring outside the window in the accent at low alpha, then the
-	// hairline in the accent itself. It reads as a glow at this size and costs nothing per frame -
-	// a SoftShadow tile per row would be an image to build and blit for a hover state.
+	// Two strokes rather than a blur: a ring outside the window in the channel colour at low alpha,
+	// then the hairline in the readable channel colour itself. It reads as a glow at this size and
+	// costs nothing per frame - a SoftShadow tile per row would be an image to build and blit for
+	// a hover state.
 	if (hovered)
 	{
-		g.setColour (theme::accent ().withAlpha (0.30f));
+		const auto ring = theme::readableColor (channelColour, theme::card (), 3.0f);
+
+		g.setColour (ring.withAlpha (0.30f));
 		g.drawRoundedRectangle (window.expanded (1.5f), kWindowRadius + 1.5f, 2.5f);
 
-		g.setColour (theme::accent ());
+		g.setColour (ring);
 		g.drawRoundedRectangle (window.reduced (0.5f), kWindowRadius, 1.5f);
 	}
 	else
@@ -399,7 +422,7 @@ void paintWave (juce::Graphics& g, juce::Rectangle<int> area,
 
 		juce::Path path;
 
-		g.setColour (theme::accent ().withAlpha (channel.active ? 0.9f : 0.35f));
+		g.setColour (waveColour (channel, channelColour));
 
 		// Two shapes, and it takes two questions to choose between them.
 		//
@@ -474,14 +497,14 @@ void paintWave (juce::Graphics& g, juce::Rectangle<int> area,
 		return;
 	}
 
-	g.setColour (theme::accent ().withAlpha (channel.active ? 0.9f : 0.35f));
+	g.setColour (waveColour (channel, channelColour));
 
 	// A stepped path is an outline, so it is stroked; the filled ribbon above is the other case.
 	strokeCycle (g, cache.path, area);
 }
 
 void paintMeter (juce::Graphics& g, juce::Rectangle<int> area,
-				 const playback::ChannelState& channel)
+				 const playback::ChannelState& channel, juce::Colour channelColour)
 {
 	// Two pixels, not eight: the meter's rect is twenty tall, and reducing it by eight on each
 	// side left a zero-height strip that drew nothing at all.
@@ -493,12 +516,14 @@ void paintMeter (juce::Graphics& g, juce::Rectangle<int> area,
 	// The note's own level - velocity, not loudness. This is a different quantity from the
 	// mixer's meters, which show what is coming out of the speakers and turn amber and red as it
 	// approaches full scale. A pulse played at full volume is the normal case here, not a
-	// warning, so it gets the accent colour and no threshold.
+	// warning, so it gets the row's channel colour (lifted to the 3:1 floor against the track)
+	// and no threshold.
 	const float level = juce::jlimit (0.0f, 1.0f, channel.volume);
 
 	if (level > kSilenceLevel)
 	{
-		g.setColour (theme::accent ().withAlpha (0.9f));
+		const auto fill = theme::readableColor (channelColour, theme::track (), 3.0f, 0.9f);
+		g.setColour (fill.withAlpha (0.9f));
 		g.fillRoundedRectangle (track.toFloat ().withWidth ((float) track.getWidth () * level), 2.0f);
 	}
 }
