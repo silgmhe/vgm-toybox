@@ -251,4 +251,14 @@ juce::Colour readableColor (juce::Colour base, juce::Colour background,
 	return base.interpolatedWith (target, (float) high);
 }
 
+juce::Colour meterPeakColour (bool overZeroDb)
+{
+	if (! overZeroDb)
+	{
+		return primaryText();
+	}
+
+	return readableColor (meterHigh(), track(), kGraphicContrastFloor);
+}
+
 } // namespace toybox::ui::theme

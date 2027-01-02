@@ -310,6 +310,15 @@ language: 简体中文
 "settings.colorMode.chip" = "按芯片";
 "settings.colorMode.single" = "单色";
 "settings.colorMode.track" = "每个通道独立颜色";
+"settings.mixer" = "混音器";
+"settings.mixer.explanation" = "混音台的轨道配色与电平表峰值保持。";
+"settings.mixer.colorMode" = "混音台配色";
+"settings.mixer.colorModeTooltip" = "声相弧线和推子填充使用的颜色（与示波器、键盘相同的模式）。";
+"settings.mixer.peakHold" = "峰值保持时间";
+"settings.mixer.peakHoldTooltip" = "电平表上的峰值横线到达新峰值后停留多久再开始回落（0 ms 表示立即回落）。";
+"settings.mixer.peakFall" = "峰值回落速度";
+"settings.mixer.peakFallTooltip" = "峰值横线保持结束后每秒回落的 dB 数。";
+"settings.mixer.hint" = "横线记录各声道到达过的最高峰值；超过 0 dBFS 变为警示色，点击电平表可立即归零。";
 "settings.oscilloscope" = "示波器";
 "settings.oscilloscope.explanation" = "示波器的绘制方式与刷新速度。";
 "settings.oscilloscope.columns" = "屏幕列数";

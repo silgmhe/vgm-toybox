@@ -76,6 +76,15 @@ const std::vector<NumericSetting>& numericSettings (void)
 		  "settings.oscilloscope.maxAmplitudeZoom", "settings.oscilloscope.maxAmplitudeZoomTooltip",
 		  scope::minMaxAmplitudeZoom, scope::maxMaxAmplitudeZoom, scope::maxAmplitudeZoomStep,
 		  scope::defaultMaxAmplitudeZoom, "\xC3\x97" },
+
+		// The mixer's peak-hold line: how long it stops at a new peak, then how fast it falls.
+		{ "mixer.peakHoldMs", "settings.mixer.peakHold", "settings.mixer.peakHoldTooltip",
+		  mixer::minPeakHoldMs, mixer::maxPeakHoldMs, mixer::peakHoldStepMs,
+		  mixer::defaultPeakHoldMs, " ms" },
+
+		{ "mixer.peakFallDbPerSec", "settings.mixer.peakFall", "settings.mixer.peakFallTooltip",
+		  mixer::minPeakFallDbPerSec, mixer::maxPeakFallDbPerSec, mixer::peakFallStepDbPerSec,
+		  mixer::defaultPeakFallDbPerSec, " dB/s" },
 	};
 
 	return table;

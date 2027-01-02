@@ -280,6 +280,23 @@ public:
 	/** Stores it, writes it, and tells every listener. */
 	void setKeyboardColorMode (playback::ColorMode mode);
 
+	/** **The Mixer page's channel colour mode** (`mixer.colorMode`): the shared 32-colour slot
+		used by each track strip's pan arc and fader fill. Independent of `scope.colorMode` and
+		`keyboard.colorMode`; the master strip keeps the accent colour. Defaults to
+		`settings::color::defaultMode`, which invalid values also fall back to. */
+	playback::ColorMode getMixerColorMode (void) const;
+
+	/** Stores it, writes it, and tells every listener. */
+	void setMixerColorMode (playback::ColorMode mode);
+
+	/** **The mixer meter's peak-hold line** (`mixer.peakHoldMs` / `mixer.peakFallDbPerSec`):
+		how long the line stays at a new peak before it starts to fall, and how many decibels per
+		second it falls then. Bounds and defaults live in `SettingsDefaults.h::mixer`. */
+	int getMixerPeakHoldMs (void) const;
+	void setMixerPeakHoldMs (int milliseconds);
+	int getMixerPeakFallDbPerSec (void) const;
+	void setMixerPeakFallDbPerSec (int dbPerSecond);
+
 	/** **The Oscilloscope page's display preferences** - application-level, written to
 		settings.xml, never part of a project. The defaults and bounds live in
 		`SettingsDefaults.h` (`settings::scope`); the setters clamp and ignore invalid values.

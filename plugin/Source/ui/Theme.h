@@ -191,6 +191,13 @@ inline constexpr double kGraphicContrastFloor = 3.0;
 juce::Colour readableColor (juce::Colour base, juce::Colour background,
 							double minRatio, float alpha = 1.0f);
 
+/** **The peak-hold line's base colour** (not yet alpha-blended; the painter applies
+	`meter::peakLineAlpha`). The normal line is `primaryText()`; above 0 dBFS it is `meterHigh()`
+	lifted to the graphic contrast floor against the meter trough (`track()`), because the light
+	theme's red is only 2.6:1 there. One function so the painter and the contrast test cannot
+	pick different colours (design doc D4). */
+juce::Colour meterPeakColour (bool overZeroDb);
+
 // --- metrics ------------------------------------------------------------------------
 inline constexpr int margin = 14;			// window border
 inline constexpr int cardGap = 10;			// gap between two cards (or a card and the top row)

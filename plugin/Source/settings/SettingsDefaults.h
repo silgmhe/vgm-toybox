@@ -46,9 +46,9 @@ constexpr bool transposeBySampleRoot = true;
 namespace color
 {
 
-/** Default colour mode for both the oscilloscope (`scope.colorMode`) and the keyboard
-	(`keyboard.colorMode`): one colour per track. One constant so the two preferences cannot
-	grow two different defaults. */
+/** Default colour mode for the oscilloscope (`scope.colorMode`), the keyboard
+	(`keyboard.colorMode`) and the mixer (`mixer.colorMode`): one colour per track. One constant
+	so the three preferences cannot grow three different defaults. */
 constexpr toybox::playback::ColorMode defaultMode = toybox::playback::ColorMode::track;
 
 } // namespace color
@@ -148,6 +148,28 @@ namespace view
 constexpr int contentIndex = 0;
 
 } // namespace view
+
+namespace mixer
+{
+
+/** **How long a meter's peak-hold line stays at a new peak before it starts to fall.**
+	Led by the meter's quick decay (about 0.3 s), so 1 s is long enough to see a transient and
+	short enough that the line tracks the next one; 0 falls at once (the line is not disabled,
+	it just never holds). */
+constexpr int minPeakHoldMs = 0;
+constexpr int maxPeakHoldMs = 3000;
+constexpr int peakHoldStepMs = 100;
+constexpr int defaultPeakHoldMs = 1000;
+
+/** **How fast the peak-hold line falls after the hold time ends**, in dB per second.
+	24 dB/s covers the 66 dB scale in about 2.75 s; slower reads as a second level bar, faster
+	as a flicker (D2/D3). */
+constexpr int minPeakFallDbPerSec = 6;
+constexpr int maxPeakFallDbPerSec = 120;
+constexpr int peakFallStepDbPerSec = 6;
+constexpr int defaultPeakFallDbPerSec = 24;
+
+} // namespace mixer
 
 namespace nsf
 {

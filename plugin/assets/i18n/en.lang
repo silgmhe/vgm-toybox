@@ -314,6 +314,15 @@ language: English
 "settings.colorMode.chip" = "By chip";
 "settings.colorMode.single" = "Single colour";
 "settings.colorMode.track" = "One colour per channel";
+"settings.mixer" = "Mixer";
+"settings.mixer.explanation" = "Mixer strip colours and the level meter's peak-hold lines.";
+"settings.mixer.colorMode" = "Mixer colours";
+"settings.mixer.colorModeTooltip" = "Colour used by the pan arc and the fader fill (the same modes as the oscilloscope and keyboard).";
+"settings.mixer.peakHold" = "Peak hold";
+"settings.mixer.peakHoldTooltip" = "How long a meter's peak line stays on a new peak before it starts to fall (0 ms falls at once).";
+"settings.mixer.peakFall" = "Peak fall speed";
+"settings.mixer.peakFallTooltip" = "How many decibels per second the peak line falls after the hold time ends.";
+"settings.mixer.hint" = "The line marks each channel's highest peak; it turns to the warning colour above 0 dBFS, and clicking a meter resets it to zero.";
 "settings.oscilloscope" = "Oscilloscope";
 "settings.oscilloscope.explanation" = "How the oscilloscope draws each track and how fast it refreshes.";
 "settings.oscilloscope.columns" = "Columns";

@@ -48,6 +48,9 @@ namespace
 	/** The Keyboard page's channel colour mode. Absent means `settings::color::defaultMode`. */
 	constexpr const char* kKeyboardColorModeKey = "keyboard.colorMode";
 
+	/** The Mixer page's channel colour mode. Absent means `settings::color::defaultMode`. */
+	constexpr const char* kMixerColorModeKey = "mixer.colorMode";
+
 	// The Oscilloscope page's display preferences (design doc §4.9). They are application-level,
 	// like the theme: how the scope draws, not part of a project.
 	constexpr const char* kScopeColumnsKey = "scope.columns";
@@ -444,6 +447,51 @@ void SettingsStore::setKeyboardColorMode (playback::ColorMode mode)
 
 	file->setValue (kKeyboardColorModeKey, toString (mode));
 	commitStoredChange();
+}
+
+playback::ColorMode SettingsStore::getMixerColorMode (void) const
+{
+	return colorModeFromString (file != nullptr ? file->getValue (kMixerColorModeKey)
+												 : juce::String());
+}
+
+void SettingsStore::setMixerColorMode (playback::ColorMode mode)
+{
+	if (file == nullptr || mode == getMixerColorMode())
+	{
+		return;
+	}
+
+	file->setValue (kMixerColorModeKey, toString (mode));
+	commitStoredChange();
+}
+
+int SettingsStore::getMixerPeakHoldMs (void) const
+{
+	const auto* setting = numericSetting ("mixer.peakHoldMs");
+	return setting != nullptr ? getNumericSetting (*setting) : mixer::defaultPeakHoldMs;
+}
+
+void SettingsStore::setMixerPeakHoldMs (int milliseconds)
+{
+	if (const auto* setting = numericSetting ("mixer.peakHoldMs"))
+	{
+		storeNumericPreference (*setting, milliseconds);
+	}
+}
+
+int SettingsStore::getMixerPeakFallDbPerSec (void) const
+{
+	const auto* setting = numericSetting ("mixer.peakFallDbPerSec");
+	return setting != nullptr ? getNumericSetting (*setting) : mixer::defaultPeakFallDbPerSec;
+}
+
+void SettingsStore::setMixerPeakFallDbPerSec (int dbPerSecond)
+{
+	if (const auto* setting = numericSetting ("mixer.peakFallDbPerSec"))
+	{
+		storeNumericPreference (*setting, dbPerSecond);
+	}
 }
 
 // --- the Oscilloscope page's display preferences --------------------------------------------

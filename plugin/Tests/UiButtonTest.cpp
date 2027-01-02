@@ -39,7 +39,9 @@
 #include "ui/KeyboardRowPaint.h"
 #include "ui/IconButton.h"
 #include "ui/Icons.h"
+#include "ui/MeterPeak.h"
 #include "ui/MidiMenu.h"
+#include "ui/RotaryArc.h"
 #include "ui/ScopeLayout.h"
 #include "ui/SyncedComboBox.h"
 #include "ui/Theme.h"
@@ -906,6 +908,163 @@ void checkChannelContrast (void)
 	theme::setTheme (theme::Id::light);
 }
 
+/** **The mixer's peak-hold state machine** (design doc §4.1): a new peak raises the line and
+	restarts the hold; after the hold the line falls at the configured dB/s regardless of how
+	often the mixer ticks; the line never drops under the bar or below zero. */
+void checkPeakHold (void)
+{
+	using namespace toybox::ui::meter;
+
+	check (std::abs (peakLineThickness - 1.5f) < 1e-6f
+			   && std::abs (peakLineAlpha - 0.68f) < 1e-6f,
+		   "the peak line is 1.5 px at 0.68 alpha (design D4)");
+
+	check (! isOverZeroDb (1.0f) && isOverZeroDb (1.0001f) && ! isOverZeroDb (0.0f),
+		   "the warning threshold is strictly above 0 dBFS");
+
+	PeakHold state = advancePeakHold ({}, 0.5f, 20.0f, 1000, 24.0f);
+	check (std::abs (state.heldLinear - 0.5f) < 1e-6f
+			   && std::abs (state.holdRemainingMs - 1000.0f) < 1e-3f,
+		   "a new peak raises the held level and starts the hold");
+
+	PeakHold during = advancePeakHold (state, 0.3f, 500.0f, 1000, 24.0f);
+	check (std::abs (during.heldLinear - 0.5f) < 1e-6f,
+		   "the line does not move while the hold runs");
+
+	PeakHold after = advancePeakHold (during, 0.0f, 500.0f, 1000, 24.0f);
+	PeakHold fallen = advancePeakHold (after, 0.0f, 1000.0f, 1000, 24.0f);
+	const float expected = 0.5f * std::pow (10.0f, -24.0f / 20.0f);
+	check (std::abs (20.0f * std::log10 (fallen.heldLinear / expected)) < 0.05f,
+		   "after the hold the line falls fallDbPerSec per second");
+
+	// One 200 ms step and ten 20 ms steps must land on the same height: the hold is counted in
+	// real time, not ticks, so the mixer refresh rate cannot change where the line is.
+	const PeakHold big = advancePeakHold ({ 0.5f, 0.0f }, 0.1f, 200.0f, 0, 24.0f);
+	PeakHold small { 0.5f, 0.0f };
+
+	for (int step = 0; step < 10; ++step)
+	{
+		small = advancePeakHold (small, 0.1f, 20.0f, 0, 24.0f);
+	}
+
+	check (std::abs (20.0f * std::log10 (big.heldLinear / small.heldLinear)) < 0.05f,
+		   "the peak line is step-size independent");
+
+	// The part of a step that falls inside the hold is spent on the hold, not the fall.
+	const PeakHold crossing = advancePeakHold ({ 0.5f, 500.0f }, 0.1f, 1000.0f, 1000, 24.0f);
+	const float expectedCrossing = 0.5f * std::pow (10.0f, -24.0f * 0.5f / 20.0f);
+	check (std::abs (20.0f * std::log10 (crossing.heldLinear / expectedCrossing)) < 0.05f,
+		   "only the time past the hold makes the line fall");
+
+	// A new, higher peak during the hold restarts the hold at the new level.
+	const PeakHold replaced = advancePeakHold (state, 0.8f, 100.0f, 1000, 24.0f);
+	check (std::abs (replaced.heldLinear - 0.8f) < 1e-6f
+			   && std::abs (replaced.holdRemainingMs - 1000.0f) < 1e-3f,
+		   "a higher peak replaces the old one and restarts the hold");
+
+	// A bar that rises under the line pulls the line up to it: the line never sits inside the bar.
+	const PeakHold lifted = advancePeakHold ({ 0.5f, 0.0f }, 0.9f, 10.0f, 1000, 24.0f);
+	check (std::abs (lifted.heldLinear - 0.9f) < 1e-6f, "the line never falls below the bar");
+
+	// Falling past the bottom of the scale clears the line to exactly zero.
+	const PeakHold cleared = advancePeakHold ({ 0.001f, 0.0f }, 0.0f, 1000.0f, 0, 24.0f);
+	check (cleared.heldLinear == 0.0f && cleared.holdRemainingMs == 0.0f,
+		   "the line settles at zero past the bottom of the scale");
+}
+
+/** **The pan knob's centre-start arc** (design doc §6): no arc at centre, growing from the top in
+	whichever direction the knob turned; the old start-to-pointer arc without the flag. */
+void checkRotaryArc (void)
+{
+	using namespace toybox::ui;
+
+	const float start = juce::MathConstants<float>::pi * 1.25f;
+	const float end = juce::MathConstants<float>::pi * 2.75f;
+	const float centre = (start + end) * 0.5f;
+
+	const auto atCentre = rotaryArcSpan (0.5f, start, end, true);
+	check (atCentre.from == atCentre.to, "a centred pan draws no arc");
+
+	const auto left = rotaryArcSpan (0.25f, start, end, true);
+	check (left.from < left.to && std::abs (left.to - centre) < 1e-5f
+			   && std::abs (left.from - (start + 0.25f * (end - start))) < 1e-5f,
+		   "turning left extends the arc from the centre down to the pointer");
+
+	const auto right = rotaryArcSpan (0.75f, start, end, true);
+	check (right.from < right.to && std::abs (right.from - centre) < 1e-5f
+			   && std::abs (right.to - (start + 0.75f * (end - start))) < 1e-5f,
+		   "turning right extends the arc from the centre up to the pointer");
+
+	const auto fullLeft = rotaryArcSpan (0.0f, start, end, true);
+	check (std::abs (fullLeft.from - start) < 1e-5f && std::abs (fullLeft.to - centre) < 1e-5f,
+		   "the left end spans start..centre");
+
+	const auto fullRight = rotaryArcSpan (1.0f, start, end, true);
+	check (std::abs (fullRight.from - centre) < 1e-5f && std::abs (fullRight.to - end) < 1e-5f,
+		   "the right end spans centre..end");
+
+	const auto plain = rotaryArcSpan (0.5f, start, end, false);
+	check (std::abs (plain.from - start) < 1e-5f && std::abs (plain.to - centre) < 1e-5f,
+		   "without the centre property the arc still runs from the start of the travel");
+}
+
+/** **The mixer's channel colour and peak-line contrast** (design doc §5.3): every one of the 32
+	shared colours reaches the graphic floor on the track surface the strips sit on, colours that
+	already meet it are unchanged, and the peak line's base colour reaches the floor on `track()`
+	in both themes (normal `primaryText`, warning `meterHigh` adjusted where it falls short). */
+void checkMixerContrast (void)
+{
+	using namespace toybox::ui;
+
+	for (const auto id : { theme::Id::light, theme::Id::dark })
+	{
+		theme::setTheme (id);
+
+		const juce::Colour track = theme::track();
+		bool keptOriginal = false;
+
+		for (int i = 0; i < 32; ++i)
+		{
+			const juce::Colour raw = theme::channelColor (i);
+			const juce::Colour strip
+				= theme::readableColor (raw, track, theme::kGraphicContrastFloor);
+
+			check (theme::contrastRatio (strip, track) >= theme::kGraphicContrastFloor - 1e-6,
+				   "every mixer strip colour reaches the graphic floor on the track surface");
+
+			if (theme::contrastRatio (raw, track) >= theme::kGraphicContrastFloor)
+			{
+				check (strip == raw,
+					   "a strip colour that already meets the floor is left unchanged");
+				keptOriginal = true;
+			}
+		}
+
+		check (keptOriginal, "at least one strip colour already met the floor without adjustment");
+
+		const juce::Colour normal = theme::meterPeakColour (false);
+		const juce::Colour warning = theme::meterPeakColour (true);
+		check (normal == theme::primaryText()
+				   && theme::contrastRatio (normal, track) >= theme::kGraphicContrastFloor - 1e-6,
+			   "the normal peak line is primaryText and clears the floor on the track surface");
+		check (theme::contrastRatio (warning, track) >= theme::kGraphicContrastFloor - 1e-6,
+			   "the above-0-dB warning peak line clears the floor on the track surface");
+
+		if (theme::contrastRatio (theme::meterHigh(), track) >= theme::kGraphicContrastFloor)
+		{
+			check (warning == theme::meterHigh(),
+				   "a warning colour that already meets the floor is used as is");
+		}
+		else
+		{
+			check (warning != theme::meterHigh(),
+				   "a warning colour below the floor is adjusted to reach it");
+		}
+	}
+
+	theme::setTheme (theme::Id::light);
+}
+
 /** **The redraw rate follows the view** (D10): the oscilloscope reads `scope.refreshHz`, the mixer
 	and the keyboard share `keyboard.refreshHz`. Split out of `ContentSlot` so the selection is
 	asserted without a Timer or a message loop. */
@@ -993,6 +1152,9 @@ int main()
 	checkScopeLayout();
 	checkScopePalette();
 	checkChannelContrast();
+	checkPeakHold();
+	checkRotaryArc();
+	checkMixerContrast();
 	checkViewRefreshRate();
 	checkTitleBarStyle();
 	renderChannelGlyphSheet();

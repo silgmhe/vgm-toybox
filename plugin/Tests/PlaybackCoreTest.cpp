@@ -1243,6 +1243,64 @@ int main (int /*argc*/, char* /*argv*/[])
 				   && settings.getKeyboardColorMode() == toybox::playback::ColorMode::chip,
 			   "changing scope.colorMode leaves keyboard.colorMode alone");
 
+		// The mixer has its own colour mode (design doc D5): default `track`, independent of the
+		// scope's and keyboard's, and stored under its own key.
+		check (settings.getMixerColorMode() == color::defaultMode,
+			   "mixer.colorMode defaults to the shared mode (track)");
+		for (const auto mode : { toybox::playback::ColorMode::family,
+								 toybox::playback::ColorMode::chip,
+								 toybox::playback::ColorMode::single,
+								 toybox::playback::ColorMode::track })
+		{
+			settings.setMixerColorMode (mode);
+			check (settings.getMixerColorMode() == mode, "mixer.colorMode round-trips every mode");
+			check (settings.getScopeColorMode() == toybox::playback::ColorMode::family
+					   && settings.getKeyboardColorMode() == toybox::playback::ColorMode::chip,
+				   "changing mixer.colorMode leaves the scope and keyboard modes alone");
+		}
+		settings.setMixerColorMode (toybox::playback::ColorMode::family);
+		check (toybox::settings::SettingsStore::settingsFile().loadFileAsString().contains ("mixer.colorMode"),
+			   "mixer.colorMode reaches the file under its own key");
+
+		// The peak-hold line's two settings: defaults, bounds, step and suffix come from the
+		// numeric table and SettingsDefaults.h::mixer.
+		check (settings.getMixerPeakHoldMs() == mixer::defaultPeakHoldMs,
+			   "mixer.peakHoldMs defaults to 1000 ms");
+		check (settings.getMixerPeakFallDbPerSec() == mixer::defaultPeakFallDbPerSec,
+			   "mixer.peakFallDbPerSec defaults to 24 dB/s");
+		const auto* peakHoldSetting = numericSetting ("mixer.peakHoldMs");
+		const auto* peakFallSetting = numericSetting ("mixer.peakFallDbPerSec");
+		check (peakHoldSetting != nullptr && juce::String (peakHoldSetting->suffix) == " ms"
+				   && peakHoldSetting->minimum == mixer::minPeakHoldMs
+				   && peakHoldSetting->maximum == mixer::maxPeakHoldMs
+				   && peakHoldSetting->step == mixer::peakHoldStepMs
+				   && peakHoldSetting->defaultValue == mixer::defaultPeakHoldMs,
+			   "mixer.peakHoldMs is a 0..3000 ms slider with step 100 and an ms suffix");
+		check (peakFallSetting != nullptr && juce::String (peakFallSetting->suffix) == " dB/s"
+				   && peakFallSetting->minimum == mixer::minPeakFallDbPerSec
+				   && peakFallSetting->maximum == mixer::maxPeakFallDbPerSec
+				   && peakFallSetting->step == mixer::peakFallStepDbPerSec
+				   && peakFallSetting->defaultValue == mixer::defaultPeakFallDbPerSec,
+			   "mixer.peakFallDbPerSec is a 6..120 dB/s slider with step 6 and a dB/s suffix");
+		settings.setMixerPeakHoldMs (400);
+		check (settings.getMixerPeakHoldMs() == 400, "mixer.peakHoldMs round-trips");
+		check (toybox::settings::SettingsStore::settingsFile().loadFileAsString().contains ("mixer.peakHoldMs"),
+			   "mixer.peakHoldMs reaches the file");
+		settings.setMixerPeakHoldMs (9999);
+		check (settings.getMixerPeakHoldMs() == mixer::maxPeakHoldMs, "mixer.peakHoldMs clamps to 3000 ms");
+		settings.setMixerPeakHoldMs (-1);
+		check (settings.getMixerPeakHoldMs() == mixer::minPeakHoldMs, "and to 0 ms below");
+		settings.setMixerPeakFallDbPerSec (60);
+		check (settings.getMixerPeakFallDbPerSec() == 60, "mixer.peakFallDbPerSec round-trips");
+		check (toybox::settings::SettingsStore::settingsFile().loadFileAsString().contains ("mixer.peakFallDbPerSec"),
+			   "mixer.peakFallDbPerSec reaches the file");
+		settings.setMixerPeakFallDbPerSec (500);
+		check (settings.getMixerPeakFallDbPerSec() == mixer::maxPeakFallDbPerSec,
+			   "mixer.peakFallDbPerSec clamps to 120 dB/s");
+		settings.setMixerPeakFallDbPerSec (1);
+		check (settings.getMixerPeakFallDbPerSec() == mixer::minPeakFallDbPerSec,
+			   "and to 6 dB/s below");
+
 		settings.setScopeRemoveDc (false);
 		check (! settings.getScopeRemoveDc(), "scope.removeDc round-trips");
 		settings.setScopeNormalise (true);
@@ -1343,6 +1401,9 @@ int main (int /*argc*/, char* /*argv*/[])
 				   "  <VALUE name=\"scope.trigger\" val=\"bogus\"/>\n"
 				   "  <VALUE name=\"scope.colorMode\" val=\"bogus\"/>\n"
 				   "  <VALUE name=\"keyboard.colorMode\" val=\"bogus\"/>\n"
+				   "  <VALUE name=\"mixer.colorMode\" val=\"bogus\"/>\n"
+				   "  <VALUE name=\"mixer.peakHoldMs\" val=\"9999\"/>\n"
+				   "  <VALUE name=\"mixer.peakFallDbPerSec\" val=\"1\"/>\n"
 				   "  <VALUE name=\"scope.columns\" val=\"99\"/>\n"
 				   "  <VALUE name=\"scope.windowMs\" val=\"999\"/>\n"
 				   "  <VALUE name=\"scope.refreshHz\" val=\"1\"/>\n"
@@ -1361,6 +1422,11 @@ int main (int /*argc*/, char* /*argv*/[])
 			   "invalid stored enum spellings fall back to peak and track");
 		check (settings.getKeyboardColorMode() == toybox::settings::color::defaultMode,
 			   "an invalid stored keyboard colour mode falls back to the shared default");
+		check (settings.getMixerColorMode() == toybox::settings::color::defaultMode,
+			   "an invalid stored mixer colour mode falls back to the shared default");
+		check (settings.getMixerPeakHoldMs() == toybox::settings::mixer::maxPeakHoldMs
+				   && settings.getMixerPeakFallDbPerSec() == toybox::settings::mixer::minPeakFallDbPerSec,
+			   "out-of-range stored mixer peak settings clamp on read");
 		check (settings.getScopeMutedDisplay() == toybox::playback::scope::MutedDisplayMode::zero,
 			   "an invalid stored muted-display spelling falls back to zero");
 		check (settings.getScopeColumns() == toybox::settings::scope::maxColumns
@@ -1376,8 +1442,12 @@ int main (int /*argc*/, char* /*argv*/[])
 
 	check (settings.resetToDefaults(), "the scope checks leave the store at its defaults");
 	check (settings.getKeyboardColorMode() == toybox::settings::color::defaultMode
-			   && settings.getScopeColorMode() == toybox::settings::color::defaultMode,
-		   "resetToDefaults puts both colour modes back to the shared default");
+			   && settings.getScopeColorMode() == toybox::settings::color::defaultMode
+			   && settings.getMixerColorMode() == toybox::settings::color::defaultMode,
+		   "resetToDefaults puts all colour modes back to the shared default");
+	check (settings.getMixerPeakHoldMs() == toybox::settings::mixer::defaultPeakHoldMs
+			   && settings.getMixerPeakFallDbPerSec() == toybox::settings::mixer::defaultPeakFallDbPerSec,
+		   "resetToDefaults puts both mixer peak settings back to their defaults");
 
 	// The oscilloscope's new keys are complete in both built-in packs. Switching to Simplified
 	// Chinese must leave zero English keys missing (the count the Language page reports), and
@@ -1409,6 +1479,10 @@ int main (int /*argc*/, char* /*argv*/[])
 			"settings.oscilloscope.maxAmplitudeZoom", "settings.oscilloscope.maxAmplitudeZoomTooltip",
 			"settings.oscilloscope.mutedDisplay", "settings.oscilloscope.mutedDisplay.zero",
 			"settings.oscilloscope.mutedDisplay.freeze", "settings.oscilloscope.mutedDisplayHint",
+			"settings.mixer", "settings.mixer.explanation", "settings.mixer.colorMode",
+			"settings.mixer.colorModeTooltip", "settings.mixer.peakHold",
+			"settings.mixer.peakHoldTooltip", "settings.mixer.peakFall",
+			"settings.mixer.peakFallTooltip", "settings.mixer.hint",
 			"visualiser.scopeNormalised", "visualiser.scopeReadoutHint"
 		};
 
