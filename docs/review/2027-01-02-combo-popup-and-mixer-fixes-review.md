@@ -105,4 +105,22 @@ menu invoke theme.dark → menu invoke theme.light → 同一路径 → shot
 
 ## 九、修复记录
 
-尚无（本轮仅审查与撰写报告，未改动源码或文档；待按 §八 处理后回写提交号与验证结果）。
+7 条全部处理，每批只做一件事并按规则拆提交；最终工作区干净，`uv run --project tools toybox-build --test --no-deploy` 全量 **ctest 68/68 通过**。
+
+| 条目 | 提交 | 处理内容 |
+|---|---|---|
+| Q-3、Q-4 | `c7446db` | 新增 `settingsRowWidth()` 作为两种布局唯一的按 kind 默认宽度规则，两列布局的 combo/toggle/comboWithHint 都先读 `controlMaxWidth`，组合框高度统一用 `kSettingsComboHeight`；堆叠布局 `jassert (row.hint == nullptr)` 标明不支持逐行 hint；新增 `numericSliderRow()` 从 `NumericSettings` 派生 `labelKey`/`tooltipKey`，Keyboard/Mixer/Oscilloscope 的数值行全部改用它，Keyboard hold 的手动 `numericSetting` 查找删除，不再使用的 `sliderRow()` 一并删除；`SettingsRow` 文档不再重复列出宽度数字 |
+| Q-1 | `7456f70` | `MixerSettingsPage` 构造末尾调用 `lookAndFeelChanged()`，并注明窗口 LnF 变更早于页面加入组件树；启动时（不切主题）提示最暗像素由 `(29,29,31)` 变为 `(116,116,122)`（= `secondaryText`） |
+| Q-2 | `f41d902` | `ChannelStrip` 的 `peakL/peakR`、`drawnPeakL/drawnPeakR` 改为 `barL/barR`、`drawnBarL/drawnBarR`；`MixerPanel` 的 `masterPeakL/R` 改为 `masterBarL/R`；纯重命名，无行为变化 |
+| Q-5 | `d5a1fb1` | `vgm_ui_test` 增加 `ToyboxLookAndFeel.cpp`、`UiFont.cpp`、`SettingsStore.cpp`、`NumericSettings.cpp`；`checkComboPopupHeight()` 直接断言 `getOptionsForComboBoxPopupMenu()` 返回的 `getStandardItemHeight()` 对 28/26/24 px 下拉框等于紧凑规则值，并修正注释里的设置页高度清单（30/32 保留为规则边界） |
+| Q-6 | `82b5aed` | `commandClickAt()` 的 `MouseEvent` 改为 `target, target`（与 `commandWheel` 一致）；`mixer-meters.txt` 注明点击点 `(10, 100)` 落在 meter 列与 y 范围的依据 |
+| Q-7 | `9cfeb68` | 设计文档第 349 行改为已由用户确认；issue 文档两处下拉框数量 `9` 改为 `10`；删除上一轮 review 文档末尾空行，`git diff --check a1a6a5d..HEAD` 恢复为空 |
+| 本篇 | 本提交 | 回写 §九、提交号与验证结果 |
+
+验证：
+
+- 最终 `uv run --project tools toybox-build --test --no-deploy`：**ctest 68/68 通过**；`vgm_ui_test` 的 `checkComboPopupHeight()` 新断言（LookAndFeel 对 28/26/24 px 的 `getStandardItemHeight()`）通过。
+- 截图回归（最终构建的 `build/plugin/vgm_app_test.exe`）：`settings-shot.txt`、`mixer-meters-shot.txt`、`keyboard-colours-shot.txt`、`oscilloscope-shots.txt` 均 `all checks passed`；查看 `settings-mixer-dark.png`、`settings-keyboard-dark.png`，控件位置与宽度和本次修复前一致、无裁切。
+- Q-1 启动探测（最终构建、临时脚本已删）：不切主题直接打开 Settings → Mixer，提示段落最暗像素 `(116,116,122)`，与切主题后的次文字色一致。
+- 自检：颜色字面量（除 `Theme.cpp`）无命中；改动源码 TODO/FIXME 无命中；`git diff --check a1a6a5d..HEAD` 无输出；工作区干净。
+- `tools/` 未改，未重跑 `pytest`（审查时为 61 passed）；`dist/` 未重新发布（`--no-deploy`）。
