@@ -121,7 +121,7 @@ private:
 	};
 
 	void rebuildTiles (const std::vector<playback::TrackInfo>& tracks, bool fallbackMode,
-					   playback::scope::ColorMode colorMode);
+					   playback::ColorMode colorMode);
 	/** Reads the oscilloscope preferences into the `applied*` members. */
 	void applySettings (void);
 	/** Rebuilds tiles when the song, view mode or generation changed, and re-derives colour slots. */
@@ -179,7 +179,7 @@ private:
 
 	// The display options the last refresh() fed to the pure pipeline (see the harness queries).
 	playback::scope::TriggerMode appliedTrigger = playback::scope::TriggerMode::peak;
-	playback::scope::ColorMode appliedColorMode = playback::scope::ColorMode::track;
+	playback::ColorMode appliedColorMode = playback::ColorMode::track;
 	bool appliedRemoveDc = true;
 	bool appliedNormalise = false;
 	int appliedWindowMs = settings::scope::defaultWindowMs;

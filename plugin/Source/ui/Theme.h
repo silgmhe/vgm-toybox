@@ -98,20 +98,20 @@ struct Palette
 	*/
 	juce::Colour shadowTint, scrim;
 
-	/** The oscilloscope page (`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6).
+	/** The oscilloscope's surface colours (`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6).
 
 		`scopeTile` is the recessed tile background - always one shade *deeper* than `card`, both
 		the light grey in light and the darker surface in dark. `scopeGrid` is its border and grid
 		line (the darker line in dark, the lighter hairline in light).
 
-		`scopeColors` holds 32 distinct trace colours per theme. Slots 0..6 are the seven
+		`channelColors` holds 32 distinct channel colours per theme. Slots 0..6 are the seven
 		`ChannelFamily` values in enum order (pulse, triangle, saw, noise, fm, wavetable, pcm);
-		"by chip" and "one colour per channel" cycle through all 32. The values are shared with
-		the prototype HTML and may later be reused by the keyboard page (see the memo of the
-		same date). Every component draws them only through `scopeColor()`.
+		"by chip" and "one colour per channel" cycle through all 32. The oscilloscope and the
+		keyboard share this one palette (design doc `2027-01-02-keyboard-colours.md`, D1): every
+		component draws from it only through `channelColor()`.
 	*/
 	juce::Colour scopeTile, scopeGrid;
-	std::array<juce::Colour, 32> scopeColors;
+	std::array<juce::Colour, 32> channelColors;
 };
 
 /** The palette in force. Both are static, so this only ever picks one. */
@@ -159,17 +159,30 @@ inline juce::Colour scrollBarTrack (void)	{ return palette().scrollBarTrack; }
 inline juce::Colour shadowTint (void)		{ return palette().shadowTint; }
 inline juce::Colour scrim (void)			{ return palette().scrim; }
 
-// The oscilloscope page's colours (see Palette::scopeTile / scopeGrid / scopeColors).
+// The oscilloscope's own surface colours (see Palette::scopeTile / scopeGrid).
 inline juce::Colour scopeTile (void)		{ return palette().scopeTile; }
 inline juce::Colour scopeGrid (void)		{ return palette().scopeGrid; }
 
-/** One of the 32 trace colours. The index wraps, so callers never have to clamp. */
-inline juce::Colour scopeColor (int index)
+/** One of the 32 shared channel colours. The index wraps, so callers never have to clamp. */
+inline juce::Colour channelColor (int index)
 {
-	const auto& colours = palette().scopeColors;
+	const auto& colours = palette().channelColors;
 	const int count = (int) colours.size();
 	return colours[(std::size_t) (((index % count) + count) % count)];
 }
+
+/** **WCAG 2.x contrast ratio between two opaque colours** (1..21). Pure arithmetic, so the
+	keyboard's readability floor can be tested across all 32 colours and both themes without a
+	window. */
+double contrastRatio (juce::Colour a, juce::Colour b);
+
+/** `base` if drawing it at `alpha` over `background` already meets `minRatio`; otherwise the
+	minimal blend of `base` towards the palette ink (`primaryText` or `onAccent`, whichever
+	contrasts more with `background`) that does. The returned colour is opaque - the caller
+	applies the same `alpha` when drawing. Keeps the channel hue on keyboards while giving small
+	text and thin fills a measurable floor (design doc D5). */
+juce::Colour readableColor (juce::Colour base, juce::Colour background,
+							double minRatio, float alpha = 1.0f);
 
 // --- metrics ------------------------------------------------------------------------
 inline constexpr int margin = 14;			// window border

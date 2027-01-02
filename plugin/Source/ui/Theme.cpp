@@ -1,18 +1,20 @@
 #include "Theme.h"
 
+#include <algorithm>
+#include <cmath>
 #include <tuple>
 
-#include "playback/TrackScope.h"
+#include "playback/ChannelColors.h"
 
 namespace toybox::ui::theme
 {
 
-// `playback::scope::colorSlot()` wraps its result modulo kScopeColorCount; the palette array
+// `playback::channelColorSlot()` wraps its result modulo kChannelColorCount; the palette array
 // has to be at least that long or two slots would silently share a colour. One assertion keeps
 // the two declarations from drifting.
-static_assert (toybox::playback::scope::kScopeColorCount
-				   == (int) std::tuple_size<decltype (Palette::scopeColors)>::value,
-			   "Palette::scopeColors must hold kScopeColorCount entries");
+static_assert (toybox::playback::kChannelColorCount
+				   == (int) std::tuple_size<decltype (Palette::channelColors)>::value,
+			   "Palette::channelColors must hold kChannelColorCount entries");
 
 /** The light palette. Every one of these was a literal in the getters in Theme.h before there was
 	a second palette, and the values are unchanged on purpose: the light look is the one the
@@ -62,7 +64,7 @@ static const Palette kLight
 	/* scrim             */ juce::Colour (0x59000000),
 	/* scopeTile         */ juce::Colour (0xfff3f4f8),
 	/* scopeGrid         */ juce::Colour (0xffdde0e8),
-	/* scopeColors       */ std::array<juce::Colour, 32>
+	/* channelColors     */ std::array<juce::Colour, 32>
 	{
 		juce::Colour (0xff1d6fe8), juce::Colour (0xff1e9a62), juce::Colour (0xff9a7b00), juce::Colour (0xffd23f57),
 		juce::Colour (0xff7a57e8), juce::Colour (0xff0e8a9e), juce::Colour (0xffc25b1a), juce::Colour (0xff833e21),
@@ -135,7 +137,7 @@ static const Palette kDark
 	/* scrim             */ juce::Colour (0x59000000),
 	/* scopeTile         */ juce::Colour (0xff252a33),
 	/* scopeGrid         */ juce::Colour (0xff161a21),
-	/* scopeColors       */ std::array<juce::Colour, 32>
+	/* channelColors     */ std::array<juce::Colour, 32>
 	{
 		juce::Colour (0xff61afef), juce::Colour (0xff98c379), juce::Colour (0xffe5c07b), juce::Colour (0xffe06c75),
 		juce::Colour (0xffc678dd), juce::Colour (0xff56b6c2), juce::Colour (0xffd19a66), juce::Colour (0xffde9e54),
@@ -169,6 +171,84 @@ void setTheme (Id id)
 Id systemTheme (void)
 {
 	return juce::Desktop::getInstance().isDarkModeActive() ? Id::dark : Id::light;
+}
+
+double contrastRatio (juce::Colour a, juce::Colour b)
+{
+	const auto luminance = [] (juce::Colour colour)
+	{
+		const auto linear = [] (float component)
+		{
+			return component <= 0.04045f ? component / 12.92f
+										 : std::pow ((component + 0.055f) / 1.055f, 2.4f);
+		};
+
+		return 0.2126 * linear (colour.getFloatRed())
+			 + 0.7152 * linear (colour.getFloatGreen())
+			 + 0.0722 * linear (colour.getFloatBlue());
+	};
+
+	const double first = luminance (a);
+	const double second = luminance (b);
+	return (std::max (first, second) + 0.05) / (std::min (first, second) + 0.05);
+}
+
+juce::Colour readableColor (juce::Colour base, juce::Colour background,
+							double minRatio, float alpha)
+{
+	const float clampedAlpha = juce::jlimit (0.0f, 1.0f, alpha);
+
+	const auto composite = [clampedAlpha, background] (juce::Colour colour)
+	{
+		return background.overlaidWith (colour.withAlpha (clampedAlpha));
+	};
+
+	if (contrastRatio (composite (base), background) >= minRatio)
+	{
+		return base;
+	}
+
+	// Both themes put a dark and a light ink in the palette; the one that contrasts more with
+	// this surface is the reachable target for both light key caps and dark ones.
+	const juce::Colour inks[] = { primaryText(), onAccent() };
+	juce::Colour target = inks[0];
+	double best = contrastRatio (composite (inks[0]), background);
+
+	for (const auto& ink : inks)
+	{
+		const double ratio = contrastRatio (composite (ink), background);
+
+		if (ratio > best)
+		{
+			best = ratio;
+			target = ink;
+		}
+	}
+
+	if (best < minRatio)
+	{
+		return target;
+	}
+
+	double low = 0.0;
+	double high = 1.0;
+
+	for (int step = 0; step < 24; ++step)
+	{
+		const double middle = (low + high) * 0.5;
+		const auto candidate = base.interpolatedWith (target, (float) middle);
+
+		if (contrastRatio (composite (candidate), background) >= minRatio)
+		{
+			high = middle;
+		}
+		else
+		{
+			low = middle;
+		}
+	}
+
+	return base.interpolatedWith (target, (float) high);
 }
 
 } // namespace toybox::ui::theme

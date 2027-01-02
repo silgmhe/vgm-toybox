@@ -1348,13 +1348,13 @@ namespace
 		{ 3, "settings.oscilloscope.trigger.off",    toybox::playback::scope::TriggerMode::off },
 	};
 
-	struct ColorItem { int id; const char* labelKey; toybox::playback::scope::ColorMode mode; };
+	struct ColorItem { int id; const char* labelKey; toybox::playback::ColorMode mode; };
 	const ColorItem kColorItems[]
 	{
-		{ 1, "settings.oscilloscope.colorMode.family", toybox::playback::scope::ColorMode::family },
-		{ 2, "settings.oscilloscope.colorMode.chip",   toybox::playback::scope::ColorMode::chip },
-		{ 3, "settings.oscilloscope.colorMode.single", toybox::playback::scope::ColorMode::single },
-		{ 4, "settings.oscilloscope.colorMode.track",  toybox::playback::scope::ColorMode::track },
+		{ 1, "settings.oscilloscope.colorMode.family", toybox::playback::ColorMode::family },
+		{ 2, "settings.oscilloscope.colorMode.chip",   toybox::playback::ColorMode::chip },
+		{ 3, "settings.oscilloscope.colorMode.single", toybox::playback::ColorMode::single },
+		{ 4, "settings.oscilloscope.colorMode.track",  toybox::playback::ColorMode::track },
 	};
 
 	struct MutedDisplayItem { int id; const char* labelKey; toybox::playback::scope::MutedDisplayMode mode; };
@@ -1556,9 +1556,9 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 		});
 	addAndMakeVisible (triggerBox);
 
-	setUpEnumCombo<ColorItem, toybox::playback::scope::ColorMode> (colorBox,
+	setUpEnumCombo<ColorItem, toybox::playback::ColorMode> (colorBox,
 		"settings.oscilloscope.colorMode", kColorItems,
-		[this] (toybox::playback::scope::ColorMode mode)
+		[this] (toybox::playback::ColorMode mode)
 		{
 			toybox::settings::SettingsStore::getInstance ().setScopeColorMode (mode);
 		});

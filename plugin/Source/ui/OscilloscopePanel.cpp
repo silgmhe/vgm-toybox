@@ -207,7 +207,7 @@ void OscilloscopePanel::lookAndFeelChanged (void)
 }
 
 void OscilloscopePanel::rebuildTiles (const std::vector<playback::TrackInfo>& tracks, bool fallbackMode,
-									  playback::scope::ColorMode colorMode)
+									  playback::ColorMode colorMode)
 {
 	tiles.clear();
 	traceStates.clear();
@@ -239,7 +239,7 @@ void OscilloscopePanel::rebuildTiles (const std::vector<playback::TrackInfo>& tr
 		tile.groupName = info.groupName;
 		tile.family = chips::familyOf (info.channelKind);
 		tile.chipIndex = info.chipIndex;
-		tile.colorSlot = playback::scope::colorSlot (colorMode, tile.family, tile.chipIndex, trackIndex);
+		tile.colorSlot = playback::channelColorSlot (colorMode, tile.family, tile.chipIndex, trackIndex);
 		tile.tooltip = tile.groupName.isNotEmpty()
 						   ? tile.name + " (" + tile.groupName + ")"
 						   : tile.name;
@@ -335,7 +335,7 @@ void OscilloscopePanel::syncTilesWithEngine (const std::vector<playback::TrackIn
 		// Colour mode can change without a song event; re-derive the slot, keep the traces.
 		for (auto& tile : tiles)
 		{
-			tile.colorSlot = playback::scope::colorSlot (appliedColorMode, tile.family, tile.chipIndex,
+			tile.colorSlot = playback::channelColorSlot (appliedColorMode, tile.family, tile.chipIndex,
 														  tile.trackIndex);
 		}
 	}
@@ -599,7 +599,7 @@ void OscilloscopePanel::songChanged (void)
 	// A new song starts from the settings values: per-tile window/amplitude tweaks are
 	// runtime-only and explicitly reset on a song change (D15).
 	trackViews.clear();
-	rebuildTiles ({}, false, playback::scope::ColorMode::family);
+	rebuildTiles ({}, false, playback::ColorMode::family);
 
 	refresh();
 }
@@ -1161,7 +1161,7 @@ void OscilloscopePanel::paintTileTrace (juce::Graphics& g, const Tile& tile, juc
 
 	const juce::Colour waveColour = tile.mix
 										? theme::accent()
-										: (tile.colorSlot >= 0 ? theme::scopeColor (tile.colorSlot)
+										: (tile.colorSlot >= 0 ? theme::channelColor (tile.colorSlot)
 															   : theme::secondaryText());
 
 	if (tile.trace.flat || tile.points.empty())

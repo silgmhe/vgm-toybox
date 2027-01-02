@@ -1,5 +1,7 @@
 #pragma once
 
+#include "playback/ChannelColors.h"
+
 namespace toybox::settings
 {
 
@@ -40,6 +42,16 @@ constexpr bool pitchBendEnabled = true;
 constexpr bool transposeBySampleRoot = true;
 
 } // namespace midi
+
+namespace color
+{
+
+/** Default colour mode for both the oscilloscope (`scope.colorMode`) and the keyboard
+	(`keyboard.colorMode`): one colour per track. One constant so the two preferences cannot
+	grow two different defaults. */
+constexpr toybox::playback::ColorMode defaultMode = toybox::playback::ColorMode::track;
+
+} // namespace color
 
 namespace keyboard
 {

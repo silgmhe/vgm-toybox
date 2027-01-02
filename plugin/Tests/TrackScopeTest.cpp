@@ -11,6 +11,7 @@
 #include <juce_core/juce_core.h>
 
 #include "TestSupport.h"
+#include "playback/ChannelColors.h"
 #include "playback/PlaybackEngine.h"
 #include "playback/TrackScope.h"
 
@@ -583,39 +584,40 @@ namespace
 	void testColorSlot (void)
 	{
 		using chips::ChannelFamily;
+		using playback::ColorMode;
 
-		check (colorSlot (ColorMode::family, ChannelFamily::pulse, 5, 7) == 0,
+		check (channelColorSlot (ColorMode::family, ChannelFamily::pulse, 5, 7) == 0,
 			   "family mode maps pulse to slot 0");
-		check (colorSlot (ColorMode::family, ChannelFamily::triangle, 5, 7) == 1,
+		check (channelColorSlot (ColorMode::family, ChannelFamily::triangle, 5, 7) == 1,
 			   "triangle to slot 1");
-		check (colorSlot (ColorMode::family, ChannelFamily::saw, 5, 7) == 2, "saw to slot 2");
-		check (colorSlot (ColorMode::family, ChannelFamily::noise, 5, 7) == 3, "noise to slot 3");
-		check (colorSlot (ColorMode::family, ChannelFamily::fm, 5, 7) == 4, "FM to slot 4");
-		check (colorSlot (ColorMode::family, ChannelFamily::wavetable, 5, 7) == 5,
+		check (channelColorSlot (ColorMode::family, ChannelFamily::saw, 5, 7) == 2, "saw to slot 2");
+		check (channelColorSlot (ColorMode::family, ChannelFamily::noise, 5, 7) == 3, "noise to slot 3");
+		check (channelColorSlot (ColorMode::family, ChannelFamily::fm, 5, 7) == 4, "FM to slot 4");
+		check (channelColorSlot (ColorMode::family, ChannelFamily::wavetable, 5, 7) == 5,
 			   "wavetable to slot 5");
-		check (colorSlot (ColorMode::family, ChannelFamily::pcm, 5, 7) == 6, "PCM to slot 6");
-		check (colorSlot (ColorMode::family, ChannelFamily::none, 8, 9) == -1,
+		check (channelColorSlot (ColorMode::family, ChannelFamily::pcm, 5, 7) == 6, "PCM to slot 6");
+		check (channelColorSlot (ColorMode::family, ChannelFamily::none, 8, 9) == -1,
 			   "an unknown family has no slot (the panel uses secondary text)");
 
-		check (colorSlot (ColorMode::single, ChannelFamily::fm, 3, 9) == 0,
+		check (channelColorSlot (ColorMode::single, ChannelFamily::fm, 3, 9) == 0,
 			   "single mode always uses slot 0");
 
-		check (colorSlot (ColorMode::chip, ChannelFamily::fm, 0, 9) == 0
-				   && colorSlot (ColorMode::chip, ChannelFamily::fm, 31, 9) == 31,
+		check (channelColorSlot (ColorMode::chip, ChannelFamily::fm, 0, 9) == 0
+				   && channelColorSlot (ColorMode::chip, ChannelFamily::fm, 31, 9) == 31,
 			   "chip mode keeps chip card entry indices 0..31");
-		check (colorSlot (ColorMode::chip, ChannelFamily::fm, 32, 9) == 0
-				   && colorSlot (ColorMode::chip, ChannelFamily::fm, 33, 9) == 1,
+		check (channelColorSlot (ColorMode::chip, ChannelFamily::fm, 32, 9) == 0
+				   && channelColorSlot (ColorMode::chip, ChannelFamily::fm, 33, 9) == 1,
 			   "chip indices past 32 wrap around");
-		check (colorSlot (ColorMode::chip, ChannelFamily::fm, -1, 9) == 0,
+		check (channelColorSlot (ColorMode::chip, ChannelFamily::fm, -1, 9) == 0,
 			   "an unknown chip index falls back to slot 0");
 
-		check (colorSlot (ColorMode::track, ChannelFamily::fm, 0, 0) == 0
-				   && colorSlot (ColorMode::track, ChannelFamily::fm, 0, 31) == 31,
+		check (channelColorSlot (ColorMode::track, ChannelFamily::fm, 0, 0) == 0
+				   && channelColorSlot (ColorMode::track, ChannelFamily::fm, 0, 31) == 31,
 			   "track mode uses the track index up to 31");
-		check (colorSlot (ColorMode::track, ChannelFamily::fm, 0, 32) == 0
-				   && colorSlot (ColorMode::track, ChannelFamily::fm, 0, 35) == 3,
+		check (channelColorSlot (ColorMode::track, ChannelFamily::fm, 0, 32) == 0
+				   && channelColorSlot (ColorMode::track, ChannelFamily::fm, 0, 35) == 3,
 			   "track indices past 32 wrap around");
-		check (colorSlot (ColorMode::track, ChannelFamily::fm, 0, -1) == 0,
+		check (channelColorSlot (ColorMode::track, ChannelFamily::fm, 0, -1) == 0,
 			   "a negative track index falls back to slot 0");
 	}
 

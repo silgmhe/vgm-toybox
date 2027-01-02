@@ -36,24 +36,12 @@ constexpr double kMinHistorySeconds = 0.3;
 	(default `settings::scope::defaultMaxAmplitudeZoom`). */
 constexpr double kMinAmplitudeZoom = 0.25;
 
-/** How many theme colours the oscilloscope palette has (Theme::scopeColor wraps modulo this). */
-constexpr int kScopeColorCount = 32;
-
 /** How the trace is aligned in its tile. */
 enum class TriggerMode
 {
 	peak,		// FamiStudio's PeakSpeedTrigger, the default
 	rising,		// the first rising zero crossing
 	off			// newest `windowSamples` samples, no alignment and no hold
-};
-
-/** Which source picks a track's colour. The slot itself is resolved by `colorSlot()`. */
-enum class ColorMode
-{
-	family,		// the channel family's fixed slot (0..6)
-	chip,		// the chip card entry the track belongs to
-	single,		// slot 0 for every track
-	track		// the track's own index
 };
 
 /** What a track tile draws while its track is muted or excluded by another track's solo (D14). */
@@ -211,12 +199,5 @@ Trace computeTrace (const float* history, int historyCount, uint64_t historyEndS
 
 /** Maps one sample of the window to the tile's -1..1 vertical range. */
 float traceValue (const Trace& trace, float sample, bool removeDc);
-
-/** **The palette slot for a track**, or -1 for "no slot" (`ChannelFamily::none` in `family` mode,
-	where the panel falls back to the theme's secondary text colour). `chipIndex` is the track's
-	`TrackInfo::chipIndex` / the chip card entry; a negative value falls back to slot 0. All slots
-	wrap modulo `kScopeColorCount` (32), so groups and tracks beyond 32 recycle the theme colours.
-*/
-int colorSlot (ColorMode mode, chips::ChannelFamily family, int chipIndex, int trackIndex);
 
 } // namespace toybox::playback::scope

@@ -1130,7 +1130,7 @@ int main (int /*argc*/, char* /*argv*/[])
 			   "scope.windowMs defaults to 33 ms");
 		check (settings.getScopeTrigger() == toybox::playback::scope::TriggerMode::peak,
 			   "scope.trigger defaults to peak");
-		check (settings.getScopeColorMode() == toybox::playback::scope::ColorMode::track,
+		check (settings.getScopeColorMode() == toybox::playback::ColorMode::track,
 			   "scope.colorMode defaults to one colour per channel (track)");
 		check (settings.getScopeRefreshHz() == scope::defaultRefreshHz,
 			   "scope.refreshHz defaults to 30 Hz");
@@ -1214,8 +1214,8 @@ int main (int /*argc*/, char* /*argv*/[])
 		settings.setScopeTrigger (toybox::playback::scope::TriggerMode::off);
 		check (settings.getScopeTrigger() == toybox::playback::scope::TriggerMode::off,
 			   "scope.trigger round-trips");
-		settings.setScopeColorMode (toybox::playback::scope::ColorMode::track);
-		check (settings.getScopeColorMode() == toybox::playback::scope::ColorMode::track,
+		settings.setScopeColorMode (toybox::playback::ColorMode::track);
+		check (settings.getScopeColorMode() == toybox::playback::ColorMode::track,
 			   "scope.colorMode round-trips");
 
 		settings.setScopeRemoveDc (false);
@@ -1264,7 +1264,7 @@ int main (int /*argc*/, char* /*argv*/[])
 	{
 		using Settings = toybox::settings::SettingsStore;
 		using TriggerMode = toybox::playback::scope::TriggerMode;
-		using ColorMode = toybox::playback::scope::ColorMode;
+		using ColorMode = toybox::playback::ColorMode;
 
 		check (Settings::triggerModeFromString ("rising") == TriggerMode::rising
 				   && Settings::triggerModeFromString ("off") == TriggerMode::off
@@ -1307,7 +1307,7 @@ int main (int /*argc*/, char* /*argv*/[])
 	// read at all (the keyboard rate therefore comes out at the minimum its own key is clamped to).
 	{
 		using TriggerMode = toybox::playback::scope::TriggerMode;
-		using ColorMode = toybox::playback::scope::ColorMode;
+		using ColorMode = toybox::playback::ColorMode;
 
 		check (toybox::settings::SettingsStore::settingsFile().replaceWithText (
 				   "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"

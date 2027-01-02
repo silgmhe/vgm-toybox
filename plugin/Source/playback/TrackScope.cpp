@@ -20,12 +20,6 @@ namespace
 
 		return result;
 	}
-
-	int wrapSlot (int value)
-	{
-		const int slot = value % kScopeColorCount;
-		return slot < 0 ? slot + kScopeColorCount : slot;
-	}
 }
 
 int windowSamplesFor (double sampleRate, int windowMs)
@@ -399,35 +393,6 @@ float traceValue (const Trace& trace, float sample, bool removeDc)
 {
 	const double drawn = removeDc ? (double) sample - trace.mean : (double) sample;
 	return (float) std::clamp (drawn * trace.scale, -1.0, 1.0);
-}
-
-int colorSlot (ColorMode mode, chips::ChannelFamily family, int chipIndex, int trackIndex)
-{
-	switch (mode)
-	{
-		case ColorMode::family:
-		{
-			// `ChannelFamily` is ordered none, pulse, ..., pcm: the seven drawable families map
-			// onto slots 0..6 in that order. `none` has no colour of its own.
-			if (family == chips::ChannelFamily::none)
-			{
-				return -1;
-			}
-
-			return (int) family - (int) chips::ChannelFamily::pulse;
-		}
-
-		case ColorMode::chip:
-			return wrapSlot (chipIndex < 0 ? 0 : chipIndex);
-
-		case ColorMode::single:
-			return 0;
-
-		case ColorMode::track:
-			return wrapSlot (trackIndex < 0 ? 0 : trackIndex);
-	}
-
-	return -1;
 }
 
 } // namespace toybox::playback::scope

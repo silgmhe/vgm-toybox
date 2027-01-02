@@ -281,8 +281,8 @@ public:
 	void setScopeWindowMs (int milliseconds);
 	playback::scope::TriggerMode getScopeTrigger (void) const;
 	void setScopeTrigger (playback::scope::TriggerMode mode);
-	playback::scope::ColorMode getScopeColorMode (void) const;
-	void setScopeColorMode (playback::scope::ColorMode mode);
+	playback::ColorMode getScopeColorMode (void) const;
+	void setScopeColorMode (playback::ColorMode mode);
 	int getScopeRefreshHz (void) const;		// 10..60 Hz
 	void setScopeRefreshHz (int hz);
 	bool getScopeRemoveDc (void) const;
@@ -302,8 +302,8 @@ public:
 		the default (`peak` / `track` / `zero`), like `themeModeFromString` above. */
 	static juce::String toString (playback::scope::TriggerMode mode);
 	static playback::scope::TriggerMode triggerModeFromString (const juce::String& text);
-	static juce::String toString (playback::scope::ColorMode mode);
-	static playback::scope::ColorMode colorModeFromString (const juce::String& text);
+	static juce::String toString (playback::ColorMode mode);
+	static playback::ColorMode colorModeFromString (const juce::String& text);
 	static juce::String toString (playback::scope::MutedDisplayMode mode);
 	static playback::scope::MutedDisplayMode mutedDisplayFromString (const juce::String& text);
 

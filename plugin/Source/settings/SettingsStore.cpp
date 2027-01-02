@@ -492,12 +492,12 @@ void SettingsStore::setScopeTrigger (playback::scope::TriggerMode mode)
 	commitStoredChange();
 }
 
-playback::scope::ColorMode SettingsStore::getScopeColorMode (void) const
+playback::ColorMode SettingsStore::getScopeColorMode (void) const
 {
 	return colorModeFromString (file != nullptr ? file->getValue (kScopeColorModeKey) : juce::String());
 }
 
-void SettingsStore::setScopeColorMode (playback::scope::ColorMode mode)
+void SettingsStore::setScopeColorMode (playback::ColorMode mode)
 {
 	if (file == nullptr || mode == getScopeColorMode())
 	{
@@ -1164,14 +1164,14 @@ namespace
 		{ playback::scope::TriggerMode::off,    "off" },
 	};
 
-	struct ColorModeName { playback::scope::ColorMode mode; const char* spelling; };
+	struct ColorModeName { playback::ColorMode mode; const char* spelling; };
 	constexpr ColorModeName kColorModeNames[]
 	{
 		// `track` is the default: one colour per channel reads more clearly than seven family hues.
-		{ playback::scope::ColorMode::track,  "track" },
-		{ playback::scope::ColorMode::family, "family" },
-		{ playback::scope::ColorMode::chip,   "chip" },
-		{ playback::scope::ColorMode::single, "single" },
+		{ playback::ColorMode::track,  "track" },
+		{ playback::ColorMode::family, "family" },
+		{ playback::ColorMode::chip,   "chip" },
+		{ playback::ColorMode::single, "single" },
 	};
 
 	struct MutedDisplayName { playback::scope::MutedDisplayMode mode; const char* spelling; };
@@ -1195,8 +1195,8 @@ namespace
 		return entries[0].spelling;
 	}
 
-	template <typename Entry, int N>
-	auto scopeModeFromSpelling (const Entry (&entries)[N], const juce::String& text)
+	template <typename Entry, int N, typename Fallback>
+	auto scopeModeFromSpelling (const Entry (&entries)[N], const juce::String& text, Fallback fallback)
 	{
 		for (const auto& entry : entries)
 		{
@@ -1206,7 +1206,7 @@ namespace
 			}
 		}
 
-		return entries[0].mode;
+		return fallback;
 	}
 }
 
@@ -1217,17 +1217,17 @@ juce::String SettingsStore::toString (playback::scope::TriggerMode mode)
 
 playback::scope::TriggerMode SettingsStore::triggerModeFromString (const juce::String& text)
 {
-	return scopeModeFromSpelling (kTriggerNames, text);
+	return scopeModeFromSpelling (kTriggerNames, text, playback::scope::TriggerMode::peak);
 }
 
-juce::String SettingsStore::toString (playback::scope::ColorMode mode)
+juce::String SettingsStore::toString (playback::ColorMode mode)
 {
 	return scopeModeSpelling (kColorModeNames, mode);
 }
 
-playback::scope::ColorMode SettingsStore::colorModeFromString (const juce::String& text)
+playback::ColorMode SettingsStore::colorModeFromString (const juce::String& text)
 {
-	return scopeModeFromSpelling (kColorModeNames, text);
+	return scopeModeFromSpelling (kColorModeNames, text, color::defaultMode);
 }
 
 juce::String SettingsStore::toString (playback::scope::MutedDisplayMode mode)
@@ -1237,7 +1237,7 @@ juce::String SettingsStore::toString (playback::scope::MutedDisplayMode mode)
 
 playback::scope::MutedDisplayMode SettingsStore::mutedDisplayFromString (const juce::String& text)
 {
-	return scopeModeFromSpelling (kMutedDisplayNames, text);
+	return scopeModeFromSpelling (kMutedDisplayNames, text, playback::scope::MutedDisplayMode::zero);
 }
 
 } // namespace toybox::settings

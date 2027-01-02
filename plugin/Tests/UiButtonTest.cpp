@@ -766,8 +766,8 @@ void checkScopeLayout (void)
 	}
 }
 
-/** **The 32 oscilloscope colours** are one palette per theme (rule §7): both themes carry 32
-	distinct, opaque colours, and `scopeColor()` wraps in both directions so callers never clamp. */
+/** **The 32 shared channel colours** are one palette per theme (rule §7): both themes carry 32
+	distinct, opaque colours, and `channelColor()` wraps in both directions so callers never clamp. */
 void checkScopePalette (void)
 {
 	using namespace toybox::ui;
@@ -776,30 +776,99 @@ void checkScopePalette (void)
 	{
 		theme::setTheme (id);
 		const auto& palette = theme::palette();
-		check (palette.scopeColors.size() == 32, "the theme carries 32 oscilloscope colours");
+		check (palette.channelColors.size() == 32, "the theme carries 32 channel colours");
 
 		bool distinct = true;
 		bool opaque = true;
 
-		for (size_t i = 0; i < palette.scopeColors.size(); ++i)
+		for (size_t i = 0; i < palette.channelColors.size(); ++i)
 		{
-			opaque = opaque && palette.scopeColors[i].getAlpha() == 255;
+			opaque = opaque && palette.channelColors[i].getAlpha() == 255;
 
-			for (size_t j = i + 1; j < palette.scopeColors.size(); ++j)
+			for (size_t j = i + 1; j < palette.channelColors.size(); ++j)
 			{
-				distinct = distinct && palette.scopeColors[i] != palette.scopeColors[j];
+				distinct = distinct && palette.channelColors[i] != palette.channelColors[j];
 			}
 		}
 
-		check (distinct, "the 32 oscilloscope colours are distinct");
+		check (distinct, "the 32 channel colours are distinct");
 		check (opaque, "and fully opaque");
-		check (theme::scopeColor (0) == theme::scopeColor (32)
-				   && theme::scopeColor (-1) == theme::scopeColor (31),
-			   "scopeColor wraps in both directions");
+		check (theme::channelColor (0) == theme::channelColor (32)
+				   && theme::channelColor (-1) == theme::channelColor (31),
+			   "channelColor wraps in both directions");
 		check (theme::scopeTile() != theme::card(),
 			   "scopeTile is its own role, one shade deeper than the card");
 	}
 
+	theme::setTheme (theme::Id::light);
+}
+
+/** **The keyboard's readability floor** (design doc D5): every one of the 32 shared colours,
+	in both themes, must reach 4.5:1 as key-label text and 3:1 as a graphical fill on each
+	surface it is drawn on - and colours that already reach the floor must be returned unchanged. */
+void checkChannelContrast (void)
+{
+	using namespace toybox::ui;
+
+	const auto shown = [] (juce::Colour base, float alpha, juce::Colour background)
+	{
+		return background.overlaidWith (base.withAlpha (alpha));
+	};
+
+	check (std::abs (theme::contrastRatio (juce::Colours::white, juce::Colours::black) - 21.0) < 0.01,
+		   "contrastRatio gives 21:1 for white on black");
+	check (std::abs (theme::contrastRatio (theme::card(), theme::card()) - 1.0) < 1e-9,
+		   "and 1:1 for a colour against itself");
+
+	bool keptOriginal = false;
+
+	for (const auto id : { theme::Id::light, theme::Id::dark })
+	{
+		theme::setTheme (id);
+
+		const juce::Colour keyWhite = theme::keyWhite();
+		const juce::Colour keyBlack = theme::keyBlack();
+		const juce::Colour track = theme::track();
+		const juce::Colour card = theme::card();
+		const juce::Colour waveBg = card.darker (0.05f);
+		bool themeKept = false;
+
+		for (int i = 0; i < 32; ++i)
+		{
+			const juce::Colour base = theme::channelColor (i);
+
+			const auto checkFloor = [&] (juce::Colour raw, juce::Colour background, double floor,
+										 float alpha, const char* label)
+			{
+				const juce::Colour fixed = theme::readableColor (raw, background, floor, alpha);
+				const double ratio = theme::contrastRatio (shown (fixed, alpha, background), background);
+
+				check (ratio >= floor - 1e-6,
+					   label);
+
+				if (theme::contrastRatio (shown (raw, alpha, background), background) >= floor)
+				{
+					check (fixed == raw,
+						   "a channel colour that already meets the floor is left unchanged");
+					themeKept = true;
+				}
+			};
+
+			checkFloor (base, keyWhite, 4.5, 1.0f, "key label text reaches 4.5:1 on keyWhite");
+			checkFloor (base, keyWhite, 3.0, 1.0f, "lit white key reaches 3:1 against keyWhite");
+			checkFloor (base.darker (0.22f), keyBlack, 3.0, 1.0f,
+						"lit black key reaches 3:1 against keyBlack");
+			checkFloor (base, track, 3.0, 0.9f, "meter fill reaches 3:1 on the track slot");
+			checkFloor (base, card, 3.0, 1.0f, "wave hover ring reaches 3:1 on the card");
+			checkFloor (base, waveBg, 3.0, 0.9f, "active waveform reaches 3:1 in its window");
+			checkFloor (base, keyWhite, 3.0, 0.9f, "off-range arrow reaches 3:1 on the keys");
+		}
+
+		check (themeKept, "at least one colour already met each floor without adjustment");
+		keptOriginal = keptOriginal || themeKept;
+	}
+
+	check (keptOriginal, "readableColor does not recolour already-readable channels");
 	theme::setTheme (theme::Id::light);
 }
 
@@ -838,6 +907,7 @@ int main()
 	checkNoteNames();
 	checkScopeLayout();
 	checkScopePalette();
+	checkChannelContrast();
 	checkViewRefreshRate();
 	renderChannelGlyphSheet();
 
