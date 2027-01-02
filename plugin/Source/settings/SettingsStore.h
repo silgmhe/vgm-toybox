@@ -271,9 +271,10 @@ public:
 	void setKeyboardRefreshHz (int hz);
 
 	/** **The Keyboard page's channel colour mode** (`keyboard.colorMode`): which source picks
-		each row's colour from the shared 32-colour palette. Independent of `scope.colorMode`;
-		only affects the drawing, never the audio or the mixer. The default lives in
-		`SettingsDefaults.h` (`settings::color::defaultMode`) and invalid values fall back to it.
+		each row's colour from the shared 32-colour palette. Independent of `scope.colorMode` and
+		`mixer.colorMode`; only affects the drawing, never the audio or the mixer. The default
+		lives in `SettingsDefaults.h` (`settings::color::defaultMode`) and invalid values fall
+		back to it.
 	*/
 	playback::ColorMode getKeyboardColorMode (void) const;
 
@@ -468,9 +469,17 @@ private:
 	void commitStoredChange (void);
 
 	/** Clamps `value` to the numeric setting's bounds and, when it differs from the stored
-		value, stores and commits it. Shared by the oscilloscope sliders and the keyboard
-		refresh rate so the clamp/compare/save rule exists once. */
+		value, stores and commits it. Shared by the view pages' numeric sliders (the oscilloscope
+		settings, the keyboard refresh rate and the mixer peak-hold settings) so the
+		clamp/compare/save rule exists once. */
 	void storeNumericPreference (const NumericSetting& setting, int value);
+
+	/** The shared body of the per-view colour-mode preferences (`scope.colorMode`,
+		`keyboard.colorMode`, `mixer.colorMode`): read through the shared spelling, write only
+		when the value changed, and broadcast. A new view adds its key and one-line calls to
+		these instead of copying the getter/setter pair a fourth time. */
+	playback::ColorMode getColorModePreference (const char* key) const;
+	void setColorModePreference (const char* key, playback::ColorMode mode);
 
 	std::unique_ptr<juce::PropertiesFile> file;
 	juce::String lastErrorMessage;

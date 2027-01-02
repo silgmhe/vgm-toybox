@@ -40,6 +40,37 @@ public:
 	}
 };
 
+/** How one row of a settings page is laid out. `combo`/`slider`/`labelledToggle` use the stacked
+	page layout (caption above, control below); `toggle` and `comboWithHint` are the two-column
+	Oscilloscope page's inline switch and combo-with-hint rows. */
+enum class SettingsRowKind
+{
+	combo,
+	slider,
+	toggle,
+	comboWithHint,
+	labelledToggle
+};
+
+/** **One row of a settings page**, described once. The table of rows drives `resized()` and
+	`refreshLanguage()`, so adding a row is one entry plus its control members instead of an item
+	in several lists that could fall out of step (code-quality.md §4). `resized()` chooses the
+	layout from the page (stacked or two-column); `controlMaxWidth` overrides the kind's default
+	width (combo 200, slider/toggle 320) when a row is narrower or wider. */
+struct SettingsRow
+{
+	SettingsRowKind kind = SettingsRowKind::combo;
+	juce::Label* caption = nullptr;				// null for an inline toggle (the button carries it)
+	juce::Component* control = nullptr;
+	juce::Label* hint = nullptr;
+	juce::Button* button = nullptr;				// inline toggle rows only
+	juce::SettableTooltipClient* tooltipTarget = nullptr;
+	const char* captionKey = nullptr;			// null when the page supplies the caption itself
+	const char* hintKey = nullptr;
+	const char* tooltipKey = nullptr;
+	int controlMaxWidth = 0;					// 0 = the layout's default for the kind
+};
+
 /**
 	The Appearance page: the palette and the typeface the whole application draws with.
 
@@ -397,6 +428,9 @@ public:
 	void refreshLanguage (void) override;
 
 private:
+	// The rows in on-screen order; resized() and refreshLanguage() read this one table.
+	std::vector<SettingsRow> rows;
+
 	juce::Label caption;
 	juce::Label startCaption;
 	juce::ComboBox startNote;
@@ -432,6 +466,9 @@ public:
 	void refreshLanguage (void) override;
 
 private:
+	// The rows in on-screen order; resized() and refreshLanguage() read this one table.
+	std::vector<SettingsRow> rows;
+
 	juce::Label colorCaption;
 	juce::ComboBox colorBox;
 	juce::Label peakHoldCaption;
@@ -464,26 +501,7 @@ public:
 	void refreshLanguage (void) override;
 
 private:
-	/** How `resized()` lays out one settings row; the order of `rows` is the on-screen order. */
-	enum class RowKind { combo, slider, toggle, comboWithHint };
-
-	/** One row of the page: caption (or toggle text) key, control, optional hint and the layout
-		kind. `resized()` and `refreshLanguage()` read this one table, so adding a row is one
-		entry plus its members instead of an item in four separate lists. */
-	struct Row
-	{
-		RowKind kind = RowKind::combo;
-		juce::Label* caption = nullptr;		// null for toggle rows (the button carries the label)
-		juce::Component* control = nullptr;
-		juce::Label* hint = nullptr;
-		juce::Button* button = nullptr;		// toggle rows only
-		juce::SettableTooltipClient* tooltipTarget = nullptr;
-		const char* captionKey = nullptr;
-		const char* hintKey = nullptr;
-		const char* tooltipKey = nullptr;
-	};
-
-	std::vector<Row> rows;
+	std::vector<SettingsRow> rows;
 
 	juce::Label columnsCaption;
 	juce::ComboBox columnsBox;

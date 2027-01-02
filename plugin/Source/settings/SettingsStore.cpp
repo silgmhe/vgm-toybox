@@ -434,36 +434,22 @@ void SettingsStore::setKeyboardRefreshHz (int hz)
 
 playback::ColorMode SettingsStore::getKeyboardColorMode (void) const
 {
-	return colorModeFromString (file != nullptr ? file->getValue (kKeyboardColorModeKey)
-												 : juce::String());
+	return getColorModePreference (kKeyboardColorModeKey);
 }
 
 void SettingsStore::setKeyboardColorMode (playback::ColorMode mode)
 {
-	if (file == nullptr || mode == getKeyboardColorMode())
-	{
-		return;
-	}
-
-	file->setValue (kKeyboardColorModeKey, toString (mode));
-	commitStoredChange();
+	setColorModePreference (kKeyboardColorModeKey, mode);
 }
 
 playback::ColorMode SettingsStore::getMixerColorMode (void) const
 {
-	return colorModeFromString (file != nullptr ? file->getValue (kMixerColorModeKey)
-												 : juce::String());
+	return getColorModePreference (kMixerColorModeKey);
 }
 
 void SettingsStore::setMixerColorMode (playback::ColorMode mode)
 {
-	if (file == nullptr || mode == getMixerColorMode())
-	{
-		return;
-	}
-
-	file->setValue (kMixerColorModeKey, toString (mode));
-	commitStoredChange();
+	setColorModePreference (kMixerColorModeKey, mode);
 }
 
 int SettingsStore::getMixerPeakHoldMs (void) const
@@ -562,18 +548,12 @@ void SettingsStore::setScopeTrigger (playback::scope::TriggerMode mode)
 
 playback::ColorMode SettingsStore::getScopeColorMode (void) const
 {
-	return colorModeFromString (file != nullptr ? file->getValue (kScopeColorModeKey) : juce::String());
+	return getColorModePreference (kScopeColorModeKey);
 }
 
 void SettingsStore::setScopeColorMode (playback::ColorMode mode)
 {
-	if (file == nullptr || mode == getScopeColorMode())
-	{
-		return;
-	}
-
-	file->setValue (kScopeColorModeKey, toString (mode));
-	commitStoredChange();
+	setColorModePreference (kScopeColorModeKey, mode);
 }
 
 bool SettingsStore::getScopeRemoveDc (void) const
@@ -847,6 +827,22 @@ void SettingsStore::storeNumericPreference (const NumericSetting& setting, int v
 	}
 
 	setNumericSetting (setting, clamped);
+	commitStoredChange();
+}
+
+playback::ColorMode SettingsStore::getColorModePreference (const char* key) const
+{
+	return colorModeFromString (file != nullptr ? file->getValue (key) : juce::String());
+}
+
+void SettingsStore::setColorModePreference (const char* key, playback::ColorMode mode)
+{
+	if (file == nullptr || mode == getColorModePreference (key))
+	{
+		return;
+	}
+
+	file->setValue (key, toString (mode));
 	commitStoredChange();
 }
 
@@ -1232,8 +1228,9 @@ namespace
 		{ playback::scope::TriggerMode::off,    "off" },
 	};
 
-	/** Shared by the oscilloscope (`scope.colorMode`) and the keyboard (`keyboard.colorMode`);
-		the default is `settings::color::defaultMode`, not a second literal here. */
+	/** Shared by the oscilloscope (`scope.colorMode`), the keyboard (`keyboard.colorMode`) and the
+		mixer (`mixer.colorMode`); the default is `settings::color::defaultMode`, not a second
+		literal here. */
 	struct ColorModeName { playback::ColorMode mode; const char* spelling; };
 	constexpr ColorModeName kColorModeNames[]
 	{

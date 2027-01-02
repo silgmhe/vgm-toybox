@@ -21,8 +21,8 @@ enum class ColorMode
 	mode, where the caller falls back to the theme's secondary text colour). `chipIndex` is the
 	chip card entry (a negative value falls back to slot 0), `trackIndex` is the engine track (a
 	negative value falls back to slot 0). All slots wrap modulo `kChannelColorCount` (32), so
-	groups and tracks beyond 32 recycle the theme colours. Shared by the oscilloscope and the
-	keyboard.
+	groups and tracks beyond 32 recycle the theme colours. Shared by the oscilloscope, the
+	keyboard and the mixer.
 */
 int channelColorSlot (ColorMode mode, chips::ChannelFamily family, int chipIndex, int trackIndex);
 
@@ -32,7 +32,8 @@ int channelColorSlot (ColorMode mode, chips::ChannelFamily family, int chipIndex
 	decoder that does not know), `trackKind` - the track's `TrackInfo::channelKind` - stands
 	in. `chipIndex` is the track's chip card entry (negative when the track is unknown),
 	`trackIndex` the engine track. The keyboard resolves its rows through this rule; the
-	oscilloscope calls `channelColorSlot()` directly because it only has families. */
+	oscilloscope and the mixer call `channelColorSlot()` directly because they only have
+	families. */
 int channelColorSlotForChannel (ColorMode mode, chips::ChannelKind liveKind,
 								chips::ChannelKind trackKind, int chipIndex, int trackIndex);
 

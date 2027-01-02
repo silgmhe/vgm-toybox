@@ -1112,9 +1112,9 @@ void ExportSettingsPage::lookAndFeelChanged (void)
 
 namespace
 {
-	// One table for the channel colour modes shared by the Keyboard and Oscilloscope pages: the
-	// item list, the onChange reverse lookup, refresh()'s selection and refreshLanguage()'s text
-	// update all read this one description (design doc 2027-01-02 D8).
+	// One table for the channel colour modes shared by the Keyboard, Oscilloscope and Mixer pages:
+	// the item list, the onChange reverse lookup, refresh()'s selection and refreshLanguage()'s
+	// text update all read this one description (design doc 2027-01-02 D8).
 	struct ColorItem { int id; const char* labelKey; toybox::playback::ColorMode mode; };
 	const ColorItem kColorItems[]
 	{
@@ -1185,34 +1185,33 @@ namespace
 		}
 	}
 
-	/** **Sets up a horizontal numeric slider from the numeric settings table**: component id,
-		style, bounds, step and unit suffix, plus the text parsers that keep the previous value
-		when the box is cleared. The caller wires onValueChange to the store, since each page
-		knows its own setter (design doc 2027-01-02-mixer §7). */
+	/** **Builds a horizontal numeric slider from the numeric settings table**: component id,
+		style, bounds, step and unit suffix, the text parsers that keep the previous value when the
+		box is cleared, and the onValueChange hook that stores the rounded value through `setter`.
+		The table is the one description of the range and the unit, so there are no fallback
+		bounds to keep in step with it; a missing entry fails the assert. Pages whose value text
+		is not a plain number plus unit (note names, "Unlimited", translated units) still build
+		their own slider. */
 	void setUpNumericSlider (juce::Component& owner, juce::Slider& slider, const char* componentId,
-							 const char* settingKey, int fallbackMinimum, int fallbackMaximum,
-							 const char* fallbackSuffix)
+							 const char* settingKey,
+							 void (toybox::settings::SettingsStore::*setter) (int))
 	{
+		const auto* setting = toybox::settings::numericSetting (settingKey);
+		jassert (setting != nullptr);
+
+		if (setting == nullptr)
+		{
+			return;
+		}
+
 		slider.setComponentID (componentId);
 		slider.setSliderStyle (juce::Slider::LinearHorizontal);
 		slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 76, 22);
 		colourSliderTextBox (slider);
+		slider.setRange ((double) setting->minimum, (double) setting->maximum,
+						 (double) setting->step);
 
-		int minimum = fallbackMinimum;
-		int maximum = fallbackMaximum;
-		juce::String suffix = juce::String::fromUTF8 (fallbackSuffix);
-
-		if (const auto* setting = toybox::settings::numericSetting (settingKey))
-		{
-			minimum = setting->minimum;
-			maximum = setting->maximum;
-			suffix = juce::String::fromUTF8 (setting->suffix);
-			slider.setRange ((double) setting->minimum, (double) setting->maximum, (double) setting->step);
-		}
-		else
-		{
-			slider.setRange ((double) minimum, (double) maximum, 1.0);
-		}
+		const juce::String suffix = juce::String::fromUTF8 (setting->suffix);
 
 		// The suffix comes from the one table that states the unit, and the number is rounded so
 		// a step of 1 never shows "33.000000" in the box.
@@ -1226,19 +1225,254 @@ namespace
 
 			return digits.isEmpty () ? slider.getValue () : digits.getDoubleValue ();
 		};
+		slider.onValueChange = [&slider, setter]
+		{
+			(toybox::settings::SettingsStore::getInstance ().*setter)
+				((int) std::lround (slider.getValue ()));
+		};
 		owner.addAndMakeVisible (slider);
+	}
+
+	// Row builders: named so a page table reads as a list of rows rather than as positional
+	// aggregate fields, and so a new optional field cannot silently land in the wrong column.
+	SettingsRow comboRow (juce::Label& caption, juce::ComboBox& control, const char* captionKey,
+						  int maxWidth = 200,
+						  juce::SettableTooltipClient* tooltipTarget = nullptr,
+						  const char* tooltipKey = nullptr)
+	{
+		SettingsRow row;
+		row.kind = SettingsRowKind::combo;
+		row.caption = &caption;
+		row.control = &control;
+		row.captionKey = captionKey;
+		row.controlMaxWidth = maxWidth;
+		row.tooltipTarget = tooltipTarget;
+		row.tooltipKey = tooltipKey;
+		return row;
+	}
+
+	SettingsRow sliderRow (juce::Label& caption, juce::Slider& control, const char* captionKey,
+						   int maxWidth = 320,
+						   juce::SettableTooltipClient* tooltipTarget = nullptr,
+						   const char* tooltipKey = nullptr)
+	{
+		SettingsRow row;
+		row.kind = SettingsRowKind::slider;
+		row.caption = &caption;
+		row.control = &control;
+		row.captionKey = captionKey;
+		row.controlMaxWidth = maxWidth;
+		row.tooltipTarget = tooltipTarget;
+		row.tooltipKey = tooltipKey;
+		return row;
+	}
+
+	SettingsRow labelledToggleRow (juce::Label& caption, juce::ToggleButton& button,
+								   const char* captionKey, int maxWidth = 320)
+	{
+		SettingsRow row;
+		row.kind = SettingsRowKind::labelledToggle;
+		row.caption = &caption;
+		row.control = &button;
+		row.captionKey = captionKey;
+		row.controlMaxWidth = maxWidth;
+		return row;
+	}
+
+	SettingsRow inlineToggleRow (juce::ToggleButton& button, juce::Label& hint,
+								 const char* captionKey, const char* hintKey)
+	{
+		SettingsRow row;
+		row.kind = SettingsRowKind::toggle;
+		row.control = &button;
+		row.button = &button;
+		row.hint = &hint;
+		row.captionKey = captionKey;
+		row.hintKey = hintKey;
+		return row;
+	}
+
+	SettingsRow comboWithHintRow (juce::Label& caption, juce::ComboBox& control, juce::Label& hint,
+								  const char* captionKey, const char* hintKey,
+								  juce::SettableTooltipClient* tooltipTarget = nullptr,
+								  const char* tooltipKey = nullptr)
+	{
+		SettingsRow row;
+		row.kind = SettingsRowKind::comboWithHint;
+		row.caption = &caption;
+		row.control = &control;
+		row.hint = &hint;
+		row.captionKey = captionKey;
+		row.hintKey = hintKey;
+		row.tooltipTarget = tooltipTarget;
+		row.tooltipKey = tooltipKey;
+		return row;
+	}
+
+	/** Installs the captions and per-row hints of a table with the pages' common type styles. */
+	void setUpSettingsRows (juce::Component& owner, const std::vector<SettingsRow>& rows)
+	{
+		for (const auto& row : rows)
+		{
+			if (row.caption != nullptr)
+			{
+				row.caption->setFont (juce::Font (juce::FontOptions (12.5f)));
+				row.caption->setJustificationType (juce::Justification::centredLeft);
+				owner.addAndMakeVisible (*row.caption);
+			}
+
+			if (row.hint != nullptr)
+			{
+				row.hint->setComponentID (row.hintKey);
+				row.hint->setFont (juce::Font (juce::FontOptions (11.0f)));
+				row.hint->setJustificationType (juce::Justification::topLeft);
+				row.hint->setMinimumHorizontalScale (1.0f);
+				owner.addAndMakeVisible (*row.hint);
+			}
+		}
+	}
+
+	/** Re-applies every caption, hint and tooltip from the current language. */
+	void relabelSettingsRows (const std::vector<SettingsRow>& rows)
+	{
+		for (const auto& row : rows)
+		{
+			if (row.caption != nullptr && row.captionKey != nullptr)
+			{
+				row.caption->setText (i18n::tr (row.captionKey), juce::dontSendNotification);
+			}
+			else if (row.button != nullptr && row.captionKey != nullptr)
+			{
+				row.button->setButtonText (i18n::tr (row.captionKey));
+			}
+
+			if (row.hint != nullptr && row.hintKey != nullptr)
+			{
+				row.hint->setText (i18n::tr (row.hintKey), juce::dontSendNotification);
+			}
+
+			if (row.tooltipKey != nullptr && row.tooltipTarget != nullptr)
+			{
+				row.tooltipTarget->setTooltip (i18n::tr (row.tooltipKey));
+			}
+		}
+	}
+
+	/** The caption-above-control layout (Keyboard, Mixer): the rows take turns down the page and
+		leave whatever is below them to the page's own trailing hint. */
+	void layoutStackedSettingsRows (const std::vector<SettingsRow>& rows, juce::Rectangle<int>& area)
+	{
+		constexpr int kLabelHeight = 18;
+		constexpr int kLabelGap = 4;
+		constexpr int kRowGap = 12;
+
+		for (size_t index = 0; index < rows.size(); ++index)
+		{
+			const auto& row = rows[index];
+
+			if (row.caption != nullptr)
+			{
+				row.caption->setBounds (area.removeFromTop (kLabelHeight));
+				area.removeFromTop (kLabelGap);
+			}
+
+			auto line = area.removeFromTop (kFooterHeight);
+			const int defaultWidth = row.kind == SettingsRowKind::combo ? 200 : 320;
+			const int maxWidth = row.controlMaxWidth > 0 ? row.controlMaxWidth : defaultWidth;
+			row.control->setBounds (line.removeFromLeft (juce::jmin (maxWidth, line.getWidth())));
+
+			if (index + 1 < rows.size())
+			{
+				area.removeFromTop (kRowGap);
+			}
+		}
+	}
+
+	/** The two-column layout (Oscilloscope): captions on the left, controls on the right, with the
+		per-row hints measured under their controls. */
+	void layoutTwoColumnSettingsRows (const std::vector<SettingsRow>& rows,
+									  juce::Rectangle<int> area)
+	{
+		constexpr int kLabelWidth = 190;
+		constexpr int kRowHeight = 30;
+		constexpr int kRowGap = 6;
+		const int controlWidth = juce::jmax (80, area.getWidth() - kLabelWidth);
+
+		const auto placeCaption = [] (juce::Label& caption, juce::Rectangle<int>& line,
+									  int labelWidth)
+		{
+			auto labelArea = line.removeFromLeft (labelWidth);
+			caption.setBounds (labelArea.withSizeKeepingCentre (labelArea.getWidth(), 18));
+		};
+
+		const auto placeHint = [controlWidth] (juce::Label& hint, juce::Rectangle<int>& line,
+											   int labelWidth)
+		{
+			auto hintArea = line.removeFromTop (juce::jmax (16, wrappedHeight (hint.getText(),
+																			   hint.getFont(),
+																			   controlWidth)));
+			hintArea.removeFromLeft (labelWidth);
+			hint.setBounds (hintArea);
+		};
+
+		for (const auto& row : rows)
+		{
+			switch (row.kind)
+			{
+				case SettingsRowKind::combo:
+				case SettingsRowKind::slider:
+				case SettingsRowKind::labelledToggle:
+				{
+					auto line = area.removeFromTop (kRowHeight);
+					placeCaption (*row.caption, line, kLabelWidth);
+					const int defaultWidth = row.kind == SettingsRowKind::combo ? 200 : 320;
+					const int maxWidth = row.controlMaxWidth > 0 ? row.controlMaxWidth
+																 : defaultWidth;
+					auto control = line.removeFromLeft (juce::jmin (maxWidth, line.getWidth()));
+					row.control->setBounds (control.withSizeKeepingCentre (control.getWidth(), 26));
+					area.removeFromTop (kRowGap);
+					break;
+				}
+
+				case SettingsRowKind::toggle:
+				{
+					auto line = area.removeFromTop (22);
+					line.removeFromLeft (kLabelWidth);
+					auto control = line.removeFromLeft (juce::jmin (280, line.getWidth()));
+					row.control->setBounds (control);
+					placeHint (*row.hint, area, kLabelWidth);
+					area.removeFromTop (kRowGap);
+					break;
+				}
+
+				case SettingsRowKind::comboWithHint:
+				{
+					auto line = area.removeFromTop (kRowHeight);
+					placeCaption (*row.caption, line, kLabelWidth);
+					auto control = line.removeFromLeft (juce::jmin (200, line.getWidth()));
+					row.control->setBounds (control.withSizeKeepingCentre (control.getWidth(), 26));
+					area.removeFromTop (2);
+					placeHint (*row.hint, area, kLabelWidth);
+					break;
+				}
+			}
+		}
 	}
 }
 
 KeyboardSettingsPage::KeyboardSettingsPage (void)
 {
-	caption.setFont (juce::Font (juce::FontOptions (12.5f)));
-	caption.setJustificationType (juce::Justification::centredLeft);
-	addAndMakeVisible (caption);
-
-	startCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
-	startCaption.setJustificationType (juce::Justification::centredLeft);
-	addAndMakeVisible (startCaption);
+	rows = {
+		comboRow (startCaption, startNote, "settings.keyboard.startNote", 160),
+		labelledToggleRow (caption, rangeHints, "settings.keyboard.rangeHints", 320),
+		sliderRow (holdCaption, holdSlider, nullptr, 320),	// caption from NumericSettings in refreshLanguage
+		comboRow (middleCaption, middleC, "settings.keyboard.middleC", 120),
+		comboRow (colorCaption, colorBox, "settings.keyboard.colorMode", 200, &colorBox,
+				  "settings.keyboard.colorModeTooltip"),
+		sliderRow (refreshCaption, refreshSlider, "settings.keyboard.refreshHz", 320,
+				   &refreshSlider, "settings.keyboard.refreshHzTooltip"),
+	};
+	setUpSettingsRows (*this, rows);
 
 	// 1 is "follow the song"; the rest are the notes a player is likely to want fixed.
 	startNote.setComponentID ("settings.keyboard.startNote");
@@ -1258,14 +1492,6 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 	};
 	addAndMakeVisible (startNote);
 
-	holdCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
-	holdCaption.setJustificationType (juce::Justification::centredLeft);
-	addAndMakeVisible (holdCaption);
-
-	middleCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
-	middleCaption.setJustificationType (juce::Justification::centredLeft);
-	addAndMakeVisible (middleCaption);
-
 	middleC.setComponentID ("settings.keyboard.middleC");
 	for (int octave = toybox::settings::keyboard::minMiddleCOctave;
 		 octave <= toybox::settings::keyboard::maxMiddleCOctave; ++octave)
@@ -1278,12 +1504,8 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 	};
 	addAndMakeVisible (middleC);
 
-	colorCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
-	colorCaption.setJustificationType (juce::Justification::centredLeft);
-	addAndMakeVisible (colorCaption);
-
 	// The keyboard has its own colour mode; the four items and their labels come from the table
-	// shared with the oscilloscope page (D6/D8).
+	// shared with the oscilloscope and mixer pages (D6/D8).
 	setUpEnumCombo<ColorItem, toybox::playback::ColorMode> (colorBox, "settings.keyboard.colorMode",
 		kColorItems, [this] (toybox::playback::ColorMode mode)
 		{
@@ -1291,21 +1513,8 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 		});
 	addAndMakeVisible (colorBox);
 
-	holdSlider.setComponentID ("settings.keyboard.noteHold");
-	holdSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-	holdSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 76, 22);
-	colourSliderTextBox (holdSlider);
-	if (const auto* hold = toybox::settings::numericSetting ("keyboard.noteHoldMs"))
-	{
-		holdSlider.setRange ((double) hold->minimum, (double) hold->maximum, (double) hold->step);
-		holdSlider.setTextValueSuffix (hold->suffix);
-	}
-	holdSlider.onValueChange = [this]
-	{
-		toybox::settings::SettingsStore::getInstance ()
-			.setKeyboardNoteHoldMs ((int) std::lround (holdSlider.getValue ()));
-	};
-	addAndMakeVisible (holdSlider);
+	setUpNumericSlider (*this, holdSlider, "settings.keyboard.noteHold", "keyboard.noteHoldMs",
+						&toybox::settings::SettingsStore::setKeyboardNoteHoldMs);
 
 	rangeHints.setComponentID ("settings.keyboard.rangeHints");
 	rangeHints.onClick = [this]
@@ -1316,52 +1525,9 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 	addAndMakeVisible (rangeHints);
 
 	// The refresh rate belongs on this page rather than in General: it is a property of this view,
-	// and it is the only setting here that trades picture against cost. The text is written out
-	// rather than left to the slider: with a step of 1 the automatic formatting still printed
-	// 30.000000, and setNumDecimalPlacesToDisplay did not change it.
-	refreshCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
-	refreshCaption.setJustificationType (juce::Justification::centredLeft);
-	addAndMakeVisible (refreshCaption);
-
-	refreshSlider.setComponentID ("settings.keyboard.refreshHz");
-	refreshSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-	refreshSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 76, 22);
-	colourSliderTextBox (refreshSlider);
-
-	// The range, step and unit suffix come from the numeric settings table, the same descriptor
-	// the store reads and writes through (keyboard.refreshHz).
-	const auto* refreshSetting = toybox::settings::numericSetting ("keyboard.refreshHz");
-	refreshSlider.setRange ((double) toybox::settings::keyboard::minRefreshHz,
-							(double) toybox::settings::keyboard::maxRefreshHz, 1.0);
-
-	if (refreshSetting != nullptr)
-	{
-		refreshSlider.setRange ((double) refreshSetting->minimum, (double) refreshSetting->maximum,
-								(double) refreshSetting->step);
-	}
-
-	const juce::String refreshSuffix = refreshSetting != nullptr
-										  ? juce::String::fromUTF8 (refreshSetting->suffix)
-										  : juce::String (" Hz");
-	refreshSlider.textFromValueFunction = [refreshSuffix] (double value)
-	{
-		return juce::String ((int) std::lround (value)) + refreshSuffix;
-	};
-	// A box with no digits in it - typed over, or cleared on the way to a new number - keeps the
-	// value it had. Reading it as zero would be silently clamped up to the minimum, which looks
-	// like the slider jumping to 10 for no reason.
-	refreshSlider.valueFromTextFunction = [this] (const juce::String& text)
-	{
-		const auto digits = text.retainCharacters ("0123456789");
-
-		return digits.isEmpty () ? refreshSlider.getValue () : digits.getDoubleValue ();
-	};
-	refreshSlider.onValueChange = [this]
-	{
-		toybox::settings::SettingsStore::getInstance ()
-			.setKeyboardRefreshHz ((int) std::lround (refreshSlider.getValue ()));
-	};
-	addAndMakeVisible (refreshSlider);
+	// and it is the only setting here that trades picture against cost.
+	setUpNumericSlider (*this, refreshSlider, "settings.keyboard.refreshHz", "keyboard.refreshHz",
+						&toybox::settings::SettingsStore::setKeyboardRefreshHz);
 
 	hint.setFont (juce::Font (juce::FontOptions (12.5f)));
 	hint.setJustificationType (juce::Justification::topLeft);
@@ -1415,47 +1581,7 @@ void KeyboardSettingsPage::paint (juce::Graphics& g)
 void KeyboardSettingsPage::resized (void)
 {
 	auto area = pageContent (getLocalBounds(), kTwoLineHeadingHeight);
-
-	startCaption.setBounds (area.removeFromTop (18));
-	area.removeFromTop (4);
-
-	auto startRow = area.removeFromTop (kFooterHeight);
-	startNote.setBounds (startRow.removeFromLeft (juce::jmin (160, startRow.getWidth ())));
-
-	area.removeFromTop (12);
-	caption.setBounds (area.removeFromTop (18));
-	area.removeFromTop (4);
-
-	auto rangeRow = area.removeFromTop (kFooterHeight);
-	rangeHints.setBounds (rangeRow.removeFromLeft (juce::jmin (320, rangeRow.getWidth ())));
-
-	area.removeFromTop (12);
-	holdCaption.setBounds (area.removeFromTop (18));
-	area.removeFromTop (4);
-
-	auto holdRow = area.removeFromTop (kFooterHeight);
-	holdSlider.setBounds (holdRow.removeFromLeft (juce::jmin (320, holdRow.getWidth ())));
-
-	area.removeFromTop (12);
-	middleCaption.setBounds (area.removeFromTop (18));
-	area.removeFromTop (4);
-
-	auto middleRow = area.removeFromTop (kFooterHeight);
-	middleC.setBounds (middleRow.removeFromLeft (juce::jmin (120, middleRow.getWidth ())));
-
-	area.removeFromTop (12);
-	colorCaption.setBounds (area.removeFromTop (18));
-	area.removeFromTop (4);
-
-	auto colorRow = area.removeFromTop (kFooterHeight);
-	colorBox.setBounds (colorRow.removeFromLeft (juce::jmin (200, colorRow.getWidth ())));
-
-	area.removeFromTop (12);
-	refreshCaption.setBounds (area.removeFromTop (18));
-	area.removeFromTop (4);
-
-	auto refreshRow = area.removeFromTop (kFooterHeight);
-	refreshSlider.setBounds (refreshRow.removeFromLeft (juce::jmin (320, refreshRow.getWidth ())));
+	layoutStackedSettingsRows (rows, area);
 
 	area.removeFromTop (6);
 	hint.setBounds (area.removeFromTop (72));
@@ -1468,25 +1594,18 @@ void KeyboardSettingsPage::lookAndFeelChanged (void)
 
 void KeyboardSettingsPage::refreshLanguage (void)
 {
-	startCaption.setText (i18n::tr ("settings.keyboard.startNote"), juce::dontSendNotification);
+	relabelSettingsRows (rows);
 	startNote.changeItemText (1, i18n::tr ("settings.keyboard.startAuto"));
 	if (const auto* hold = toybox::settings::numericSetting ("keyboard.noteHoldMs"))
 	{
 		holdCaption.setText (i18n::tr (hold->labelKey), juce::dontSendNotification);
 	}
-	middleCaption.setText (i18n::tr ("settings.keyboard.middleC"), juce::dontSendNotification);
-	colorCaption.setText (i18n::tr ("settings.keyboard.colorMode"), juce::dontSendNotification);
 	relabelEnumCombo (colorBox, kColorItems);
-	colorBox.setTooltip (i18n::tr ("settings.keyboard.colorModeTooltip"));
-	caption.setText (i18n::tr ("settings.keyboard.rangeHints"), juce::dontSendNotification);
 	rangeHints.setButtonText (i18n::tr ("settings.keyboard.rangeHintsOn"));
 	hint.setText (i18n::tr ("settings.keyboard.rangeHintsHint"), juce::dontSendNotification);
 
 	// changeItemText only updates the popup items; refresh() re-selects the closed box.
 	refresh ();
-
-	refreshCaption.setText (i18n::tr ("settings.keyboard.refreshHz"), juce::dontSendNotification);
-	refreshSlider.setTooltip (i18n::tr ("settings.keyboard.refreshHzTooltip"));
 	repaint ();
 }
 
@@ -1495,9 +1614,15 @@ void KeyboardSettingsPage::refreshLanguage (void)
 
 MixerSettingsPage::MixerSettingsPage (void)
 {
-	colorCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
-	colorCaption.setJustificationType (juce::Justification::centredLeft);
-	addAndMakeVisible (colorCaption);
+	rows = {
+		comboRow (colorCaption, colorBox, "settings.mixer.colorMode", 200, &colorBox,
+				  "settings.mixer.colorModeTooltip"),
+		sliderRow (peakHoldCaption, peakHoldSlider, "settings.mixer.peakHold", 320,
+				   &peakHoldSlider, "settings.mixer.peakHoldTooltip"),
+		sliderRow (peakFallCaption, peakFallSlider, "settings.mixer.peakFall", 320,
+				   &peakFallSlider, "settings.mixer.peakFallTooltip"),
+	};
+	setUpSettingsRows (*this, rows);
 
 	// The same four modes and labels as the keyboard and oscilloscope pages (shared table).
 	setUpEnumCombo<ColorItem, toybox::playback::ColorMode> (colorBox, "settings.mixer.colorMode",
@@ -1507,32 +1632,11 @@ MixerSettingsPage::MixerSettingsPage (void)
 		});
 	addAndMakeVisible (colorBox);
 
-	peakHoldCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
-	peakHoldCaption.setJustificationType (juce::Justification::centredLeft);
-	addAndMakeVisible (peakHoldCaption);
-
 	setUpNumericSlider (*this, peakHoldSlider, "settings.mixer.peakHoldMs", "mixer.peakHoldMs",
-						toybox::settings::mixer::minPeakHoldMs,
-						toybox::settings::mixer::maxPeakHoldMs, " ms");
-	peakHoldSlider.onValueChange = [this]
-	{
-		toybox::settings::SettingsStore::getInstance ()
-			.setMixerPeakHoldMs ((int) std::lround (peakHoldSlider.getValue ()));
-	};
-
-	peakFallCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
-	peakFallCaption.setJustificationType (juce::Justification::centredLeft);
-	addAndMakeVisible (peakFallCaption);
-
+						&toybox::settings::SettingsStore::setMixerPeakHoldMs);
 	setUpNumericSlider (*this, peakFallSlider, "settings.mixer.peakFallDbPerSec",
 						"mixer.peakFallDbPerSec",
-						toybox::settings::mixer::minPeakFallDbPerSec,
-						toybox::settings::mixer::maxPeakFallDbPerSec, " dB/s");
-	peakFallSlider.onValueChange = [this]
-	{
-		toybox::settings::SettingsStore::getInstance ()
-			.setMixerPeakFallDbPerSec ((int) std::lround (peakFallSlider.getValue ()));
-	};
+						&toybox::settings::SettingsStore::setMixerPeakFallDbPerSec);
 
 	hint.setFont (juce::Font (juce::FontOptions (12.5f)));
 	hint.setJustificationType (juce::Justification::topLeft);
@@ -1561,26 +1665,7 @@ void MixerSettingsPage::paint (juce::Graphics& g)
 void MixerSettingsPage::resized (void)
 {
 	auto area = pageContent (getLocalBounds (), kTwoLineHeadingHeight);
-
-	colorCaption.setBounds (area.removeFromTop (18));
-	area.removeFromTop (4);
-
-	auto colorRow = area.removeFromTop (kFooterHeight);
-	colorBox.setBounds (colorRow.removeFromLeft (juce::jmin (200, colorRow.getWidth ())));
-
-	area.removeFromTop (12);
-	peakHoldCaption.setBounds (area.removeFromTop (18));
-	area.removeFromTop (4);
-
-	auto peakHoldRow = area.removeFromTop (kFooterHeight);
-	peakHoldSlider.setBounds (peakHoldRow.removeFromLeft (juce::jmin (320, peakHoldRow.getWidth ())));
-
-	area.removeFromTop (12);
-	peakFallCaption.setBounds (area.removeFromTop (18));
-	area.removeFromTop (4);
-
-	auto peakFallRow = area.removeFromTop (kFooterHeight);
-	peakFallSlider.setBounds (peakFallRow.removeFromLeft (juce::jmin (320, peakFallRow.getWidth ())));
+	layoutStackedSettingsRows (rows, area);
 
 	area.removeFromTop (6);
 	hint.setBounds (area.removeFromTop (
@@ -1597,15 +1682,8 @@ void MixerSettingsPage::lookAndFeelChanged (void)
 
 void MixerSettingsPage::refreshLanguage (void)
 {
-	colorCaption.setText (i18n::tr ("settings.mixer.colorMode"), juce::dontSendNotification);
+	relabelSettingsRows (rows);
 	relabelEnumCombo (colorBox, kColorItems);
-	colorBox.setTooltip (i18n::tr ("settings.mixer.colorModeTooltip"));
-
-	peakHoldCaption.setText (i18n::tr ("settings.mixer.peakHold"), juce::dontSendNotification);
-	peakHoldSlider.setTooltip (i18n::tr ("settings.mixer.peakHoldTooltip"));
-	peakFallCaption.setText (i18n::tr ("settings.mixer.peakFall"), juce::dontSendNotification);
-	peakFallSlider.setTooltip (i18n::tr ("settings.mixer.peakFallTooltip"));
-
 	hint.setText (i18n::tr ("settings.mixer.hint"), juce::dontSendNotification);
 	refresh ();
 
@@ -1649,52 +1727,30 @@ namespace
 OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 {
 	rows = {
-		Row { RowKind::combo, &columnsCaption, &columnsBox, nullptr, nullptr, nullptr,
-			  "settings.oscilloscope.columns", nullptr, nullptr },
-		Row { RowKind::slider, &windowCaption, &windowSlider, nullptr, nullptr, nullptr,
-			  "settings.oscilloscope.windowMs", nullptr, nullptr },
-		Row { RowKind::slider, &windowWheelCaption, &windowWheelSlider, nullptr, nullptr,
-			  &windowWheelSlider, "settings.oscilloscope.windowWheelStep", nullptr,
-			  "settings.oscilloscope.windowWheelStepTooltip" },
-		Row { RowKind::combo, &triggerCaption, &triggerBox, nullptr, nullptr, nullptr,
-			  "settings.oscilloscope.trigger", nullptr, nullptr },
-		Row { RowKind::combo, &colorCaption, &colorBox, nullptr, nullptr, nullptr,
-			  "settings.oscilloscope.colorMode", nullptr, nullptr },
-		Row { RowKind::slider, &refreshCaption, &refreshSlider, nullptr, nullptr, &refreshSlider,
-			  "settings.oscilloscope.refreshHz", nullptr, "settings.oscilloscope.refreshHzTooltip" },
-		Row { RowKind::toggle, nullptr, &removeDcButton, &removeDcHint, &removeDcButton, nullptr,
-			  "settings.oscilloscope.removeDc", "settings.oscilloscope.removeDcHint", nullptr },
-		Row { RowKind::toggle, nullptr, &normaliseButton, &normaliseHint, &normaliseButton, nullptr,
-			  "settings.oscilloscope.normalise", "settings.oscilloscope.normaliseHint", nullptr },
-		Row { RowKind::slider, &amplitudeWheelCaption, &amplitudeWheelSlider, nullptr, nullptr,
-			  &amplitudeWheelSlider, "settings.oscilloscope.amplitudeWheelStep", nullptr,
-			  "settings.oscilloscope.amplitudeWheelStepTooltip" },
-		Row { RowKind::slider, &maxAmplitudeZoomCaption, &maxAmplitudeZoomSlider, nullptr, nullptr,
-			  &maxAmplitudeZoomSlider, "settings.oscilloscope.maxAmplitudeZoom", nullptr,
-			  "settings.oscilloscope.maxAmplitudeZoomTooltip" },
-		Row { RowKind::comboWithHint, &mutedDisplayCaption, &mutedDisplayBox, &mutedDisplayHint,
-			  nullptr, &mutedDisplayBox, "settings.oscilloscope.mutedDisplay",
-			  "settings.oscilloscope.mutedDisplayHint", "settings.oscilloscope.mutedDisplayHint" },
+		comboRow (columnsCaption, columnsBox, "settings.oscilloscope.columns"),
+		sliderRow (windowCaption, windowSlider, "settings.oscilloscope.windowMs"),
+		sliderRow (windowWheelCaption, windowWheelSlider, "settings.oscilloscope.windowWheelStep",
+				   320, &windowWheelSlider, "settings.oscilloscope.windowWheelStepTooltip"),
+		comboRow (triggerCaption, triggerBox, "settings.oscilloscope.trigger"),
+		comboRow (colorCaption, colorBox, "settings.oscilloscope.colorMode"),
+		sliderRow (refreshCaption, refreshSlider, "settings.oscilloscope.refreshHz", 320,
+				   &refreshSlider, "settings.oscilloscope.refreshHzTooltip"),
+		inlineToggleRow (removeDcButton, removeDcHint, "settings.oscilloscope.removeDc",
+						 "settings.oscilloscope.removeDcHint"),
+		inlineToggleRow (normaliseButton, normaliseHint, "settings.oscilloscope.normalise",
+						 "settings.oscilloscope.normaliseHint"),
+		sliderRow (amplitudeWheelCaption, amplitudeWheelSlider,
+				   "settings.oscilloscope.amplitudeWheelStep", 320, &amplitudeWheelSlider,
+				   "settings.oscilloscope.amplitudeWheelStepTooltip"),
+		sliderRow (maxAmplitudeZoomCaption, maxAmplitudeZoomSlider,
+				   "settings.oscilloscope.maxAmplitudeZoom", 320, &maxAmplitudeZoomSlider,
+				   "settings.oscilloscope.maxAmplitudeZoomTooltip"),
+		comboWithHintRow (mutedDisplayCaption, mutedDisplayBox, mutedDisplayHint,
+						  "settings.oscilloscope.mutedDisplay",
+						  "settings.oscilloscope.mutedDisplayHint", &mutedDisplayBox,
+						  "settings.oscilloscope.mutedDisplayHint"),
 	};
-
-	for (const auto& row : rows)
-	{
-		if (row.caption != nullptr)
-		{
-			row.caption->setFont (juce::Font (juce::FontOptions (12.5f)));
-			row.caption->setJustificationType (juce::Justification::centredLeft);
-			addAndMakeVisible (*row.caption);
-		}
-
-		if (row.hint != nullptr)
-		{
-			row.hint->setComponentID (row.hintKey);
-			row.hint->setFont (juce::Font (juce::FontOptions (11.0f)));
-			row.hint->setJustificationType (juce::Justification::topLeft);
-			row.hint->setMinimumHorizontalScale (1.0f);
-			addAndMakeVisible (*row.hint);
-		}
-	}
+	setUpSettingsRows (*this, rows);
 
 	columnsBox.setComponentID ("settings.oscilloscope.columns");
 	columnsBox.addItem (i18n::tr ("settings.oscilloscope.columnsAuto"), kColumnsAutoItemId);
@@ -1713,22 +1769,11 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 	addAndMakeVisible (columnsBox);
 
 	setUpNumericSlider (*this, windowSlider, "settings.oscilloscope.windowMs", "scope.windowMs",
-				 toybox::settings::scope::minWindowMs, toybox::settings::scope::maxWindowMs, " ms");
-	windowSlider.onValueChange = [this]
-	{
-		toybox::settings::SettingsStore::getInstance ()
-			.setScopeWindowMs ((int) std::lround (windowSlider.getValue()));
-	};
+						&toybox::settings::SettingsStore::setScopeWindowMs);
 
 	setUpNumericSlider (*this, windowWheelSlider, "settings.oscilloscope.windowWheelStep",
-				 "scope.windowWheelStep",
-				 toybox::settings::scope::minWheelStepPercent,
-				 toybox::settings::scope::maxWheelStepPercent, " %");
-	windowWheelSlider.onValueChange = [this]
-	{
-		toybox::settings::SettingsStore::getInstance ()
-			.setScopeWindowWheelStep ((int) std::lround (windowWheelSlider.getValue()));
-	};
+						"scope.windowWheelStep",
+						&toybox::settings::SettingsStore::setScopeWindowWheelStep);
 
 	setUpEnumCombo<TriggerItem, toybox::playback::scope::TriggerMode> (triggerBox,
 		"settings.oscilloscope.trigger", kTriggerItems,
@@ -1747,12 +1792,7 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 	addAndMakeVisible (colorBox);
 
 	setUpNumericSlider (*this, refreshSlider, "settings.oscilloscope.refreshHz", "scope.refreshHz",
-				 toybox::settings::scope::minRefreshHz, toybox::settings::scope::maxRefreshHz, " Hz");
-	refreshSlider.onValueChange = [this]
-	{
-		toybox::settings::SettingsStore::getInstance ()
-			.setScopeRefreshHz ((int) std::lround (refreshSlider.getValue()));
-	};
+						&toybox::settings::SettingsStore::setScopeRefreshHz);
 
 	removeDcButton.setComponentID ("settings.oscilloscope.removeDc");
 	removeDcButton.onClick = [this]
@@ -1771,26 +1811,12 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 	addAndMakeVisible (normaliseButton);
 
 	setUpNumericSlider (*this, amplitudeWheelSlider, "settings.oscilloscope.amplitudeWheelStep",
-				 "scope.amplitudeWheelStep",
-				 toybox::settings::scope::minWheelStepPercent,
-				 toybox::settings::scope::maxWheelStepPercent, " %");
-	amplitudeWheelSlider.onValueChange = [this]
-	{
-		toybox::settings::SettingsStore::getInstance ()
-			.setScopeAmplitudeWheelStep ((int) std::lround (amplitudeWheelSlider.getValue()));
-	};
+						"scope.amplitudeWheelStep",
+						&toybox::settings::SettingsStore::setScopeAmplitudeWheelStep);
 
-	// The fallback suffix is UTF-8 U+00D7 (matching the tile readout's "1.25×"); the table above
-	// supplies it in practice, this only covers a missing table entry.
 	setUpNumericSlider (*this, maxAmplitudeZoomSlider, "settings.oscilloscope.maxAmplitudeZoom",
-				 "scope.maxAmplitudeZoom",
-				 toybox::settings::scope::minMaxAmplitudeZoom,
-				 toybox::settings::scope::maxMaxAmplitudeZoom, "\xC3\x97");
-	maxAmplitudeZoomSlider.onValueChange = [this]
-	{
-		toybox::settings::SettingsStore::getInstance ()
-			.setScopeMaxAmplitudeZoom ((int) std::lround (maxAmplitudeZoomSlider.getValue ()));
-	};
+						"scope.maxAmplitudeZoom",
+						&toybox::settings::SettingsStore::setScopeMaxAmplitudeZoom);
 
 	setUpEnumCombo<MutedDisplayItem, toybox::playback::scope::MutedDisplayMode> (mutedDisplayBox,
 		"settings.oscilloscope.mutedDisplay", kMutedDisplayItems,
@@ -1831,67 +1857,10 @@ void OscilloscopeSettingsPage::paint (juce::Graphics& g)
 void OscilloscopeSettingsPage::resized (void)
 {
 	// Two columns: the caption on the left, the control on the right. Eleven rows fit one page
-	// this way (the panel grew to 660 px with them) where the keyword-above layout of the other
+	// this way (the panel grew to 660 px with them) where the caption-above layout of the other
 	// pages would overflow the panel.
-	constexpr int kLabelWidth = 190;
-	constexpr int kRowHeight = 30;
-	constexpr int kRowGap = 6;
 	auto area = pageContent (getLocalBounds(), kTwoLineHeadingHeight);
-	const int controlWidth = juce::jmax (80, area.getWidth() - kLabelWidth);
-
-	const auto placeCaption = [] (juce::Label& caption, juce::Rectangle<int>& line, int labelWidth)
-	{
-		auto labelArea = line.removeFromLeft (labelWidth);
-		caption.setBounds (labelArea.withSizeKeepingCentre (labelArea.getWidth(), 18));
-	};
-
-	const auto placeHint = [&] (juce::Label& hint, juce::Rectangle<int>& line, int labelWidth)
-	{
-		auto hintArea = line.removeFromTop (juce::jmax (16, wrappedHeight (hint.getText(),
-																		   hint.getFont(), controlWidth)));
-		hintArea.removeFromLeft (labelWidth);
-		hint.setBounds (hintArea);
-	};
-
-	for (const auto& row : rows)
-	{
-		switch (row.kind)
-		{
-			case RowKind::combo:
-			case RowKind::slider:
-			{
-				auto line = area.removeFromTop (kRowHeight);
-				placeCaption (*row.caption, line, kLabelWidth);
-				const int maxWidth = row.kind == RowKind::combo ? 200 : 320;
-				auto control = line.removeFromLeft (juce::jmin (maxWidth, line.getWidth()));
-				row.control->setBounds (control.withSizeKeepingCentre (control.getWidth(), 26));
-				area.removeFromTop (kRowGap);
-				break;
-			}
-
-			case RowKind::toggle:
-			{
-				auto line = area.removeFromTop (22);
-				line.removeFromLeft (kLabelWidth);
-				auto control = line.removeFromLeft (juce::jmin (280, line.getWidth()));
-				row.control->setBounds (control);
-				placeHint (*row.hint, area, kLabelWidth);
-				area.removeFromTop (kRowGap);
-				break;
-			}
-
-			case RowKind::comboWithHint:
-			{
-				auto line = area.removeFromTop (kRowHeight);
-				placeCaption (*row.caption, line, kLabelWidth);
-				auto control = line.removeFromLeft (juce::jmin (200, line.getWidth()));
-				row.control->setBounds (control.withSizeKeepingCentre (control.getWidth(), 26));
-				area.removeFromTop (2);
-				placeHint (*row.hint, area, kLabelWidth);
-				break;
-			}
-		}
-	}
+	layoutTwoColumnSettingsRows (rows, area);
 }
 
 void OscilloscopeSettingsPage::lookAndFeelChanged (void)
@@ -1901,27 +1870,7 @@ void OscilloscopeSettingsPage::lookAndFeelChanged (void)
 
 void OscilloscopeSettingsPage::refreshLanguage (void)
 {
-	for (const auto& row : rows)
-	{
-		if (row.caption != nullptr)
-		{
-			row.caption->setText (i18n::tr (row.captionKey), juce::dontSendNotification);
-		}
-		else if (row.button != nullptr)
-		{
-			row.button->setButtonText (i18n::tr (row.captionKey));
-		}
-
-		if (row.hint != nullptr)
-		{
-			row.hint->setText (i18n::tr (row.hintKey), juce::dontSendNotification);
-		}
-
-		if (row.tooltipKey != nullptr && row.tooltipTarget != nullptr)
-		{
-			row.tooltipTarget->setTooltip (i18n::tr (row.tooltipKey));
-		}
-	}
+	relabelSettingsRows (rows);
 
 	columnsBox.changeItemText (kColumnsAutoItemId, i18n::tr ("settings.oscilloscope.columnsAuto"));
 	relabelEnumCombo (triggerBox, kTriggerItems);
@@ -1949,39 +1898,16 @@ FmSettingsPage::FmSettingsPage (void)
 		addAndMakeVisible (*caption);
 	}
 
-	auto setUpSlider = [this] (juce::Slider& slider, const char* componentId,
-							   const char* settingKey, void (toybox::settings::SettingsStore::*setter) (int))
-	{
-		slider.setComponentID (componentId);
-		slider.setSliderStyle (juce::Slider::LinearHorizontal);
-		slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 76, 22);
-		colourSliderTextBox (slider);
-
-		if (const auto* setting = toybox::settings::numericSetting (settingKey))
-		{
-			slider.setRange ((double) setting->minimum, (double) setting->maximum,
-							 (double) setting->step);
-			slider.setTextValueSuffix (setting->suffix);
-		}
-
-		slider.onValueChange = [this, &slider, setter]
-		{
-			(toybox::settings::SettingsStore::getInstance ().*setter) ((int) std::lround (slider.getValue ()));
-		};
-
-		addAndMakeVisible (slider);
-	};
-
-	setUpSlider (sustainSlider, "settings.fm.sustain", "fm.sustainMs",
-				 &toybox::settings::SettingsStore::setFmSustainMs);
-	setUpSlider (releaseSlider, "settings.fm.release", "fm.releaseMs",
-				 &toybox::settings::SettingsStore::setFmReleaseMs);
+	setUpNumericSlider (*this, sustainSlider, "settings.fm.sustain", "fm.sustainMs",
+						&toybox::settings::SettingsStore::setFmSustainMs);
+	setUpNumericSlider (*this, releaseSlider, "settings.fm.release", "fm.releaseMs",
+						&toybox::settings::SettingsStore::setFmReleaseMs);
 
 	// **The pitch every FM shape is rendered at.** Fixed rather than following the playing note - a
 	// timbre that slides would re-render every frame - so it has to be pickable somewhere, and this
 	// is the page that owns the other two numbers in the same calculation.
-	setUpSlider (noteSlider, "settings.fm.note", "fm.note",
-				 &toybox::settings::SettingsStore::setFmFixedNote);
+	setUpNumericSlider (*this, noteSlider, "settings.fm.note", "fm.note",
+						&toybox::settings::SettingsStore::setFmFixedNote);
 
 	// **A pitch reads as a note name, in both directions.** "60" is a number a MIDI driver prints;
 	// "C4" is what a person reads, and what they will type. The octave shift comes from the keyboard
