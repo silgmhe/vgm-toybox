@@ -23,6 +23,15 @@ namespace
 	constexpr int kSettingsButtonSize = 28;
 	constexpr int kNoticeHeight = 28;
 	constexpr int kNoticeGap = 8;
+	constexpr int kNoticeTextInset = 10;
+	constexpr int kTitleButtonGap = 8;
+
+	constexpr float kBorderInset = 0.5f;
+	constexpr float kBorderThickness = 1.0f;
+	constexpr float kNoticeCornerRadius = 6.0f;
+	constexpr float kTitleFontSize = 13.0f;
+	constexpr float kEmptyStateFontSize = 12.5f;
+	constexpr float kNoticeFontSize = 11.0f;
 
 	/** Inside a tile: a 22 px M/S row at the top right, then a 14 px centred readout row, then
 		the plot. The title + buttons fit the top 28 px (22 px buttons from y=4), the readout sits
@@ -43,6 +52,11 @@ namespace
 	constexpr float kTileReadoutFontSize = 10.0f;
 	constexpr float kTilePlotThickness = 2.0f;
 	constexpr float kFlatLineAlpha = 0.86f;
+
+	constexpr int kTileIconSize = 15;
+	constexpr int kTileIconGap = 5;
+	constexpr int kTileGroupGap = 4;
+	constexpr int kTileGroupMinWidth = 12;
 
 	/** Width a track tile reserves on its right for M/S plus the gap before the labels. */
 	constexpr int kTileButtonPairWidth = compactButtonHeight * 2 + compactButtonGap + kTileButtonLabelGap;
@@ -933,10 +947,10 @@ void OscilloscopePanel::paint (juce::Graphics& g)
 	auto area = getLocalBounds().reduced (kPaddingX, kPaddingY);
 	auto header = area.removeFromTop (kHeaderHeight);
 
-	g.setFont (juce::Font (juce::FontOptions (13.0f, juce::Font::bold)));
+	g.setFont (juce::Font (juce::FontOptions (kTitleFontSize, juce::Font::bold)));
 	g.setColour (theme::primaryText());
 	g.drawText (i18n::tr ("view.oscilloscope"),
-				header.withTrimmedRight (kSettingsButtonSize + 8),
+				header.withTrimmedRight (kSettingsButtonSize + kTitleButtonGap),
 				juce::Justification::centredLeft, true);
 
 	area.removeFromTop (kHeaderGap);
@@ -944,7 +958,7 @@ void OscilloscopePanel::paint (juce::Graphics& g)
 	if (mode == Mode::empty)
 	{
 		g.setColour (theme::secondaryText());
-		g.setFont (juce::Font (juce::FontOptions (12.5f)));
+		g.setFont (juce::Font (juce::FontOptions (kEmptyStateFontSize)));
 		g.drawText (i18n::tr (emptyIsNoTracks ? "visualiser.scopeNoTracks" : "visualiser.scopeNoSong"),
 					area, juce::Justification::centred, true);
 		return;
@@ -956,13 +970,14 @@ void OscilloscopePanel::paint (juce::Graphics& g)
 		area.removeFromTop (kNoticeGap);
 
 		g.setColour (theme::scopeTile());
-		g.fillRoundedRectangle (notice.toFloat(), 6.0f);
+		g.fillRoundedRectangle (notice.toFloat(), kNoticeCornerRadius);
 		g.setColour (theme::scopeGrid());
-		g.drawRoundedRectangle (notice.toFloat().reduced (0.5f), 6.0f, 1.0f);
+		g.drawRoundedRectangle (notice.toFloat().reduced (kBorderInset), kNoticeCornerRadius,
+								kBorderThickness);
 
 		g.setColour (theme::secondaryText());
-		g.setFont (juce::Font (juce::FontOptions (11.0f)));
-		g.drawText (i18n::tr ("visualiser.scopeMixerOff"), notice.reduced (10, 0),
+		g.setFont (juce::Font (juce::FontOptions (kNoticeFontSize)));
+		g.drawText (i18n::tr ("visualiser.scopeMixerOff"), notice.reduced (kNoticeTextInset, 0),
 					juce::Justification::centredLeft, true);
 	}
 }
@@ -1000,7 +1015,7 @@ void OscilloscopePanel::paintTile (juce::Graphics& g, const Tile& tile,
 	}
 
 	g.setColour (hovered ? theme::accent() : theme::scopeGrid());
-	g.drawRoundedRectangle (tileArea.reduced (0.5f), kTileCornerRadius, 1.0f);
+	g.drawRoundedRectangle (tileArea.reduced (kBorderInset), kTileCornerRadius, kBorderThickness);
 
 	// A toggled M/S button glows; the glow reaches past the button's own bounds, so the container
 	// paints it before the child buttons draw themselves (ButtonPaint.h).
@@ -1024,11 +1039,10 @@ void OscilloscopePanel::paintTile (juce::Graphics& g, const Tile& tile,
 
 		if (tile.family != chips::ChannelFamily::none)
 		{
-			const int iconSize = 15;
-			const auto iconArea = textArea.removeFromLeft (iconSize)
-									  .withSizeKeepingCentre (iconSize, iconSize);
+			const auto iconArea = textArea.removeFromLeft (kTileIconSize)
+									  .withSizeKeepingCentre (kTileIconSize, kTileIconSize);
 			drawChannelGlyph (g, tile.family, iconArea.toFloat(), theme::secondaryText());
-			textArea.removeFromLeft (5);
+			textArea.removeFromLeft (kTileIconGap);
 		}
 
 		const juce::Font nameFont { juce::FontOptions (kTileLabelFontSize, juce::Font::bold) };
@@ -1044,9 +1058,9 @@ void OscilloscopePanel::paintTile (juce::Graphics& g, const Tile& tile,
 			g.drawText (tile.name, textArea.removeFromLeft (drawnNameWidth),
 						juce::Justification::centredLeft, true);
 
-			if (tile.groupName.isNotEmpty() && textArea.getWidth() > 12)
+			if (tile.groupName.isNotEmpty() && textArea.getWidth() > kTileGroupMinWidth)
 			{
-				textArea.removeFromLeft (4);
+				textArea.removeFromLeft (kTileGroupGap);
 				g.setFont (groupFont);
 				g.setColour (theme::secondaryText());
 				g.drawText ("(" + tile.groupName + ")", textArea,

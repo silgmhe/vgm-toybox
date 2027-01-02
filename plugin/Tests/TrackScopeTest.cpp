@@ -242,6 +242,10 @@ namespace
 		TraceState state;
 		TraceOptions options;
 
+		check (TraceOptions {}.normalise == settings::scope::normalise
+				   && TraceOptions {}.removeDc == settings::scope::removeDc,
+			   "a default TraceOptions matches the shipped display defaults");
+
 		// 1. Not enough history for one window: flat line, no division by a window of zero.
 		{
 			const std::vector<float> shortHistory = makeAlternating (50, 0.0, 0.2, 5);
@@ -256,6 +260,7 @@ namespace
 			state = TraceState {};
 			options = TraceOptions {};
 			options.trigger = TriggerMode::off;
+			options.normalise = true;
 
 			const Trace trace = computeTrace (history.data(), 300, 300, 100, 0.0, state, options);
 			check (! trace.flat, "an AC signal is not flat");
@@ -327,6 +332,7 @@ namespace
 			state = TraceState {};
 			options = TraceOptions {};
 			options.trigger = TriggerMode::off;
+			options.normalise = true;
 
 			computeTrace (loud.data(), 300, 300, 100, 0.0, state, options);
 			check (near (state.smoothedPeak, 0.2, 1e-5), "first frame records the AC peak");

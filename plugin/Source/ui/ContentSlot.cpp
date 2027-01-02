@@ -1899,8 +1899,7 @@ void ContentSlot::timerCallback (void)
 int ContentSlot::wantedRefreshHz (void) const
 {
 	const auto& store = settings::SettingsStore::getInstance();
-	return current == ContentView::oscilloscope ? store.getScopeRefreshHz()
-												: store.getKeyboardRefreshHz();
+	return refreshHzForView (current, store.getKeyboardRefreshHz(), store.getScopeRefreshHz());
 }
 
 void ContentSlot::refreshScope (void)

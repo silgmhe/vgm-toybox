@@ -235,7 +235,9 @@ public:
 	void setTrackScopeWanted (bool wanted);
 	bool isTrackScopeWanted (void) const { return trackScopeWanted.load (std::memory_order_relaxed); }
 	/** Whether this song can be drawn track by track: mixer on, and the build gave every track
-		its own signal (one player per track, or the one-pass backend that renders all of them). */
+		its own signal (one player per track, or the one-pass backend that renders all of them).
+		**Message thread only**, like `getTracks()`: `trackScopesUsable` is written under the engine
+		lock in `installSong()`/`resetState()` and is not an atomic. */
 	bool hasTrackScopes (void) const { return trackScopesUsable; }
 	/** Bumped whenever the rings are rebuilt or reset - song install, seek, stop, wanting on,
 		unload. The panel clears its per-track display state when it changes. */

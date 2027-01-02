@@ -193,7 +193,8 @@ void ChannelStrip::setup (const juce::String& name, bool isMasterStrip, int trac
 	// tile buttons share this state, and a script asserts both sides against one engine fact.
 	muteButton.setComponentID (master ? "mixer.master.mute"
 									  : "mixer.track." + juce::String (trackIndex) + ".mute");
-	soloButton.setComponentID ("mixer.track." + juce::String (trackIndex) + ".solo");
+	soloButton.setComponentID (master ? "mixer.master.solo"
+									  : "mixer.track." + juce::String (trackIndex) + ".solo");
 
 	// The MIDI selector is per track, so its ID carries the track index: a script has to be able
 	// to assert on the one-shot channel (a noise track, say) and not only on the first strip.

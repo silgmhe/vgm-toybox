@@ -33,6 +33,7 @@
 #include "ui/ButtonPaint.h"
 #include "ui/ChannelGlyphs.h"
 #include "ui/ChannelNameLayout.h"
+#include "ui/ContentSlot.h"
 #include "ui/KeyboardLayout.h"
 #include "ui/IconButton.h"
 #include "ui/Icons.h"
@@ -802,6 +803,20 @@ void checkScopePalette (void)
 	theme::setTheme (theme::Id::light);
 }
 
+/** **The redraw rate follows the view** (D10): the oscilloscope reads `scope.refreshHz`, the mixer
+	and the keyboard share `keyboard.refreshHz`. Split out of `ContentSlot` so the selection is
+	asserted without a Timer or a message loop. */
+void checkViewRefreshRate (void)
+{
+	using toybox::ui::ContentView;
+
+	check (toybox::ui::refreshHzForView (ContentView::oscilloscope, 15, 30) == 30,
+		   "the oscilloscope selects its own refresh rate");
+	check (toybox::ui::refreshHzForView (ContentView::mixer, 15, 30) == 15
+			   && toybox::ui::refreshHzForView (ContentView::keyboard, 15, 30) == 15,
+		   "the mixer and the keyboard share the keyboard refresh rate");
+}
+
 int main()
 {
 	const juce::ScopedJuceInitialiser_GUI init;
@@ -823,6 +838,7 @@ int main()
 	checkNoteNames();
 	checkScopeLayout();
 	checkScopePalette();
+	checkViewRefreshRate();
 	renderChannelGlyphSheet();
 
 	std::printf ("Result    : %s\n", (toybox::test::failures() == 0) ? "all checks passed" : "FAILURES");

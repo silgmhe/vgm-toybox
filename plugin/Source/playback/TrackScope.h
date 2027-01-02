@@ -72,12 +72,14 @@ struct TraceState
 };
 
 /** The display preferences `computeTrace()` obeys. They come from SettingsStore in the panel and
-	are passed by value so the pure function never reads a singleton. */
+	are passed by value so the pure function never reads a singleton. The defaults mirror the
+	shipping prefs in `SettingsDefaults.h` so a default-constructed instance cannot disagree with
+	the store. */
 struct TraceOptions
 {
 	TriggerMode trigger = TriggerMode::peak;
 	bool removeDc = true;
-	bool normalise = true;
+	bool normalise = false;
 	/** Fixed-scale visual multiplier from Alt+wheel; ignored while `normalise` is on (D15). */
 	double amplitudeZoom = 1.0;
 };

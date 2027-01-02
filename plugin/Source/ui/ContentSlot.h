@@ -54,6 +54,14 @@ int contentViewIndex (ContentView view);
 
 int contentViewCount (void);
 
+/** The redraw rate `view` wants: the oscilloscope has a rate of its own (`scope.refreshHz`), the
+	mixer and the keyboard share `keyboard.refreshHz` (D10). Pure so the selection is asserted
+	without a Timer; `ContentSlot` is the one caller that arms its timer with the result. */
+inline int refreshHzForView (ContentView view, int keyboardRefreshHz, int scopeRefreshHz)
+{
+	return view == ContentView::oscilloscope ? scopeRefreshHz : keyboardRefreshHz;
+}
+
 /**
 	The swappable part of the playback page.
 
