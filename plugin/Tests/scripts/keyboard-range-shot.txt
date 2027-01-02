@@ -1,0 +1,46 @@
+# Two screenshots of the keyboard across a visible-window change.
+#
+# Regression for docs/issue/2027-01-02-the-keyboard-that-tore-when-its-range-moved.md: every row
+# and the header must paint from the same window after the window moves, with no row left on the
+# old range and no partial strip on a neighbour's keyboard.
+#
+# The first frame pins the fixed start at MIDI 36 and the second switches back to automatic, which
+# resolves to the song's observed MIDI 60 window: 41 white keys -> 40, the same size change the
+# tear happened on. Playback runs first because the pre-play keyboard has no channel rows and
+# `shot` refuses an empty keyboard page by design.
+#
+# A screenshot script asserts nothing, so CMake keeps it out of ctest; run it by hand.
+# Run:    build\plugin\vgm_app_test plugin\Tests\scripts\keyboard-range-shot.txt
+# Output: build/shots/keyboard-range-before.png, build/shots/keyboard-range-after.png
+#         (create build\shots first if it does not exist)
+
+host 0.0 stopped
+size 1400 900
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+
+menu invoke view.keyboard
+tick
+
+engine play
+host 0.2 playing
+tick
+
+# Fixed start at MIDI 36: 41 white keys.
+settings keyboard
+tick
+set settings.keyboard.startNote 2
+click settings.close
+tick
+
+shot build/shots/keyboard-range-before.png
+
+# Back to automatic: the song's observed MIDI 60 window, 40 white keys.
+settings keyboard
+tick
+set settings.keyboard.startNote 0
+click settings.close
+tick
+
+shot build/shots/keyboard-range-after.png
