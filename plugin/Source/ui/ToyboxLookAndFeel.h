@@ -21,6 +21,12 @@ public:
 		drawn without a leading "Out " (the popup and the tooltip keep the full item name). */
 	static constexpr const char* compactComboTextProperty = "toybox.compactComboText";
 
+	/** Component property that starts a rotary slider's coloured arc at the centre of its travel
+		(straight up) instead of at the start: a centred pan shows no arc at all, and turning
+		either way grows it from the middle (design doc `2027-01-02-mixer-meters-and-colours.md`
+		D10). Only the pan knob sets it; the sync offset knob keeps the start-to-pointer arc. */
+	static constexpr const char* rotaryArcFromCentreProperty = "toybox.arcFromCentre";
+
 	ToyboxLookAndFeel (void);
 
 	/** Re-reads every colour from the palette. A LookAndFeel holds copies, so after

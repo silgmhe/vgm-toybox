@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "ButtonPaint.h"
+#include "RotaryArc.h"
 #include "SoftShadow.h"
 #include "Theme.h"
 #include "UiFont.h"
@@ -330,14 +331,21 @@ void ToyboxLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w
 	g.setColour (theme::controlFaceTop());
 	g.fillEllipse (knob);
 
-	// the accent arc fills up as the knob turns
-	const float arcThickness = juce::jmax (2.0f, radius * 0.24f);
-	juce::Path arc;
-	arc.addCentredArc (knob.getCentreX(), knob.getCentreY(), radius - arcThickness * 0.5f - 0.5f,
-					   radius - arcThickness * 0.5f - 0.5f, 0.0f, rotaryStartAngle, angle, true);
-	g.setColour (slider.findColour (juce::Slider::trackColourId).withMultipliedAlpha (enabled ? 1.0f : 0.5f));
-	g.strokePath (arc, juce::PathStrokeType (arcThickness, juce::PathStrokeType::curved,
-											 juce::PathStrokeType::rounded));
+	// the accent arc fills up as the knob turns; the pan knob starts it at the centre instead
+	// (rotaryArcSpan returns an empty span at centre, so nothing is drawn there)
+	const bool fromCentre = static_cast<bool> (slider.getProperties()[rotaryArcFromCentreProperty]);
+	const auto arcSpan = rotaryArcSpan (sliderPosProportional, rotaryStartAngle, rotaryEndAngle, fromCentre);
+
+	if (arcSpan.from != arcSpan.to)
+	{
+		const float arcThickness = juce::jmax (2.0f, radius * 0.24f);
+		juce::Path arc;
+		arc.addCentredArc (knob.getCentreX(), knob.getCentreY(), radius - arcThickness * 0.5f - 0.5f,
+						   radius - arcThickness * 0.5f - 0.5f, 0.0f, arcSpan.from, arcSpan.to, true);
+		g.setColour (slider.findColour (juce::Slider::trackColourId).withMultipliedAlpha (enabled ? 1.0f : 0.5f));
+		g.strokePath (arc, juce::PathStrokeType (arcThickness, juce::PathStrokeType::curved,
+												 juce::PathStrokeType::rounded));
+	}
 
 	// the pointer
 	juce::Path pointer;

@@ -1,11 +1,16 @@
 #include "MixerPanel.h"
 
+#include <algorithm>
+
 #include "ButtonPaint.h"
 #include "GroupFrame.h"
 #include "SoftShadow.h"
 #include "Theme.h"
 
+#include "chips/ChipTypes.h"
 #include "i18n/LanguageManager.h"
+#include "playback/ChannelColors.h"
+#include "settings/SettingsStore.h"
 
 namespace toybox::ui
 {
@@ -102,6 +107,12 @@ MixerPanel::MixerPanel (toybox::PlaybackEngine& engineToUse)
 	masterStrip.onMuteChanged = [this] (bool muted) { engine.setMasterMuted (muted); };
 	masterStrip.onOutputChanged = [this] (playback::OutputTarget target) { engine.setMasterOutput (target); };
 	masterStrip.onMidiChannelChanged = [this] (int channel) { engine.setMasterMidiChannel (channel); };
+	masterStrip.onPeakHoldReset = [this]
+	{
+		masterHoldLeft = {};
+		masterHoldRight = {};
+		refreshValues();
+	};
 	masterStrip.setMidiState (engine.getMasterMidiChannel(), playback::MidiCapability::melodic);
 
 	// The master sits in a clip of its own: it is pinned to the right of the scrolling rows, but it
@@ -205,6 +216,17 @@ void MixerPanel::rebuildStrips (void)
 		strip->onSoloChanged = [this, index] (bool soloed) { engine.setTrackSolo (index, soloed); };
 		strip->onOutputChanged = [this, index] (playback::OutputTarget target) { engine.setTrackOutput (index, target); };
 		strip->onMidiChannelChanged = [this, index] (int channel) { engine.setTrackMidiChannel (index, channel); };
+		strip->onPeakHoldReset = [this, index]
+		{
+			if (index >= holdLeft.size())
+			{
+				return;
+			}
+
+			holdLeft[index] = {};
+			holdRight[index] = {};
+			refreshValues();
+		};
 		// A backend without a sequence offers no MIDI, whatever a track's voice could do: the
 		// capability describes the voice, this describes what the song can send.
 		strip->setMidiState (engine.getTrackMidiChannel (i),
@@ -217,6 +239,12 @@ void MixerPanel::rebuildStrips (void)
 
 	meterLeft.assign (tracks.size(), 0.0f);
 	meterRight.assign (tracks.size(), 0.0f);
+	holdLeft.assign (tracks.size(), {});
+	holdRight.assign (tracks.size(), {});
+	trackSlots.assign (tracks.size(), -1);
+	masterHoldLeft = {};
+	masterHoldRight = {};
+	lastMeterTimeMs = 0.0;
 
 	// Only ever hides itself. The content slot decides whether the mixer is on screen at all, and
 	// a panel that could show itself would draw over whichever view the user picked - which is
@@ -325,6 +353,29 @@ void MixerPanel::refreshValues (void)
 	const bool playing = engine.isPlaying();
 	const float decay = playing ? kMeterDecay : kMeterStopDecay;
 
+	// The peak-hold lines (design doc D2/D12): settings are read per tick like the keyboard's
+	// colour, so a change applies immediately; time is real milliseconds, so the height does not
+	// depend on the refresh rate.
+	const auto& store = toybox::settings::SettingsStore::getInstance();
+	const auto colorMode = store.getMixerColorMode();
+	const int holdMs = store.getMixerPeakHoldMs();
+	const float fallDbPerSec = (float) store.getMixerPeakFallDbPerSec();
+
+	const double nowMs = juce::Time::getMillisecondCounterHiRes();
+	const float elapsedMs = lastMeterTimeMs > 0.0
+								? (float) juce::jmax (0.0, nowMs - lastMeterTimeMs)
+								: 0.0f;
+	lastMeterTimeMs = nowMs;
+
+	if (! playing)
+	{
+		// Pause and stop clear the lines to zero outright, like the click (D4).
+		std::fill (holdLeft.begin(), holdLeft.end(), meter::PeakHold {});
+		std::fill (holdRight.begin(), holdRight.end(), meter::PeakHold {});
+		masterHoldLeft = {};
+		masterHoldRight = {};
+	}
+
 	// --- the output selectors -----------------------------------------------------------------
 	// The item list is rebuilt only when it can have changed (the host's bus layout) or when a
 	// strip shows something else than the engine - rebuilding 65 combo items per strip on every
@@ -382,9 +433,37 @@ void MixerPanel::refreshValues (void)
 		meterLeft[i] = decayPeak (playing ? engine.getTrackPeak (i, 0) : 0.0f, meterLeft[i], decay);
 		meterRight[i] = decayPeak (playing ? engine.getTrackPeak (i, 1) : 0.0f, meterRight[i], decay);
 
+		if (playing)
+		{
+			holdLeft[i] = meter::advancePeakHold (holdLeft[i], meterLeft[i], elapsedMs, holdMs,
+												  fallDbPerSec);
+			holdRight[i] = meter::advancePeakHold (holdRight[i], meterRight[i], elapsedMs, holdMs,
+												   fallDbPerSec);
+		}
+
+		// The strip's channel colour (D6/D7/D8): one slot from the shared mapper, one readability
+		// correction against the track surface, shared by the pan arc and the fader fill.
+		const int slot = playback::channelColorSlot (colorMode,
+													 chips::familyOf (tracks[i].channelKind),
+													 tracks[i].chipIndex, (int) i);
+		if (i < trackSlots.size())
+		{
+			trackSlots[i] = slot;
+		}
+
+		const juce::Colour raw = slot < 0 ? theme::secondaryText() : theme::channelColor (slot);
+		strips[(int) i]->setStripColour (
+			theme::readableColor (raw, theme::track(), theme::kGraphicContrastFloor));
+
+		ChannelStrip::MeterLevels meter;
+		meter.peakLeft = meterLeft[i];
+		meter.peakRight = meterRight[i];
+		meter.holdLeft = holdLeft[i].heldLinear;
+		meter.holdRight = holdRight[i].heldLinear;
+
 		strips[(int) i]->setValues (engine.getTrackGain (i), engine.getTrackPan (i),
 									engine.isTrackMuted (i), engine.isTrackSoloed (i),
-									meterLeft[i], meterRight[i],
+									meter,
 									deviceIsMuted (chips, tracks[i].deviceId) ? 0.45f : 1.0f);
 		strips[(int) i]->setMidiState (engine.getTrackMidiChannel (i),
 									   engine.canEmitMidi () ? tracks[i].midiCapability
@@ -399,10 +478,25 @@ void MixerPanel::refreshValues (void)
 
 	masterPeakL = decayPeak (playing ? engine.getOutputPeak (0) : 0.0f, masterPeakL, decay);
 	masterPeakR = decayPeak (playing ? engine.getOutputPeak (1) : 0.0f, masterPeakR, decay);
+
+	if (playing)
+	{
+		masterHoldLeft = meter::advancePeakHold (masterHoldLeft, masterPeakL, elapsedMs, holdMs,
+												 fallDbPerSec);
+		masterHoldRight = meter::advancePeakHold (masterHoldRight, masterPeakR, elapsedMs, holdMs,
+												  fallDbPerSec);
+	}
+
+	ChannelStrip::MeterLevels masterMeter;
+	masterMeter.peakLeft = masterPeakL;
+	masterMeter.peakRight = masterPeakR;
+	masterMeter.holdLeft = masterHoldLeft.heldLinear;
+	masterMeter.holdRight = masterHoldRight.heldLinear;
+
 	// the master strip is never dimmed: its gain is applied in both modes and its output
 	// selector works with the mixer on and off (switched off it is the only path)
 	masterStrip.setValues (engine.getMixerMasterGain(), 0.0f, engine.isMasterMuted(), false,
-						   masterPeakL, masterPeakR, 1.0f);
+						   masterMeter, 1.0f);
 	masterStrip.setMidiState (engine.getMasterMidiChannel(), playback::MidiCapability::melodic);
 
 	if (routesChanged || masterStrip.getShownOutput() != engine.getMasterOutput())
@@ -658,6 +752,51 @@ void MixerPanel::StripHolder::paint (juce::Graphics& g)
 	{
 		g.drawText (header.first, header.second, juce::Justification::centredLeft, true);
 	}
+}
+
+int MixerPanel::colourSlotForTrack (int trackIndex) const
+{
+	if (trackIndex < 0 || (size_t) trackIndex >= trackSlots.size())
+	{
+		return -2;
+	}
+
+	return trackSlots[(size_t) trackIndex];
+}
+
+float MixerPanel::peakHoldFor (int trackIndex) const
+{
+	if (trackIndex == -1)
+	{
+		return juce::jmax (masterHoldLeft.heldLinear, masterHoldRight.heldLinear);
+	}
+
+	if (trackIndex < 0 || (size_t) trackIndex >= holdLeft.size())
+	{
+		return 0.0f;
+	}
+
+	return juce::jmax (holdLeft[(size_t) trackIndex].heldLinear,
+					   holdRight[(size_t) trackIndex].heldLinear);
+}
+
+bool MixerPanel::peakLineShownFor (int trackIndex) const
+{
+	if (trackIndex == -1)
+	{
+		return meter::peakLineShown (masterHoldLeft.heldLinear, masterPeakL)
+			|| meter::peakLineShown (masterHoldRight.heldLinear, masterPeakR);
+	}
+
+	if (trackIndex < 0 || (size_t) trackIndex >= holdLeft.size()
+		|| (size_t) trackIndex >= meterLeft.size())
+	{
+		return false;
+	}
+
+	const size_t i = (size_t) trackIndex;
+	return meter::peakLineShown (holdLeft[i].heldLinear, meterLeft[i])
+		|| meter::peakLineShown (holdRight[i].heldLinear, meterRight[i]);
 }
 
 } // namespace toybox::ui

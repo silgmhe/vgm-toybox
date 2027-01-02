@@ -55,6 +55,16 @@ public:
 		bool connected = true;
 	};
 
+	/** One channel's meter state for a tick: the decayed bar levels and the peak-hold lines.
+		Grouped so the four values cannot be passed in the wrong order (design doc D12). */
+	struct MeterLevels
+	{
+		float peakLeft = 0.0f;
+		float peakRight = 0.0f;
+		float holdLeft = 0.0f;		// 0 = no line
+		float holdRight = 0.0f;
+	};
+
 	ChannelStrip (void);
 
 	/** Names the strip and picks the layout (track strip or master strip).
@@ -75,7 +85,13 @@ public:
 	void setChannelKind (chips::ChannelKind kind);
 
 	/** Updates every control without firing the callbacks; the meters are already decayed. */
-	void setValues (float gain, float pan, bool muted, bool soloed, float peakL, float peakR, float dim);
+	void setValues (float gain, float pan, bool muted, bool soloed, const MeterLevels& meter, float dim);
+
+	/** **The track strip's channel colour** - the pan knob's arc and the fader's fill (design
+		doc D6/D8). The caller has already applied the readability floor, so the strip only
+		stores and shows the colour; an equal colour is ignored so the per-tick refresh does not
+		repaint the controls. The master strip never calls this and keeps the accent. */
+	void setStripColour (juce::Colour colour);
 
 	/** Fills the output selector - the panel builds the list, the strip only shows it. */
 	void setOutputOptions (const std::vector<OutputOption>& options, playback::OutputTarget selected);
@@ -108,9 +124,13 @@ public:
 	std::function<void (bool)> onSoloChanged;
 	std::function<void (playback::OutputTarget)> onOutputChanged;
 	std::function<void (int)> onMidiChannelChanged;
+	/** The user clicked this strip's meter: clear its peak-hold lines (D4). The panel owns the
+		hold state, so the strip only reports the click. */
+	std::function<void (void)> onPeakHoldReset;
 
 	void paint (juce::Graphics& g) override;
 	void resized (void) override;
+	void mouseDown (const juce::MouseEvent& event) override;
 
 	/** Re-applies the muted/solo colours (see PluginEditor::lookAndFeelChanged for why this is
 		needed at all). */
@@ -119,6 +139,7 @@ public:
 private:
 	void drawMeter (juce::Graphics& g) const;
 	void drawScale (juce::Graphics& g) const;
+	void applyStripColour (void);
 	void updateOutputTooltip (void);
 	void rebuildMidiItems (void);
 	void updateMidiTooltip (void);
@@ -148,11 +169,17 @@ private:
 	juce::Rectangle<int> meterBounds;
 	juce::Rectangle<int> scaleBounds;
 	bool master = false;
+	juce::Colour stripColour;		// track strips only; hasStripColour says whether it was set
+	bool hasStripColour = false;
 	float peakL = 0.0f;
 	float peakR = 0.0f;
-	// what the meter area currently shows - the 20 Hz refresh only repaints when this changes
+	float holdL = 0.0f;
+	float holdR = 0.0f;
+	// what the meter area currently shows - the refresh only repaints when this changes
 	float drawnPeakL = -1.0f;
 	float drawnPeakR = -1.0f;
+	float drawnHoldL = -1.0f;
+	float drawnHoldR = -1.0f;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChannelStrip)
 };

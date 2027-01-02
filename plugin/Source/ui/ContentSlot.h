@@ -127,6 +127,17 @@ public:
 		track index is the row's index. */
 	int keyboardColourSlotForTrack (int trackIndex) const;
 
+	/** **The palette slot the mixer resolves for `trackIndex`** - 0..31, -1 when that track has
+		no family colour, or -2 when no such track exists (or the mixer is not the current view).
+		The strips are coloured from this same slot, so the harness asserts what is drawn. */
+	int mixerColourSlotForTrack (int trackIndex) const;
+
+	/** Harness queries for the mixer's peak-hold lines: the held level of `trackIndex` (the
+		larger of the two sides, 0 = no line; `trackIndex` -1 is the master strip) and whether
+		either line is currently drawn above its bar. */
+	float mixerPeakHold (int trackIndex) const;
+	bool mixerPeakLineShown (int trackIndex) const;
+
 	/** **The visible keyboard window** (base note, white-key count, key width) the panel paints
 		with. Every row paints from this one value; the harness reads it to assert that a range
 		change reached the drawing. When the keyboard is not the current view both `base` and

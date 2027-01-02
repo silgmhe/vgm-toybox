@@ -412,6 +412,35 @@ private:
 	juce::Label hint;
 };
 
+/** **The Mixer page** (design doc `2027-01-02-mixer-meters-and-colours.md` §7): the track
+	strips' channel colour mode and the level meter's peak-hold line - hold time and fall
+	speed. The default colour mode is the shared one (`track`); the peak-hold lines default to
+	1000 ms / 24 dB/s. All three are application-level preferences, like the other views'.
+*/
+class MixerSettingsPage : public View
+{
+public:
+	MixerSettingsPage (void);
+
+	juce::String getViewId (void) const override { return "settings-mixer"; }
+	juce::String getViewName (void) const override { return i18n::tr ("settings.mixer"); }
+
+	void refresh (void) override;
+	void paint (juce::Graphics& g) override;
+	void resized (void) override;
+	void lookAndFeelChanged (void) override;
+	void refreshLanguage (void) override;
+
+private:
+	juce::Label colorCaption;
+	juce::ComboBox colorBox;
+	juce::Label peakHoldCaption;
+	juce::Slider peakHoldSlider;
+	juce::Label peakFallCaption;
+	juce::Slider peakFallSlider;
+	WrappedLabel hint;
+};
+
 /** **What the oscilloscope draws and how often it redraws** (design doc §4.10).
 
 	Every control here is a display preference of the oscilloscope page; none touches the audio

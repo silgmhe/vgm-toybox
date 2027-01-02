@@ -7,6 +7,7 @@
 #include "CardComponent.h"
 #include "ChannelStrip.h"
 #include "IconButton.h"
+#include "MeterPeak.h"
 
 #include "playback/PlaybackEngine.h"
 
@@ -41,6 +42,19 @@ public:
 
 	/** Re-applies the card header, tooltips, "(not connected)" and the master name. */
 	void refreshLanguage (void);
+
+	/** **The shared palette slot the mixer resolves for `trackIndex`** - 0..31, -1 when the
+		track has no family colour, or -2 when the panel has no such track. Same purpose as the
+		keyboard's `keyboardColourSlotForTrack`: the harness reads the value the strips were
+		last coloured from instead of re-deriving the mapping in the test. */
+	int colourSlotForTrack (int trackIndex) const;
+
+	/** **The held peak-hold level for `trackIndex`** (the larger of the two sides, 0 = none);
+		`trackIndex` -1 is the master strip. */
+	float peakHoldFor (int trackIndex) const;
+
+	/** Whether either of the strip's peak-hold lines is currently drawn above its bar. */
+	bool peakLineShownFor (int trackIndex) const;
 
 private:
 	/** Rebuilds the strips when another song is loaded. Called from refresh(), which is why the
@@ -153,6 +167,13 @@ private:
 	int contentHeight = 0;				// the rows' extent (no trailing gap), set by layoutStrips()
 	uint64_t lastOutputConnectivity = 0;	// rebuilds the selectors when the host's layout changes
 	std::vector<float> meterLeft, meterRight;	// decayed peaks, one per track
+	// The peak-hold lines (design doc D2/D12): one state per bar, advanced by real elapsed
+	// milliseconds in refreshValues(); reset on stop/pause, song change and a click on the meter.
+	std::vector<meter::PeakHold> holdLeft, holdRight;
+	meter::PeakHold masterHoldLeft, masterHoldRight;
+	// The palette slot last resolved for each track (for the harness query). -1 = no family colour.
+	std::vector<int> trackSlots;
+	double lastMeterTimeMs = 0.0;	// high-resolution clock of the previous refreshValues()
 	float masterPeakL = 0.0f;
 	float masterPeakR = 0.0f;
 	juce::Rectangle<int> headerBounds;

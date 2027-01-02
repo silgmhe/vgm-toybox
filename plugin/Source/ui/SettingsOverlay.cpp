@@ -1184,6 +1184,50 @@ namespace
 			box.changeItemText (item.id, i18n::tr (item.labelKey));
 		}
 	}
+
+	/** **Sets up a horizontal numeric slider from the numeric settings table**: component id,
+		style, bounds, step and unit suffix, plus the text parsers that keep the previous value
+		when the box is cleared. The caller wires onValueChange to the store, since each page
+		knows its own setter (design doc 2027-01-02-mixer §7). */
+	void setUpNumericSlider (juce::Component& owner, juce::Slider& slider, const char* componentId,
+							 const char* settingKey, int fallbackMinimum, int fallbackMaximum,
+							 const char* fallbackSuffix)
+	{
+		slider.setComponentID (componentId);
+		slider.setSliderStyle (juce::Slider::LinearHorizontal);
+		slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 76, 22);
+		colourSliderTextBox (slider);
+
+		int minimum = fallbackMinimum;
+		int maximum = fallbackMaximum;
+		juce::String suffix = juce::String::fromUTF8 (fallbackSuffix);
+
+		if (const auto* setting = toybox::settings::numericSetting (settingKey))
+		{
+			minimum = setting->minimum;
+			maximum = setting->maximum;
+			suffix = juce::String::fromUTF8 (setting->suffix);
+			slider.setRange ((double) setting->minimum, (double) setting->maximum, (double) setting->step);
+		}
+		else
+		{
+			slider.setRange ((double) minimum, (double) maximum, 1.0);
+		}
+
+		// The suffix comes from the one table that states the unit, and the number is rounded so
+		// a step of 1 never shows "33.000000" in the box.
+		slider.textFromValueFunction = [suffix] (double value)
+		{
+			return juce::String ((int) std::lround (value)) + suffix;
+		};
+		slider.valueFromTextFunction = [&slider] (const juce::String& text)
+		{
+			const auto digits = text.retainCharacters ("0123456789");
+
+			return digits.isEmpty () ? slider.getValue () : digits.getDoubleValue ();
+		};
+		owner.addAndMakeVisible (slider);
+	}
 }
 
 KeyboardSettingsPage::KeyboardSettingsPage (void)
@@ -1447,6 +1491,127 @@ void KeyboardSettingsPage::refreshLanguage (void)
 }
 
 //==============================================================================
+// The mixer page
+
+MixerSettingsPage::MixerSettingsPage (void)
+{
+	colorCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
+	colorCaption.setJustificationType (juce::Justification::centredLeft);
+	addAndMakeVisible (colorCaption);
+
+	// The same four modes and labels as the keyboard and oscilloscope pages (shared table).
+	setUpEnumCombo<ColorItem, toybox::playback::ColorMode> (colorBox, "settings.mixer.colorMode",
+		kColorItems, [this] (toybox::playback::ColorMode mode)
+		{
+			toybox::settings::SettingsStore::getInstance ().setMixerColorMode (mode);
+		});
+	addAndMakeVisible (colorBox);
+
+	peakHoldCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
+	peakHoldCaption.setJustificationType (juce::Justification::centredLeft);
+	addAndMakeVisible (peakHoldCaption);
+
+	setUpNumericSlider (*this, peakHoldSlider, "settings.mixer.peakHoldMs", "mixer.peakHoldMs",
+						toybox::settings::mixer::minPeakHoldMs,
+						toybox::settings::mixer::maxPeakHoldMs, " ms");
+	peakHoldSlider.onValueChange = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setMixerPeakHoldMs ((int) std::lround (peakHoldSlider.getValue ()));
+	};
+
+	peakFallCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
+	peakFallCaption.setJustificationType (juce::Justification::centredLeft);
+	addAndMakeVisible (peakFallCaption);
+
+	setUpNumericSlider (*this, peakFallSlider, "settings.mixer.peakFallDbPerSec",
+						"mixer.peakFallDbPerSec",
+						toybox::settings::mixer::minPeakFallDbPerSec,
+						toybox::settings::mixer::maxPeakFallDbPerSec, " dB/s");
+	peakFallSlider.onValueChange = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setMixerPeakFallDbPerSec ((int) std::lround (peakFallSlider.getValue ()));
+	};
+
+	hint.setFont (juce::Font (juce::FontOptions (12.5f)));
+	hint.setJustificationType (juce::Justification::topLeft);
+	hint.setMinimumHorizontalScale (1.0f);
+	addAndMakeVisible (hint);
+
+	refreshLanguage ();
+	refresh ();
+}
+
+void MixerSettingsPage::refresh (void)
+{
+	const auto& store = toybox::settings::SettingsStore::getInstance ();
+
+	selectEnumCombo (colorBox, kColorItems, store.getMixerColorMode ());
+	peakHoldSlider.setValue ((double) store.getMixerPeakHoldMs (), juce::dontSendNotification);
+	peakFallSlider.setValue ((double) store.getMixerPeakFallDbPerSec (), juce::dontSendNotification);
+}
+
+void MixerSettingsPage::paint (juce::Graphics& g)
+{
+	paintHeading (g, i18n::tr ("settings.mixer"), i18n::tr ("settings.mixer.explanation"),
+				  getLocalBounds (), kTwoLineHeadingHeight, 2);
+}
+
+void MixerSettingsPage::resized (void)
+{
+	auto area = pageContent (getLocalBounds (), kTwoLineHeadingHeight);
+
+	colorCaption.setBounds (area.removeFromTop (18));
+	area.removeFromTop (4);
+
+	auto colorRow = area.removeFromTop (kFooterHeight);
+	colorBox.setBounds (colorRow.removeFromLeft (juce::jmin (200, colorRow.getWidth ())));
+
+	area.removeFromTop (12);
+	peakHoldCaption.setBounds (area.removeFromTop (18));
+	area.removeFromTop (4);
+
+	auto peakHoldRow = area.removeFromTop (kFooterHeight);
+	peakHoldSlider.setBounds (peakHoldRow.removeFromLeft (juce::jmin (320, peakHoldRow.getWidth ())));
+
+	area.removeFromTop (12);
+	peakFallCaption.setBounds (area.removeFromTop (18));
+	area.removeFromTop (4);
+
+	auto peakFallRow = area.removeFromTop (kFooterHeight);
+	peakFallSlider.setBounds (peakFallRow.removeFromLeft (juce::jmin (320, peakFallRow.getWidth ())));
+
+	area.removeFromTop (6);
+	hint.setBounds (area.removeFromTop (
+		juce::jmax (18, wrappedHeight (hint.getText (), hint.getFont (), area.getWidth ()))));
+}
+
+void MixerSettingsPage::lookAndFeelChanged (void)
+{
+	// WrappedLabel paints with findColour(); the paragraph sits in the secondary ink, like the
+	// other pages' hints (and is re-read here so a theme switch picks the new palette).
+	hint.setColour (juce::Label::textColourId, theme::secondaryText());
+	repaint ();
+}
+
+void MixerSettingsPage::refreshLanguage (void)
+{
+	colorCaption.setText (i18n::tr ("settings.mixer.colorMode"), juce::dontSendNotification);
+	relabelEnumCombo (colorBox, kColorItems);
+	colorBox.setTooltip (i18n::tr ("settings.mixer.colorModeTooltip"));
+
+	peakHoldCaption.setText (i18n::tr ("settings.mixer.peakHold"), juce::dontSendNotification);
+	peakHoldSlider.setTooltip (i18n::tr ("settings.mixer.peakHoldTooltip"));
+	peakFallCaption.setText (i18n::tr ("settings.mixer.peakFall"), juce::dontSendNotification);
+	peakFallSlider.setTooltip (i18n::tr ("settings.mixer.peakFallTooltip"));
+
+	hint.setText (i18n::tr ("settings.mixer.hint"), juce::dontSendNotification);
+	refresh ();
+	repaint ();
+}
+
+//==============================================================================
 // The oscilloscope page
 
 namespace
@@ -1539,46 +1704,7 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 	};
 	addAndMakeVisible (columnsBox);
 
-	auto setUpSlider = [this] (juce::Slider& slider, const char* componentId, const char* settingKey,
-							   int fallbackMin, int fallbackMax, const char* fallbackSuffix)
-	{
-		slider.setComponentID (componentId);
-		slider.setSliderStyle (juce::Slider::LinearHorizontal);
-		slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 76, 22);
-		colourSliderTextBox (slider);
-
-		int minimum = fallbackMin;
-		int maximum = fallbackMax;
-		juce::String suffix = juce::String::fromUTF8 (fallbackSuffix);
-
-		if (const auto* setting = toybox::settings::numericSetting (settingKey))
-		{
-			minimum = setting->minimum;
-			maximum = setting->maximum;
-			suffix = juce::String::fromUTF8 (setting->suffix);
-			slider.setRange ((double) setting->minimum, (double) setting->maximum, (double) setting->step);
-		}
-		else
-		{
-			slider.setRange ((double) minimum, (double) maximum, 1.0);
-		}
-
-		// The suffix comes from the one table that states the unit, and the number is rounded so
-		// a step of 1 never shows "33.000000" in the box.
-		slider.textFromValueFunction = [suffix] (double value)
-		{
-			return juce::String ((int) std::lround (value)) + suffix;
-		};
-		slider.valueFromTextFunction = [&slider] (const juce::String& text)
-		{
-			const auto digits = text.retainCharacters ("0123456789");
-
-			return digits.isEmpty() ? slider.getValue() : digits.getDoubleValue();
-		};
-		addAndMakeVisible (slider);
-	};
-
-	setUpSlider (windowSlider, "settings.oscilloscope.windowMs", "scope.windowMs",
+	setUpNumericSlider (*this, windowSlider, "settings.oscilloscope.windowMs", "scope.windowMs",
 				 toybox::settings::scope::minWindowMs, toybox::settings::scope::maxWindowMs, " ms");
 	windowSlider.onValueChange = [this]
 	{
@@ -1586,7 +1712,8 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 			.setScopeWindowMs ((int) std::lround (windowSlider.getValue()));
 	};
 
-	setUpSlider (windowWheelSlider, "settings.oscilloscope.windowWheelStep", "scope.windowWheelStep",
+	setUpNumericSlider (*this, windowWheelSlider, "settings.oscilloscope.windowWheelStep",
+				 "scope.windowWheelStep",
 				 toybox::settings::scope::minWheelStepPercent,
 				 toybox::settings::scope::maxWheelStepPercent, " %");
 	windowWheelSlider.onValueChange = [this]
@@ -1611,7 +1738,7 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 		});
 	addAndMakeVisible (colorBox);
 
-	setUpSlider (refreshSlider, "settings.oscilloscope.refreshHz", "scope.refreshHz",
+	setUpNumericSlider (*this, refreshSlider, "settings.oscilloscope.refreshHz", "scope.refreshHz",
 				 toybox::settings::scope::minRefreshHz, toybox::settings::scope::maxRefreshHz, " Hz");
 	refreshSlider.onValueChange = [this]
 	{
@@ -1635,7 +1762,7 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 	};
 	addAndMakeVisible (normaliseButton);
 
-	setUpSlider (amplitudeWheelSlider, "settings.oscilloscope.amplitudeWheelStep",
+	setUpNumericSlider (*this, amplitudeWheelSlider, "settings.oscilloscope.amplitudeWheelStep",
 				 "scope.amplitudeWheelStep",
 				 toybox::settings::scope::minWheelStepPercent,
 				 toybox::settings::scope::maxWheelStepPercent, " %");
@@ -1647,7 +1774,7 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 
 	// The fallback suffix is UTF-8 U+00D7 (matching the tile readout's "1.25×"); the table above
 	// supplies it in practice, this only covers a missing table entry.
-	setUpSlider (maxAmplitudeZoomSlider, "settings.oscilloscope.maxAmplitudeZoom",
+	setUpNumericSlider (*this, maxAmplitudeZoomSlider, "settings.oscilloscope.maxAmplitudeZoom",
 				 "scope.maxAmplitudeZoom",
 				 toybox::settings::scope::minMaxAmplitudeZoom,
 				 toybox::settings::scope::maxMaxAmplitudeZoom, "\xC3\x97");
@@ -2473,6 +2600,7 @@ namespace
 		{ "vgm",        "settings.vgm",        &makePage<VgmSettingsPage>,        false },
 		{ "keyboard",   "settings.keyboard",   &makePage<KeyboardSettingsPage>,   false },
 		{ "oscilloscope", "settings.oscilloscope", &makePage<OscilloscopeSettingsPage>, false },
+		{ "mixer",      "settings.mixer",      &makePage<MixerSettingsPage>,      false },
 		{ "fm", "settings.fm", &makePage<FmSettingsPage>, false },
 		{ "export",     "settings.export",     &makePage<ExportSettingsPage>,     false },
 		{ "audio",      "settings.audio",      &makePage<AudioSettingsPage>,      true  },

@@ -7,6 +7,7 @@
 #include "ChannelGlyphs.h"
 #include "ChannelNameLayout.h"
 #include "Icons.h"
+#include "MeterPeak.h"
 #include "MeterScale.h"
 #include "MidiMenu.h"
 #include "Theme.h"
@@ -91,6 +92,9 @@ ChannelStrip::ChannelStrip (void)
 	panKnob.setDoubleClickReturnValue (true, 0.0);
 	panKnob.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f,
 								 juce::MathConstants<float>::pi * 2.75f, true);
+	// The pan knob's arc grows out of the centre (FL Studio's pan control): no arc at 0, left
+	// arc for negative pan, right arc for positive. Other knobs keep the start-to-pointer arc.
+	panKnob.getProperties().set (ToyboxLookAndFeel::rotaryArcFromCentreProperty, true);
 	panKnob.onValueChange = [this]
 	{
 		if (onPanChanged != nullptr)
@@ -185,6 +189,18 @@ void ChannelStrip::setup (const juce::String& name, bool isMasterStrip, int trac
 	master = isMasterStrip;
 	trackIndex = trackIndexToUse;
 
+	// The strip itself is addressable by scripts (the master's id is set by MixerPanel): a
+	// clickat lands on the meter and must reach the same mouseDown the window sends.
+	if (! master)
+	{
+		setComponentID ("mixer.track." + juce::String (trackIndex));
+	}
+
+	// The window scripts drive the two sliders the same way they drive the selectors: per strip,
+	// so a script can pan one track left and another right without touching the rest.
+	gainSlider.setComponentID (master ? "mixer.master.gain" : "mixer.gain." + juce::String (trackIndex));
+	panKnob.setComponentID (master ? "mixer.master.pan" : "mixer.pan." + juce::String (trackIndex));
+
 	// The window scripts drive the selector through this ID; the master has its own so a test can
 	// reach either kind of strip without relying on tree order.
 	outputBox.setComponentID (master ? "mixer.master.output" : "mixer.output");
@@ -264,7 +280,7 @@ void ChannelStrip::refreshLanguage (void)
 }
 
 void ChannelStrip::setValues (float gain, float pan, bool muted, bool soloed,
-							  float peakLValue, float peakRValue, float dim)
+							  const MeterLevels& meter, float dim)
 {
 	gainSlider.setValue (gain, juce::dontSendNotification);
 	panKnob.setValue (pan, juce::dontSendNotification);
@@ -285,22 +301,56 @@ void ChannelStrip::setValues (float gain, float pan, bool muted, bool soloed,
 		repaint (buttonGlowBounds (soloButton.getBounds(), theme::compactGlowBlur));
 	}
 
-	peakL = peakLValue;
-	peakR = peakRValue;
+	peakL = meter.peakLeft;
+	peakR = meter.peakRight;
+	holdL = meter.holdLeft;
+	holdR = meter.holdRight;
 
 	setAlpha (dim);		// dims the strip (and its controls) while its chip is muted
 
 	// Only the meter area is repainted, and only when it actually moved: repainting the strip
 	// would drag its child controls into every frame, and each of those draws a blurred
-	// shadow - that is what makes the difference between a quiet mixer and a busy GPU.
+	// shadow - that is what makes the difference between a quiet mixer and a busy GPU. A line
+	// crossing 0 dBFS repaints too, because its colour changes (D4).
 	const bool meterMoved = (std::abs (peakL - drawnPeakL) > 0.001f
-							 || std::abs (peakR - drawnPeakR) > 0.001f);
+							 || std::abs (peakR - drawnPeakR) > 0.001f
+							 || std::abs (holdL - drawnHoldL) > 0.001f
+							 || std::abs (holdR - drawnHoldR) > 0.001f
+							 || meter::isOverZeroDb (holdL) != meter::isOverZeroDb (drawnHoldL)
+							 || meter::isOverZeroDb (holdR) != meter::isOverZeroDb (drawnHoldR));
 	if (meterMoved)
 	{
 		drawnPeakL = peakL;
 		drawnPeakR = peakR;
+		drawnHoldL = holdL;
+		drawnHoldR = holdR;
 		repaint (meterBounds.isEmpty() ? getLocalBounds() : meterBounds.expanded (1));
 	}
+}
+
+void ChannelStrip::setStripColour (juce::Colour colour)
+{
+	if (hasStripColour && stripColour == colour)
+	{
+		return;
+	}
+
+	stripColour = colour;
+	hasStripColour = true;
+	applyStripColour();
+}
+
+void ChannelStrip::applyStripColour (void)
+{
+	if (! hasStripColour)
+	{
+		return;
+	}
+
+	// One colour for the two things that say which track this is: the pan arc and the fader's
+	// filled travel (D6). The knob face, fader cap, meter and buttons stay neutral.
+	panKnob.setColour (juce::Slider::trackColourId, stripColour);
+	gainSlider.setColour (juce::Slider::trackColourId, stripColour);
 }
 
 void ChannelStrip::setOutputOptions (const std::vector<OutputOption>& options, playback::OutputTarget selected)
@@ -536,6 +586,19 @@ void ChannelStrip::lookAndFeelChanged (void)
 	// of flipping to onAccent (white in the light palette, near-black in the dark one)
 	soloButton.setColour (juce::TextButton::buttonOnColourId, theme::solo());
 	soloButton.setColour (juce::TextButton::textColourOnId, theme::primaryText());
+
+	// A palette change resets slider colours to the LookAndFeel's accent; a track strip has to
+	// put its own colour back (the panel also re-resolves it on the next tick).
+	applyStripColour();
+}
+
+void ChannelStrip::mouseDown (const juce::MouseEvent& event)
+{
+	// Clicking the meter clears this channel's peak-hold lines (D4); the panel owns the state.
+	if (meterBounds.contains (event.getPosition()) && onPeakHoldReset != nullptr)
+	{
+		onPeakHoldReset();
+	}
 }
 
 void ChannelStrip::paint (juce::Graphics& g)
@@ -609,7 +672,7 @@ void ChannelStrip::drawMeter (juce::Graphics& g) const
 	gradient.addColour (meter::dbToPosition (-6.0f), theme::meterMid());
 	gradient.addColour (meter::dbToPosition (0.0f), theme::meterHigh());
 
-	const auto drawBar = [&g, &gradient] (juce::Rectangle<int> bar, float level)
+	const auto drawBar = [&g, &gradient] (juce::Rectangle<int> bar, float level, float hold)
 	{
 		g.setColour (theme::track());
 		g.fillRoundedRectangle (bar.toFloat(), 1.5f);
@@ -621,13 +684,29 @@ void ChannelStrip::drawMeter (juce::Graphics& g) const
 			g.setGradientFill (gradient);
 			g.fillRoundedRectangle (bar.toFloat().withTop ((float) bar.getBottom() - filled), 1.5f);
 		}
+
+		// The peak-hold line rides above the bar (D1/D4): hidden while it coincides with the bar,
+		// thin and semi-transparent so it stays behind the bars' visual weight. Its base colour
+		// clears the graphic floor on the trough; the warning switches above 0 dBFS.
+		const float heldPosition = meter::levelToPosition (hold);
+		if (meter::peakLineShown (hold, level))
+		{
+			const float thickness = meter::peakLineThickness;
+			const float y = (float) bar.getBottom() - heldPosition * (float) bar.getHeight();
+			const float top = juce::jlimit ((float) bar.getY() + 1.0f,
+											(float) bar.getBottom() - 2.0f, y - thickness * 0.5f);
+			g.setColour (theme::meterPeakColour (meter::isOverZeroDb (hold))
+							 .withAlpha (meter::peakLineAlpha));
+			g.fillRoundedRectangle ((float) bar.getX(), top, (float) bar.getWidth(), thickness,
+									thickness * 0.5f);
+		}
 	};
 
 	auto bars = meterBounds;
 	const int barWidth = juce::jmax (2, (bars.getWidth() - kMeterGap) / 2);
-	drawBar (bars.removeFromLeft (barWidth), peakL);
+	drawBar (bars.removeFromLeft (barWidth), peakL, holdL);
 	bars.removeFromLeft (kMeterGap);
-	drawBar (bars.removeFromLeft (barWidth), peakR);
+	drawBar (bars.removeFromLeft (barWidth), peakR, holdR);
 }
 
 void ChannelStrip::drawScale (juce::Graphics& g) const
