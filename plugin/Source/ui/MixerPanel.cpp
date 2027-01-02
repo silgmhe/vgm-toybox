@@ -455,15 +455,15 @@ void MixerPanel::refreshValues (void)
 		strips[(int) i]->setStripColour (
 			theme::readableColor (raw, theme::track(), theme::kGraphicContrastFloor));
 
-		ChannelStrip::MeterLevels meter;
-		meter.peakLeft = meterLeft[i];
-		meter.peakRight = meterRight[i];
-		meter.holdLeft = holdLeft[i].heldLinear;
-		meter.holdRight = holdRight[i].heldLinear;
+		ChannelStrip::MeterLevels levels;
+		levels.barLeft = meterLeft[i];
+		levels.barRight = meterRight[i];
+		levels.holdLeft = holdLeft[i].heldLinear;
+		levels.holdRight = holdRight[i].heldLinear;
 
 		strips[(int) i]->setValues (engine.getTrackGain (i), engine.getTrackPan (i),
 									engine.isTrackMuted (i), engine.isTrackSoloed (i),
-									meter,
+									levels,
 									deviceIsMuted (chips, tracks[i].deviceId) ? 0.45f : 1.0f);
 		strips[(int) i]->setMidiState (engine.getTrackMidiChannel (i),
 									   engine.canEmitMidi () ? tracks[i].midiCapability
@@ -487,16 +487,16 @@ void MixerPanel::refreshValues (void)
 												  fallDbPerSec);
 	}
 
-	ChannelStrip::MeterLevels masterMeter;
-	masterMeter.peakLeft = masterPeakL;
-	masterMeter.peakRight = masterPeakR;
-	masterMeter.holdLeft = masterHoldLeft.heldLinear;
-	masterMeter.holdRight = masterHoldRight.heldLinear;
+	ChannelStrip::MeterLevels masterLevels;
+	masterLevels.barLeft = masterPeakL;
+	masterLevels.barRight = masterPeakR;
+	masterLevels.holdLeft = masterHoldLeft.heldLinear;
+	masterLevels.holdRight = masterHoldRight.heldLinear;
 
 	// the master strip is never dimmed: its gain is applied in both modes and its output
 	// selector works with the mixer on and off (switched off it is the only path)
 	masterStrip.setValues (engine.getMixerMasterGain(), 0.0f, engine.isMasterMuted(), false,
-						   masterMeter, 1.0f);
+						   masterLevels, 1.0f);
 	masterStrip.setMidiState (engine.getMasterMidiChannel(), playback::MidiCapability::melodic);
 
 	if (routesChanged || masterStrip.getShownOutput() != engine.getMasterOutput())

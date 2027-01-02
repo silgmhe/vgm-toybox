@@ -280,7 +280,7 @@ void ChannelStrip::refreshLanguage (void)
 }
 
 void ChannelStrip::setValues (float gain, float pan, bool muted, bool soloed,
-							  const MeterLevels& meter, float dim)
+							  const MeterLevels& levels, float dim)
 {
 	gainSlider.setValue (gain, juce::dontSendNotification);
 	panKnob.setValue (pan, juce::dontSendNotification);
@@ -301,10 +301,10 @@ void ChannelStrip::setValues (float gain, float pan, bool muted, bool soloed,
 		repaint (buttonGlowBounds (soloButton.getBounds(), theme::compactGlowBlur));
 	}
 
-	peakL = meter.peakLeft;
-	peakR = meter.peakRight;
-	holdL = meter.holdLeft;
-	holdR = meter.holdRight;
+	peakL = levels.barLeft;
+	peakR = levels.barRight;
+	holdL = levels.holdLeft;
+	holdR = levels.holdRight;
 
 	setAlpha (dim);		// dims the strip (and its controls) while its chip is muted
 

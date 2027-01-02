@@ -56,11 +56,12 @@ public:
 	};
 
 	/** One channel's meter state for a tick: the decayed bar levels and the peak-hold lines.
-		Grouped so the four values cannot be passed in the wrong order (design doc D12). */
+		Grouped so the four values cannot be passed in the wrong order (design doc D12). The bars
+		are named `bar*`, not `peak*`: the peak-hold line is what this feature calls the held peak. */
 	struct MeterLevels
 	{
-		float peakLeft = 0.0f;
-		float peakRight = 0.0f;
+		float barLeft = 0.0f;
+		float barRight = 0.0f;
 		float holdLeft = 0.0f;		// 0 = no line
 		float holdRight = 0.0f;
 	};
@@ -85,7 +86,7 @@ public:
 	void setChannelKind (chips::ChannelKind kind);
 
 	/** Updates every control without firing the callbacks; the meters are already decayed. */
-	void setValues (float gain, float pan, bool muted, bool soloed, const MeterLevels& meter, float dim);
+	void setValues (float gain, float pan, bool muted, bool soloed, const MeterLevels& levels, float dim);
 
 	/** **The track strip's channel colour** - the pan knob's arc and the fader's fill (design
 		doc D6/D8). The caller has already applied the readability floor, so the strip only
