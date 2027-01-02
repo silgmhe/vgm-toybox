@@ -93,9 +93,12 @@ int baseNoteFor (int widthPixels, const KeyboardRangeRequest& request);
 
 /** The window a column of `widthPixels` shows when it starts at `base`.
 
-	The count of keys is rounded to the nearest, and the width derived from it, so the keyboard
-	fills the column at every window width instead of changing a whole key at a time. Nothing
-	above `lastMusicalNote` is ever drawn: the key count is clamped to the notes that exist.
+	`base` must be an octave-aligned note in `firstMusicalNote..lastMusicalNote` (asserted); the
+	panel's callers keep it so through KeyboardRangeRequest, and the test loops every octave from
+	C-2 to C8. The count of keys is rounded to the nearest, and the width derived from it, so the
+	keyboard fills the column at every window width instead of changing a whole key at a time.
+	Nothing above `lastMusicalNote` is ever drawn: the key count is clamped to the notes that
+	exist, so every white key in `0..whiteKeys-1` is at most `lastNote`.
 */
 KeyboardWindow windowForBase (int widthPixels, int base);
 

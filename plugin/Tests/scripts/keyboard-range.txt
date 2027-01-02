@@ -56,6 +56,16 @@ tick
 assert engine keyboardBase == 24
 assert engine keyboardWhiteKeys == 41
 
+# While a fixed start is active the shift controls are inert: Ctrl+wheel must neither move the
+# window nor record a hidden manual base that would surface when "Automatic" returns (K-1).
+# Header arrows and the in-row arrows go through the same shiftOctaves() path.
+wheel view.keyboard 600 300 -0.5 ctrl
+assert engine keyboardBase == 24
+assert engine keyboardWhiteKeys == 41
+wheel view.keyboard 600 300 0.5 ctrl
+assert engine keyboardBase == 24
+assert engine keyboardWhiteKeys == 41
+
 # Another fixed start (index 2 -> note 36), distinct from the manual base of 48.
 settings keyboard
 tick
@@ -82,6 +92,17 @@ assert engine keyboardBase == 36
 assert engine keyboardWhiteKeys == 41
 engine play
 host 0.2 playing
+tick
+assert engine keyboardBase == 60
+assert engine keyboardWhiteKeys == 40
+
+# Outside the keyboard view the window query reports the -1 sentinel, never a default C2 window
+# (K-8: base 36 is also a real C2, so a default would let a weak assert pass on the wrong view).
+menu invoke view.mixer
+tick
+assert engine keyboardBase == -1
+assert engine keyboardWhiteKeys == -1
+menu invoke view.keyboard
 tick
 assert engine keyboardBase == 60
 assert engine keyboardWhiteKeys == 40

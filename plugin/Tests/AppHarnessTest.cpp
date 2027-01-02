@@ -1426,7 +1426,7 @@ private:
 		std::printf ("    assert engine position <op> <value>   the transport, in seconds\n");
 		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback|scopeWindowSamples|scopeTrigger|scopeRemoveDc|scopeNormalise|scopeMutedDisplay|scopeMsButtons|scopeReadoutHover|scopeTooltip|scopeEmpty|scopeSlot.<n>|scopeFlat.<n>|scopeTileWindow.<n>|scopeTileZoom.<n>|scopeReadout.<n> <op> <value>\n");
 		std::printf ("    assert engine keyboardSlot.<trackIndex> <op> <value>   the keyboard row's resolved palette slot\n");
-		std::printf ("    assert engine keyboardBase|keyboardWhiteKeys <op> <value>   the keyboard's visible range window\n");
+		std::printf ("    assert engine keyboardBase|keyboardWhiteKeys <op> <value>   the keyboard's visible range window (-1 outside the keyboard view)\n");
 		std::printf ("    ops: == != contains ~= (~= is numeric, within 0.05 = one block of slack)\n");
 	}
 

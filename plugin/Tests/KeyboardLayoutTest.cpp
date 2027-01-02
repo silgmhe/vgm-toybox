@@ -8,7 +8,7 @@
 	just a function that could be called with a number and asked what it returned.
 
 	Checks: the octave a note is named in, the note of a given white key, how many octaves a column
-	is worth, that the span never describes a key past the top of the MIDI range, that it always
+	is worth, that a window never describes a key past the top of the MIDI range, that it always
 	ends on a white key, that a shift is refused exactly when it would lose keys, and - last - which
 	columns a new snapshot forces to be repainted.
 
@@ -66,43 +66,43 @@ void testWhiteKeys (void)
 	check (keyboard::octaveFloor (-1) == -12, "and the note below it floors into the previous octave");
 }
 
-void testSpans (void)
+void testWindowShapes (void)
 {
 	// Twenty pixels a key: a 700 pixel column is thirty-five white keys, five octaves.
 	{
-		const auto span = keyboard::windowForBase (700, 36);
+		const auto window = keyboard::windowForBase (700, 36);
 
-		check (span.whiteKeys > 30, "a wide column shows more than four octaves");
-		check (span.keyWidth >= 19.0f && span.keyWidth <= 21.0f, "the keys stay about twenty pixels");
+		check (window.whiteKeys > 30, "a wide column shows more than four octaves");
+		check (window.keyWidth >= 19.0f && window.keyWidth <= 21.0f, "the keys stay about twenty pixels");
 
-		// The block must end on a white key: a span whose last key is a black one would draw a
+		// The block must end on a white key: a window whose last key is a black one would draw a
 		// half bar at the right edge.
-		const int pc = span.lastNote % 12;
+		const int pc = window.lastNote % 12;
 		check (pc == 0 || pc == 2 || pc == 4 || pc == 5 || pc == 7 || pc == 9 || pc == 11,
-			   "the last key of a span is a white one");
+			   "the last key of a window is a white one");
 	}
 
 	// Narrow: the count gives way to a floor of fourteen white keys, and the width shrinks to fit.
 	{
-		const auto span = keyboard::windowForBase (200, 36);
+		const auto window = keyboard::windowForBase (200, 36);
 
-		check (span.whiteKeys >= 14, "a narrow column still shows two octaves");
-		check (span.keyWidth < 20.0f, "and pays for it with narrower keys");
+		check (window.whiteKeys >= 14, "a narrow column still shows two octaves");
+		check (window.keyWidth < 20.0f, "and pays for it with narrower keys");
 	}
 
-	// Near the top of the range the span cannot describe keys that do not exist.
+	// Near the top of the range the window cannot describe keys that do not exist.
 	{
-		const auto span = keyboard::windowForBase (2000, 120);		// C8 upwards
+		const auto window = keyboard::windowForBase (2000, 120);		// C8 upwards
 
-		check (span.lastNote <= keyboard::lastMusicalNote, "a span never runs past the MIDI range");
-		check (span.whiteKeys <= 8, "and there are only a few white keys left up there");
+		check (window.lastNote <= keyboard::lastMusicalNote, "a window never runs past the MIDI range");
+		check (window.whiteKeys <= 8, "and there are only a few white keys left up there");
 	}
 
 	// A very wide column is filled without inventing notes past G8.
 	{
-		const auto span = keyboard::windowForBase (4000, 0);
+		const auto window = keyboard::windowForBase (4000, 0);
 
-		check (span.lastNote <= keyboard::lastMusicalNote, "a huge window still stops at the top");
+		check (window.lastNote <= keyboard::lastMusicalNote, "a huge window still stops at the top");
 	}
 }
 
@@ -181,19 +181,54 @@ void testWindow (void)
 	}
 }
 
-void testShifts (void)
+void testWindowShifts (void)
 {
-	const auto span = keyboard::windowForBase (700, 60);
+	const auto window = keyboard::windowForBase (700, 60);
 
-	check (keyboard::canShift (span, -1), "a block in the middle can move down an octave");
+	check (keyboard::canShift (window, -1), "a window in the middle can move down an octave");
 
 	// Right is allowed only while the same number of keys still fits: shifting into the top of the
 	// range shortens the block, which is the fault that made the right arrow shrink the keyboard.
 	const auto atTop = keyboard::windowForBase (700, 96);
-	check (! keyboard::canShift (atTop, 1), "a block that would be shortened cannot move right");
+	check (! keyboard::canShift (atTop, 1), "a window that would be shortened cannot move right");
 
 	const auto atBottom = keyboard::windowForBase (700, 0);
 	check (! keyboard::canShift (atBottom, -1), "and the bottom of the range cannot move left");
+}
+
+/** The invariant the painters now rely on instead of guarding each key: every window describes
+	only notes that exist and ends on the white key it reports. In particular no white key is
+	past G8, so the paint loop no longer needs the `continue` that used to hide a bad count. */
+void testWindowInvariants (void)
+{
+	const int widths[] = { 60, 200, 400, 700, 1076, 1500, 2000, 4000 };
+
+	for (const int width : widths)
+	{
+		for (int base = 0; base <= 120; base += 12)
+		{
+			const auto window = keyboard::windowForBase (width, base);
+
+			check (window.base == base, "a window keeps the base it was asked for");
+			check (window.whiteKeys >= 1, "a window has at least one white key");
+			check (window.lastNote == keyboard::noteForWhite (base, window.whiteKeys - 1),
+				   "a window ends on its last white key");
+			check (window.lastNote <= keyboard::lastMusicalNote,
+				   "a window never ends past the MIDI range");
+
+			bool allExist = true;
+
+			for (int k = 0; k < window.whiteKeys; ++k)
+			{
+				if (keyboard::noteForWhite (base, k) > keyboard::lastMusicalNote)
+				{
+					allExist = false;
+				}
+			}
+
+			check (allExist, "every white key in a window is a note that exists");
+		}
+	}
 }
 
 /** A whole-row repaint must stop at the neighbouring keyboards, and the column width helper must
@@ -638,9 +673,10 @@ int main (void)
 
 	testNaming ();
 	testWhiteKeys ();
-	testSpans ();
+	testWindowShapes ();
 	testWindow ();
-	testShifts ();
+	testWindowShifts ();
+	testWindowInvariants ();
 	testRowPaintReach ();
 	testWaveShapes ();
 	testRowLayout ();

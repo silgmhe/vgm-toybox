@@ -305,18 +305,13 @@ public:
 		relayout ();
 		syncScrollBar ();
 
-		// The visible window may have moved because this snapshot held a new extreme note. That
-		// moves every row's keyboard and the header together, so it is invalidated whole; the
-		// per-row signatures only know channel-local changes.
+		// The visible window may have moved because this snapshot held a new extreme note.
+		// refreshWindow() queues the whole-panel repaint itself; the per-row signatures only
+		// know channel-local changes, but are still updated so the next snapshot does not repeat
+		// them.
 		const bool windowMoved = refreshWindow ();
 
-		repaintChangedRows ();
-
-		if (windowMoved)
-		{
-			paintedWindow = window;
-			repaint ();
-		}
+		repaintChangedRows (windowMoved);
 	}
 
 	/** Repaints only the rows whose appearance changed since the last snapshot.
@@ -332,15 +327,22 @@ public:
 
 		The decision itself is keyboard::compareRow(), out in KeyboardRowLayout, where a test can
 		call it with two values and no window at all.
+
+		With `updateOnly`, changed rows are recorded in `painted` without asking for their own
+		repaints: the caller has already queued a whole-panel repaint (a moved window covers every
+		row).
 	*/
-	void repaintChangedRows (void)
+	void repaintChangedRows (bool updateOnly = false)
 	{
 		const auto count = snapshot.channels.size ();
 
 		if (painted.size () != count)
 		{
 			painted.assign (count, keyboard::RowSignature {});
-			repaint ();
+			if (! updateOnly)
+			{
+				repaint ();
+			}
 			return;
 		}
 
@@ -376,6 +378,11 @@ public:
 			}
 
 			before = now;
+
+			if (updateOnly)
+			{
+				continue;
+			}
 
 			if (change.wholeRow)
 			{
@@ -539,7 +546,6 @@ public:
 		clampScroll ();
 		relayout ();
 		refreshWindow ();
-		paintedWindow = window;
 		verticalBar.setBounds (scrollBarTrack ());
 		syncScrollBar ();
 		repaint ();
@@ -594,7 +600,8 @@ public:
 			// Back to following the song, and back to the setting's answer if it named a note.
 			manualBase = -1;
 			refreshWindow ();
-			paintedWindow = window;
+			// The header's automatic colour can change even when the base note it lands on is the
+			// same, and refreshWindow() only repaints on a window change.
 			repaint ();
 			return;
 		}
@@ -656,8 +663,9 @@ public:
 
 		const auto point = event.getPosition ();
 		const auto controls = shiftControlLayout (shiftControlsArea ());
-		const int hovered = controls.left.contains (point) ? 0
-						  : (controls.right.contains (point) ? 1 : -1);
+		const int hovered = ! manualShiftAllowed () ? -1
+						  : (controls.left.contains (point) ? 0
+						  : (controls.right.contains (point) ? 1 : -1));
 
 		int rowChannel = -1;
 		bool rowMute = false;
@@ -864,11 +872,13 @@ private:
 		keyboardWidth = keyboard::keyboardColumnWidth (getWidth (), metrics);
 	}
 
-	/** **Recomputes the visible window from the current inputs and says whether it moved.**
+	/** **Recomputes the visible window from the current inputs, repainting the panel if it moved.**
 
 		The single place that resolves the window (start-note setting > manual shift > the song's
-		observed range) and the single place that knows a moved window needs the whole panel
-		repainted: every row draws the same window and the header shows it.
+		observed range) and the single writer of `paintedWindow`: when the resolved window differs
+		from the one last fully painted, it records the new value and queues the whole-panel
+		repaint, because every row's keyboard and the header move together (the per-row
+		signatures only know channel-local changes). Returns whether the window moved.
 	*/
 	bool refreshWindow (void)
 	{
@@ -880,9 +890,18 @@ private:
 		request.observedMin = observedMin;
 		request.observedMax = observedMax;
 
-		window = keyboard::windowFor (keyboardWidth, request);
+		const auto resolved = keyboard::windowFor (keyboardWidth, request);
+		const bool moved = resolved != paintedWindow;
 
-		return window != paintedWindow;
+		window = resolved;
+
+		if (moved)
+		{
+			paintedWindow = window;
+			repaint ();
+		}
+
+		return moved;
 	}
 
 	/** Pushes the content height into the bar without the bar pushing it back. */
@@ -986,6 +1005,15 @@ private:
 		return controls;
 	}
 
+	/** Whether the window can be moved by hand. A fixed start-note setting wins over manual
+		shifts (KeyboardRangeRequest), so the arrow controls, the wheel and the out-of-range
+		arrows stay inert while one is active - and no hidden manual base is recorded for a click
+		that cannot move the window. */
+	static bool manualShiftAllowed (void)
+	{
+		return toybox::settings::SettingsStore::getInstance ().getKeyboardStartNote () < 0;
+	}
+
 	/** The octave shift, and the note the window currently starts at. Reads `window` - the same
 		value the rows paint - never a value written during an earlier paint. */
 	void paintShiftControls (juce::Graphics& g, juce::Rectangle<int> area,
@@ -998,8 +1026,9 @@ private:
 			return;
 		}
 
-		const bool canGoDown = keyboard::canShift (window, -1);
-		const bool canGoUp = keyboard::canShift (window, 1);
+		const bool shiftable = manualShiftAllowed ();
+		const bool canGoDown = shiftable && keyboard::canShift (window, -1);
+		const bool canGoUp = shiftable && keyboard::canShift (window, 1);
 
 		const auto drawShift = [&] (juce::Rectangle<int> bounds, const juce::String& glyph,
 									bool enabled, int index)
@@ -1181,14 +1210,6 @@ private:
 		for (int k = 0; k < window.whiteKeys; ++k)
 		{
 			const int keyNote = keyboard::noteForWhite (window.base, k);
-
-			// The white-key count is an estimate rounded up to a whole octave; past G8 there is
-			// nothing to draw, so the last one or two of them are dropped here.
-			if (keyNote > keyboard::lastMusicalNote)
-			{
-				continue;
-			}
-
 			const juce::Rectangle<float> key (offsetX + whiteWidth * (float) k,
 											  (float) area.getY (), whiteWidth - 1.0f,
 											  (float) area.getHeight ());
@@ -1205,6 +1226,7 @@ private:
 
 			const int keyNote = keyboard::noteForWhite (window.base, k) + 1;
 
+			// Still needed at the top: G8 is a white key, and its G#8 (128) does not exist.
 			if (keyNote > keyboard::lastMusicalNote) { continue; }
 
 			const juce::Rectangle<float> key (offsetX + whiteWidth * (float) (k + 1) - blackWidth * 0.5f,
@@ -1224,11 +1246,6 @@ private:
 			for (int k = 0; k < window.whiteKeys; ++k)
 			{
 				const int keyNote = keyboard::noteForWhite (window.base, k);
-
-				if (keyNote > keyboard::lastMusicalNote)
-				{
-					break;
-				}
 
 				if (keyNote % 12 != 0)
 				{
@@ -1282,6 +1299,7 @@ private:
 		// Out of range: the note is further along the keyboard than the keys on screen. The arrow
 		// points that way and, when clicked, moves the window there.
 		if (note >= 0 && (note < window.base || note > window.lastNote)
+			&& manualShiftAllowed ()
 			&& toybox::settings::SettingsStore::getInstance ().getKeyboardRangeHints ())
 		{
 			const bool above = note > window.lastNote;
@@ -1343,11 +1361,13 @@ private:
 		}
 	}
 
-	/** Moves the window by whole octaves; the setting and the song's observed range both yield
-		to it until the next song. */
+	/** Moves the window by whole octaves. The song's observed range yields to it until the next
+		song; a fixed start-note setting wins over both (KeyboardRangeRequest), so the controls
+		are inert while one is set. Returning before touching manualBase is the point: recording
+		an octave that cannot move is how "automatic" later jumped to a hidden base. */
 	void shiftOctaves (int direction)
 	{
-		if (! keyboard::canShift (window, direction))
+		if (! manualShiftAllowed () || ! keyboard::canShift (window, direction))
 		{
 			return;
 		}
@@ -1357,7 +1377,8 @@ private:
 								   keyboard::lastMusicalNote - 12,
 								   window.base + step);
 		refreshWindow ();
-		paintedWindow = window;
+		// The header's automatic/manual colour changes on the first manual shift even if the
+		// resolved window had not; refreshWindow() only repaints when the window moves.
 		repaint ();
 	}
 
@@ -1420,9 +1441,10 @@ private:
 		docs/issue/2027-01-02-the-keyboard-that-tore-when-its-range-moved.md). */
 	keyboard::KeyboardWindow window;
 
-	/** The window the panel was last fully repainted for. When refreshWindow() moves `window`
-		past this, the whole panel is repainted: a moved window shifts every row's keyboard and
-		the header together, which per-row signatures cannot express. */
+	/** The window the panel was last fully repainted for. Written only by refreshWindow(),
+		which also queues that whole-panel repaint when `window` differs from this value: a moved
+		window shifts every row's keyboard and the header together, which per-row signatures
+		cannot express. */
 	keyboard::KeyboardWindow paintedWindow;
 
 	/** Width of the keyboard column, recomputed with the layout so refreshWindow() has it even
@@ -1891,7 +1913,15 @@ keyboard::KeyboardWindow ContentSlot::keyboardWindow (void) const
 {
 	if (current != ContentView::keyboard || keyboardPanel == nullptr)
 	{
-		return {};
+		// A sentinel, not the default window (whose base 36 is also a real C2): the harness has
+		// to tell "not on the keyboard view" from a real window, the same way
+		// keyboardColourSlotForTrack() returns -2.
+		keyboard::KeyboardWindow none;
+		none.base = -1;
+		none.whiteKeys = -1;
+		none.lastNote = -1;
+		none.keyWidth = 0.0f;
+		return none;
 	}
 
 	return keyboardPanel->currentWindow ();

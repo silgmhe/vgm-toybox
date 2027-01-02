@@ -137,6 +137,8 @@ int baseNoteFor (int widthPixels, const KeyboardRangeRequest& request)
 
 KeyboardWindow windowForBase (int widthPixels, int base)
 {
+	jassert (base >= firstMusicalNote && base <= lastMusicalNote && base % 12 == 0);
+
 	KeyboardWindow window;
 
 	const int wanted = whiteKeysFor (widthPixels);
@@ -150,9 +152,9 @@ KeyboardWindow windowForBase (int widthPixels, int base)
 	// like it had been cut.
 	//
 	// The octave formula overcounts the last, partial octave - it always adds seven - so the count
-	// is then trimmed until the last key is a note that exists. Without this a span could describe
-	// C9, which the panel silently skipped at draw time: the invariant belongs here, where it can
-	// be asserted, rather than in a `continue` inside a paint loop.
+	// is then trimmed until the last key is a note that exists. Without this a window could
+	// describe C9, which the panel silently skipped at draw time: the invariant belongs here,
+	// where it can be asserted, rather than in a `continue` inside a paint loop.
 	const int whiteByRange = ((lastMusicalNote - window.base) / 12) * 7 + 7;
 	window.whiteKeys = juce::jmin (window.whiteKeys, whiteByRange);
 

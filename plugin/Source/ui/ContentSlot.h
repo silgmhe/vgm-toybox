@@ -128,8 +128,9 @@ public:
 	int keyboardColourSlotForTrack (int trackIndex) const;
 
 	/** **The visible keyboard window** (base note, white-key count, key width) the panel paints
-		with - a default window when the keyboard is not the current view. Every row paints from
-		this one value; the harness reads it to assert that a range change reached the drawing. */
+		with. Every row paints from this one value; the harness reads it to assert that a range
+		change reached the drawing. When the keyboard is not the current view both `base` and
+		`whiteKeys` are -1 (a sentinel, never the default C2 window). */
 	keyboard::KeyboardWindow keyboardWindow (void) const;
 
 	void refresh (void);
