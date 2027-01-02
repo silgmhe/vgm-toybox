@@ -433,6 +433,15 @@ private:
 		Every listener here only reads the store, so none of them can re-enter a write. */
 	void broadcastChange (void);
 
+	/** Saves the file after a preference changed and tells every listener. The caller has
+		checked that `file` exists and that the stored value actually changed. */
+	void commitStoredChange (void);
+
+	/** Clamps `value` to the numeric setting's bounds and, when it differs from the stored
+		value, stores and commits it. Shared by the oscilloscope sliders and the keyboard
+		refresh rate so the clamp/compare/save rule exists once. */
+	void storeNumericPreference (const NumericSetting& setting, int value);
+
 	std::unique_ptr<juce::PropertiesFile> file;
 	juce::String lastErrorMessage;
 

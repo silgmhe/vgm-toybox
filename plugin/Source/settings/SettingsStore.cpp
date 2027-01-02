@@ -420,23 +420,10 @@ int SettingsStore::getKeyboardRefreshHz (void) const
 
 void SettingsStore::setKeyboardRefreshHz (int hz)
 {
-	const auto* setting = numericSetting ("keyboard.refreshHz");
-
-	if (setting == nullptr)
+	if (const auto* setting = numericSetting ("keyboard.refreshHz"))
 	{
-		return;
+		storeNumericPreference (*setting, hz);
 	}
-
-	const int clamped = juce::jlimit (setting->minimum, setting->maximum, hz);
-
-	if (file == nullptr || clamped == getKeyboardRefreshHz())
-	{
-		return;
-	}
-
-	setNumericSetting (*setting, clamped);
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
 }
 
 // --- the Oscilloscope page's display preferences --------------------------------------------
@@ -458,8 +445,7 @@ void SettingsStore::setScopeColumns (int columns)
 	}
 
 	file->setValue (kScopeColumnsKey, clamped);
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
+	commitStoredChange();
 }
 
 int SettingsStore::getScopeWindowMs (void) const
@@ -470,23 +456,10 @@ int SettingsStore::getScopeWindowMs (void) const
 
 void SettingsStore::setScopeWindowMs (int milliseconds)
 {
-	const auto* setting = numericSetting ("scope.windowMs");
-
-	if (setting == nullptr)
+	if (const auto* setting = numericSetting ("scope.windowMs"))
 	{
-		return;
+		storeNumericPreference (*setting, milliseconds);
 	}
-
-	const int clamped = juce::jlimit (setting->minimum, setting->maximum, milliseconds);
-
-	if (file == nullptr || clamped == getScopeWindowMs())
-	{
-		return;
-	}
-
-	setNumericSetting (*setting, clamped);
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
 }
 
 int SettingsStore::getScopeRefreshHz (void) const
@@ -497,23 +470,10 @@ int SettingsStore::getScopeRefreshHz (void) const
 
 void SettingsStore::setScopeRefreshHz (int hz)
 {
-	const auto* setting = numericSetting ("scope.refreshHz");
-
-	if (setting == nullptr)
+	if (const auto* setting = numericSetting ("scope.refreshHz"))
 	{
-		return;
+		storeNumericPreference (*setting, hz);
 	}
-
-	const int clamped = juce::jlimit (setting->minimum, setting->maximum, hz);
-
-	if (file == nullptr || clamped == getScopeRefreshHz())
-	{
-		return;
-	}
-
-	setNumericSetting (*setting, clamped);
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
 }
 
 playback::scope::TriggerMode SettingsStore::getScopeTrigger (void) const
@@ -529,8 +489,7 @@ void SettingsStore::setScopeTrigger (playback::scope::TriggerMode mode)
 	}
 
 	file->setValue (kScopeTriggerKey, toString (mode));
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
+	commitStoredChange();
 }
 
 playback::scope::ColorMode SettingsStore::getScopeColorMode (void) const
@@ -546,8 +505,7 @@ void SettingsStore::setScopeColorMode (playback::scope::ColorMode mode)
 	}
 
 	file->setValue (kScopeColorModeKey, toString (mode));
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
+	commitStoredChange();
 }
 
 bool SettingsStore::getScopeRemoveDc (void) const
@@ -563,8 +521,7 @@ void SettingsStore::setScopeRemoveDc (bool remove)
 	}
 
 	file->setValue (kScopeRemoveDcKey, remove);
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
+	commitStoredChange();
 }
 
 bool SettingsStore::getScopeNormalise (void) const
@@ -580,8 +537,7 @@ void SettingsStore::setScopeNormalise (bool normalise)
 	}
 
 	file->setValue (kScopeNormaliseKey, normalise);
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
+	commitStoredChange();
 }
 
 int SettingsStore::getScopeWindowWheelStep (void) const
@@ -592,23 +548,10 @@ int SettingsStore::getScopeWindowWheelStep (void) const
 
 void SettingsStore::setScopeWindowWheelStep (int percent)
 {
-	const auto* setting = numericSetting ("scope.windowWheelStep");
-
-	if (setting == nullptr)
+	if (const auto* setting = numericSetting ("scope.windowWheelStep"))
 	{
-		return;
+		storeNumericPreference (*setting, percent);
 	}
-
-	const int clamped = juce::jlimit (setting->minimum, setting->maximum, percent);
-
-	if (file == nullptr || clamped == getScopeWindowWheelStep())
-	{
-		return;
-	}
-
-	setNumericSetting (*setting, clamped);
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
 }
 
 int SettingsStore::getScopeAmplitudeWheelStep (void) const
@@ -619,23 +562,10 @@ int SettingsStore::getScopeAmplitudeWheelStep (void) const
 
 void SettingsStore::setScopeAmplitudeWheelStep (int percent)
 {
-	const auto* setting = numericSetting ("scope.amplitudeWheelStep");
-
-	if (setting == nullptr)
+	if (const auto* setting = numericSetting ("scope.amplitudeWheelStep"))
 	{
-		return;
+		storeNumericPreference (*setting, percent);
 	}
-
-	const int clamped = juce::jlimit (setting->minimum, setting->maximum, percent);
-
-	if (file == nullptr || clamped == getScopeAmplitudeWheelStep())
-	{
-		return;
-	}
-
-	setNumericSetting (*setting, clamped);
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
 }
 
 playback::scope::MutedDisplayMode SettingsStore::getScopeMutedDisplay (void) const
@@ -651,8 +581,7 @@ void SettingsStore::setScopeMutedDisplay (playback::scope::MutedDisplayMode mode
 	}
 
 	file->setValue (kScopeMutedDisplayKey, toString (mode));
-	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
-	broadcastChange();
+	commitStoredChange();
 }
 
 bool SettingsStore::getReuseWindow (void) const
@@ -817,6 +746,25 @@ void SettingsStore::setNumericSetting (const NumericSetting& setting, int value)
 	{
 		file->setValue (setting.key, juce::jlimit (setting.minimum, setting.maximum, value));
 	}
+}
+
+void SettingsStore::commitStoredChange (void)
+{
+	lastErrorMessage = file->saveIfNeeded() ? juce::String() : writeErrorFor (settingsFile());
+	broadcastChange();
+}
+
+void SettingsStore::storeNumericPreference (const NumericSetting& setting, int value)
+{
+	const int clamped = juce::jlimit (setting.minimum, setting.maximum, value);
+
+	if (file == nullptr || clamped == getNumericSetting (setting))
+	{
+		return;
+	}
+
+	setNumericSetting (setting, clamped);
+	commitStoredChange();
 }
 
 int SettingsStore::getKeyboardNoteHoldMs (void) const
@@ -1188,97 +1136,93 @@ SettingsStore::FontMode SettingsStore::fontModeFromString (const juce::String& t
 	return FontMode::systemUI;
 }
 
-juce::String SettingsStore::toString (playback::scope::TriggerMode mode)
+namespace
 {
-	switch (mode)
+	// One table per oscilloscope enum drives both directions (file <-> enum), so a spelling
+	// cannot be updated in `toString` but forgotten in `*FromString`. The first entry is the
+	// default: empty, unknown and out-of-range values read back as it.
+	struct TriggerName { playback::scope::TriggerMode mode; const char* spelling; };
+	constexpr TriggerName kTriggerNames[]
 	{
-		case playback::scope::TriggerMode::rising:	return "rising";
-		case playback::scope::TriggerMode::off:		return "off";
-		case playback::scope::TriggerMode::peak:	break;
+		{ playback::scope::TriggerMode::peak,   "peak" },
+		{ playback::scope::TriggerMode::rising, "rising" },
+		{ playback::scope::TriggerMode::off,    "off" },
+	};
+
+	struct ColorModeName { playback::scope::ColorMode mode; const char* spelling; };
+	constexpr ColorModeName kColorModeNames[]
+	{
+		// `track` is the default: one colour per channel reads more clearly than seven family hues.
+		{ playback::scope::ColorMode::track,  "track" },
+		{ playback::scope::ColorMode::family, "family" },
+		{ playback::scope::ColorMode::chip,   "chip" },
+		{ playback::scope::ColorMode::single, "single" },
+	};
+
+	struct MutedDisplayName { playback::scope::MutedDisplayMode mode; const char* spelling; };
+	constexpr MutedDisplayName kMutedDisplayNames[]
+	{
+		{ playback::scope::MutedDisplayMode::zero,   "zero" },
+		{ playback::scope::MutedDisplayMode::freeze, "freeze" },
+	};
+
+	template <typename Entry, int N, typename Enum>
+	juce::String scopeModeSpelling (const Entry (&entries)[N], Enum mode)
+	{
+		for (const auto& entry : entries)
+		{
+			if (entry.mode == mode)
+			{
+				return entry.spelling;
+			}
+		}
+
+		return entries[0].spelling;
 	}
 
-	return "peak";
+	template <typename Entry, int N>
+	auto scopeModeFromSpelling (const Entry (&entries)[N], const juce::String& text)
+	{
+		for (const auto& entry : entries)
+		{
+			if (text.equalsIgnoreCase (entry.spelling))
+			{
+				return entry.mode;
+			}
+		}
+
+		return entries[0].mode;
+	}
+}
+
+juce::String SettingsStore::toString (playback::scope::TriggerMode mode)
+{
+	return scopeModeSpelling (kTriggerNames, mode);
 }
 
 playback::scope::TriggerMode SettingsStore::triggerModeFromString (const juce::String& text)
 {
-	if (text.equalsIgnoreCase ("rising"))
-	{
-		return playback::scope::TriggerMode::rising;
-	}
-
-	if (text.equalsIgnoreCase ("off"))
-	{
-		return playback::scope::TriggerMode::off;
-	}
-
-	// "peak", an empty value and anything unknown all mean the default.
-	return playback::scope::TriggerMode::peak;
+	return scopeModeFromSpelling (kTriggerNames, text);
 }
 
 juce::String SettingsStore::toString (playback::scope::ColorMode mode)
 {
-	switch (mode)
-	{
-		case playback::scope::ColorMode::chip:		return "chip";
-		case playback::scope::ColorMode::single:	return "single";
-		case playback::scope::ColorMode::track:	return "track";
-		case playback::scope::ColorMode::family:	break;
-	}
-
-	return "family";
+	return scopeModeSpelling (kColorModeNames, mode);
 }
 
-/**
-	The default waveform colouring is one colour per channel (`track`): adjacent tracks are easier
-	to tell apart at a glance than the seven family colours, where every FM voice shares a hue.
-	Anything empty or unknown reads back as that default.
-*/
 playback::scope::ColorMode SettingsStore::colorModeFromString (const juce::String& text)
 {
-	if (text.equalsIgnoreCase ("family"))
-	{
-		return playback::scope::ColorMode::family;
-	}
-
-	if (text.equalsIgnoreCase ("chip"))
-	{
-		return playback::scope::ColorMode::chip;
-	}
-
-	if (text.equalsIgnoreCase ("single"))
-	{
-		return playback::scope::ColorMode::single;
-	}
-
-	if (text.equalsIgnoreCase ("track"))
-	{
-		return playback::scope::ColorMode::track;
-	}
-
-	return playback::scope::ColorMode::track;
+	return scopeModeFromSpelling (kColorModeNames, text);
 }
 
 juce::String SettingsStore::toString (playback::scope::MutedDisplayMode mode)
 {
-	switch (mode)
-	{
-		case playback::scope::MutedDisplayMode::freeze:	return "freeze";
-		case playback::scope::MutedDisplayMode::zero:	break;
-	}
-
-	return "zero";
+	return scopeModeSpelling (kMutedDisplayNames, mode);
 }
 
 playback::scope::MutedDisplayMode SettingsStore::mutedDisplayFromString (const juce::String& text)
 {
-	if (text.equalsIgnoreCase ("freeze"))
-	{
-		return playback::scope::MutedDisplayMode::freeze;
-	}
-
-	// "zero", an empty value and anything unknown all mean the default: a flat line.
-	return playback::scope::MutedDisplayMode::zero;
+	return scopeModeFromSpelling (kMutedDisplayNames, text);
 }
 
 } // namespace toybox::settings
