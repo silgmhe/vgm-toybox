@@ -166,7 +166,7 @@ private:
 	juce::Rectangle<int> masterColumn;	// set by resized(), the strip itself is placed by layoutMaster()
 	int contentHeight = 0;				// the rows' extent (no trailing gap), set by layoutStrips()
 	uint64_t lastOutputConnectivity = 0;	// rebuilds the selectors when the host's layout changes
-	std::vector<float> meterLeft, meterRight;	// decayed peaks, one per track
+	std::vector<float> meterLeft, meterRight;	// decayed bar levels, one per track
 	// The peak-hold lines (design doc D2/D12): one state per bar, advanced by real elapsed
 	// milliseconds in refreshValues(); reset on stop/pause, song change and a click on the meter.
 	std::vector<meter::PeakHold> holdLeft, holdRight;
@@ -174,8 +174,8 @@ private:
 	// The palette slot last resolved for each track (for the harness query). -1 = no family colour.
 	std::vector<int> trackSlots;
 	double lastMeterTimeMs = 0.0;	// high-resolution clock of the previous refreshValues()
-	float masterPeakL = 0.0f;
-	float masterPeakR = 0.0f;
+	float masterBarL = 0.0f;
+	float masterBarR = 0.0f;
 	juce::Rectangle<int> headerBounds;
 
 	/** The frames around the audio and MIDI switch clusters, placed by resized() and painted by

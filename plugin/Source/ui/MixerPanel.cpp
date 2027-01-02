@@ -110,8 +110,8 @@ MixerPanel::MixerPanel (toybox::PlaybackEngine& engineToUse)
 	masterStrip.onMidiChannelChanged = [this] (int channel) { engine.setMasterMidiChannel (channel); };
 	masterStrip.onPeakHoldReset = [this]
 	{
-		masterHoldLeft = meter::clearPeakHold (masterPeakL);
-		masterHoldRight = meter::clearPeakHold (masterPeakR);
+		masterHoldLeft = meter::clearPeakHold (masterBarL);
+		masterHoldRight = meter::clearPeakHold (masterBarR);
 		refreshValues();
 	};
 	masterStrip.setMidiState (engine.getMasterMidiChannel(), playback::MidiCapability::melodic);
@@ -478,20 +478,20 @@ void MixerPanel::refreshValues (void)
 		strips[(int) i]->setMixerActive (mixerActive);
 	}
 
-	masterPeakL = decayPeak (playing ? engine.getOutputPeak (0) : 0.0f, masterPeakL, decay);
-	masterPeakR = decayPeak (playing ? engine.getOutputPeak (1) : 0.0f, masterPeakR, decay);
+	masterBarL = decayPeak (playing ? engine.getOutputPeak (0) : 0.0f, masterBarL, decay);
+	masterBarR = decayPeak (playing ? engine.getOutputPeak (1) : 0.0f, masterBarR, decay);
 
 	if (playing)
 	{
-		masterHoldLeft = meter::advancePeakHold (masterHoldLeft, masterPeakL, elapsedMs, holdMs,
+		masterHoldLeft = meter::advancePeakHold (masterHoldLeft, masterBarL, elapsedMs, holdMs,
 												 fallDbPerSec);
-		masterHoldRight = meter::advancePeakHold (masterHoldRight, masterPeakR, elapsedMs, holdMs,
+		masterHoldRight = meter::advancePeakHold (masterHoldRight, masterBarR, elapsedMs, holdMs,
 												  fallDbPerSec);
 	}
 
 	ChannelStrip::MeterLevels masterLevels;
-	masterLevels.barLeft = masterPeakL;
-	masterLevels.barRight = masterPeakR;
+	masterLevels.barLeft = masterBarL;
+	masterLevels.barRight = masterBarR;
 	masterLevels.holdLeft = masterHoldLeft.heldLinear;
 	masterLevels.holdRight = masterHoldRight.heldLinear;
 
@@ -786,8 +786,8 @@ bool MixerPanel::peakLineShownFor (int trackIndex) const
 {
 	if (trackIndex == -1)
 	{
-		return meter::peakLineShown (masterHoldLeft.heldLinear, masterPeakL)
-			|| meter::peakLineShown (masterHoldRight.heldLinear, masterPeakR);
+		return meter::peakLineShown (masterHoldLeft.heldLinear, masterBarL)
+			|| meter::peakLineShown (masterHoldRight.heldLinear, masterBarR);
 	}
 
 	if (trackIndex < 0 || (size_t) trackIndex >= holdLeft.size()

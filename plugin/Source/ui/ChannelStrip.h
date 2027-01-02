@@ -172,13 +172,13 @@ private:
 	bool master = false;
 	juce::Colour stripColour;		// track strips only; hasStripColour says whether it was set
 	bool hasStripColour = false;
-	float peakL = 0.0f;
-	float peakR = 0.0f;
+	float barL = 0.0f;
+	float barR = 0.0f;
 	float holdL = 0.0f;
 	float holdR = 0.0f;
 	// what the meter area currently shows - the refresh only repaints when this changes
-	float drawnPeakL = -1.0f;
-	float drawnPeakR = -1.0f;
+	float drawnBarL = -1.0f;
+	float drawnBarR = -1.0f;
 	float drawnHoldL = -1.0f;
 	float drawnHoldR = -1.0f;
 

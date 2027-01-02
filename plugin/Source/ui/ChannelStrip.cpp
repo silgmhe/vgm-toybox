@@ -301,8 +301,8 @@ void ChannelStrip::setValues (float gain, float pan, bool muted, bool soloed,
 		repaint (buttonGlowBounds (soloButton.getBounds(), theme::compactGlowBlur));
 	}
 
-	peakL = levels.barLeft;
-	peakR = levels.barRight;
+	barL = levels.barLeft;
+	barR = levels.barRight;
 	holdL = levels.holdLeft;
 	holdR = levels.holdRight;
 
@@ -312,16 +312,16 @@ void ChannelStrip::setValues (float gain, float pan, bool muted, bool soloed,
 	// would drag its child controls into every frame, and each of those draws a blurred
 	// shadow - that is what makes the difference between a quiet mixer and a busy GPU. A line
 	// crossing 0 dBFS repaints too, because its colour changes (D4).
-	const bool meterMoved = (std::abs (peakL - drawnPeakL) > 0.001f
-							 || std::abs (peakR - drawnPeakR) > 0.001f
+	const bool meterMoved = (std::abs (barL - drawnBarL) > 0.001f
+							 || std::abs (barR - drawnBarR) > 0.001f
 							 || std::abs (holdL - drawnHoldL) > 0.001f
 							 || std::abs (holdR - drawnHoldR) > 0.001f
 							 || meter::isOverZeroDb (holdL) != meter::isOverZeroDb (drawnHoldL)
 							 || meter::isOverZeroDb (holdR) != meter::isOverZeroDb (drawnHoldR));
 	if (meterMoved)
 	{
-		drawnPeakL = peakL;
-		drawnPeakR = peakR;
+		drawnBarL = barL;
+		drawnBarR = barR;
 		drawnHoldL = holdL;
 		drawnHoldR = holdR;
 		repaint (meterBounds.isEmpty() ? getLocalBounds() : meterBounds.expanded (1));
@@ -704,9 +704,9 @@ void ChannelStrip::drawMeter (juce::Graphics& g) const
 
 	auto bars = meterBounds;
 	const int barWidth = juce::jmax (2, (bars.getWidth() - kMeterGap) / 2);
-	drawBar (bars.removeFromLeft (barWidth), peakL, holdL);
+	drawBar (bars.removeFromLeft (barWidth), barL, holdL);
 	bars.removeFromLeft (kMeterGap);
-	drawBar (bars.removeFromLeft (barWidth), peakR, holdR);
+	drawBar (bars.removeFromLeft (barWidth), barR, holdR);
 }
 
 void ChannelStrip::drawScale (juce::Graphics& g) const
