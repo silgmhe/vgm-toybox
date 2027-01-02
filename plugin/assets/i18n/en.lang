@@ -308,6 +308,12 @@ language: English
 "export.samples.writtenTruncated" = "{0} sample(s) written, {1} cut at the length limit";
 "settings.keyboard.startAuto" = "Follow the song";
 "settings.keyboard.startNote" = "Lowest key";
+"settings.keyboard.colorMode" = "Keyboard colours";
+"settings.keyboard.colorModeTooltip" = "Colours for the waveform window, lit keys and level meter (same modes as the oscilloscope).";
+"settings.colorMode.family" = "By channel type";
+"settings.colorMode.chip" = "By chip";
+"settings.colorMode.single" = "Single colour";
+"settings.colorMode.track" = "One colour per channel";
 "settings.oscilloscope" = "Oscilloscope";
 "settings.oscilloscope.explanation" = "How the oscilloscope draws each track and how fast it refreshes.";
 "settings.oscilloscope.columns" = "Columns";
@@ -318,10 +324,6 @@ language: English
 "settings.oscilloscope.trigger.rising" = "Rising edge";
 "settings.oscilloscope.trigger.off" = "Off";
 "settings.oscilloscope.colorMode" = "Waveform colour";
-"settings.oscilloscope.colorMode.family" = "By channel type";
-"settings.oscilloscope.colorMode.chip" = "By chip";
-"settings.oscilloscope.colorMode.single" = "Single colour";
-"settings.oscilloscope.colorMode.track" = "One colour per channel";
 "settings.oscilloscope.refreshHz" = "Oscilloscope refresh rate";
 "settings.oscilloscope.refreshHzTooltip" = "How many times a second the oscilloscope redraws.";
 "settings.oscilloscope.removeDc" = "Remove DC offset (display)";

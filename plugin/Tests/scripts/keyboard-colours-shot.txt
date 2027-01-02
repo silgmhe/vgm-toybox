@@ -1,0 +1,63 @@
+# Screenshots of the keyboard's shared channel colours and the Keyboard settings page.
+#
+# Run:  build\plugin\vgm_app_test plugin\Tests\scripts\keyboard-colours-shot.txt
+# Output: build/shots/keyboard-colours-{dark,light}-*.png, build/shots/settings-keyboard-dark.png
+#
+# Uses the repository asset vrc7_song.nsf (11 tracks) so it can run anywhere. The engine is
+# advanced a little so at least one row is sounding; the other rows still show their dimmed
+# channel colours. Shots are for human review - the assertions live in keyboard-colours.txt.
+
+host 0.0 stopped
+size 1400 1000
+menu invoke theme.dark
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+
+menu invoke view.keyboard
+tick
+engine play
+host 0.2 playing
+host 0.4 playing
+host 0.6 playing
+host 0.8 playing
+host 1.0 playing
+tick
+sleep 100
+shot build/shots/keyboard-colours-dark-track.png
+
+settings keyboard
+tick
+sleep 100
+shot build/shots/settings-keyboard-dark.png
+set settings.keyboard.colorMode 0
+click settings.close
+tick
+sleep 100
+shot build/shots/keyboard-colours-dark-family.png
+
+settings keyboard
+tick
+set settings.keyboard.colorMode 1
+click settings.close
+tick
+sleep 100
+shot build/shots/keyboard-colours-dark-chip.png
+
+settings keyboard
+tick
+set settings.keyboard.colorMode 2
+click settings.close
+tick
+sleep 100
+shot build/shots/keyboard-colours-dark-single.png
+
+settings keyboard
+tick
+set settings.keyboard.colorMode 3
+click settings.close
+tick
+menu invoke theme.light
+tick
+sleep 100
+shot build/shots/keyboard-colours-light-track.png

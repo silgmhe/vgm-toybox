@@ -405,6 +405,8 @@ private:
 	juce::Slider holdSlider;
 	juce::Label middleCaption;
 	juce::ComboBox middleC;
+	juce::Label colorCaption;
+	juce::ComboBox colorBox;
 	juce::Label refreshCaption;
 	juce::Slider refreshSlider;
 	juce::Label hint;

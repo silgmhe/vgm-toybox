@@ -1099,6 +1099,82 @@ void ExportSettingsPage::lookAndFeelChanged (void)
 	colourSliderTextBox (sampleSlider);
 }
 
+namespace
+{
+	// One table for the channel colour modes shared by the Keyboard and Oscilloscope pages: the
+	// item list, the onChange reverse lookup, refresh()'s selection and refreshLanguage()'s text
+	// update all read this one description (design doc 2027-01-02 D8).
+	struct ColorItem { int id; const char* labelKey; toybox::playback::ColorMode mode; };
+	const ColorItem kColorItems[]
+	{
+		{ 1, "settings.colorMode.family", toybox::playback::ColorMode::family },
+		{ 2, "settings.colorMode.chip",   toybox::playback::ColorMode::chip },
+		{ 3, "settings.colorMode.single", toybox::playback::ColorMode::single },
+		{ 4, "settings.colorMode.track",  toybox::playback::ColorMode::track },
+	};
+
+	template <typename Item, typename Enum>
+	int itemIdForMode (const Item* items, int count, Enum mode)
+	{
+		for (int i = 0; i < count; ++i)
+		{
+			if (items[i].mode == mode)
+			{
+				return items[i].id;
+			}
+		}
+
+		return items[0].id;
+	}
+
+	template <typename Item, typename Enum>
+	Enum modeForItemId (const Item* items, int count, int id)
+	{
+		for (int i = 0; i < count; ++i)
+		{
+			if (items[i].id == id)
+			{
+				return items[i].mode;
+			}
+		}
+
+		return items[0].mode;
+	}
+
+	template <typename Item, typename Enum, int N, typename Callback>
+	void setUpEnumCombo (juce::ComboBox& box, const char* componentId, const Item (&items)[N],
+						 Callback onSelected)
+	{
+		box.setComponentID (componentId);
+
+		for (const auto& item : items)
+		{
+			box.addItem (i18n::tr (item.labelKey), item.id);
+		}
+
+		const Item* itemsPtr = items;
+		box.onChange = [&box, itemsPtr, onSelected]
+		{
+			onSelected (modeForItemId<Item, Enum> (itemsPtr, N, box.getSelectedId()));
+		};
+	}
+
+	template <typename Item, int N, typename Enum>
+	void selectEnumCombo (juce::ComboBox& box, const Item (&items)[N], Enum mode)
+	{
+		box.setSelectedId (itemIdForMode (items, N, mode), juce::dontSendNotification);
+	}
+
+	template <typename Item, int N>
+	void relabelEnumCombo (juce::ComboBox& box, const Item (&items)[N])
+	{
+		for (const auto& item : items)
+		{
+			box.changeItemText (item.id, i18n::tr (item.labelKey));
+		}
+	}
+}
+
 KeyboardSettingsPage::KeyboardSettingsPage (void)
 {
 	caption.setFont (juce::Font (juce::FontOptions (12.5f)));
@@ -1145,6 +1221,19 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 		toybox::settings::SettingsStore::getInstance ().setKeyboardMiddleCOctave (middleC.getSelectedId ());
 	};
 	addAndMakeVisible (middleC);
+
+	colorCaption.setFont (juce::Font (juce::FontOptions (12.5f)));
+	colorCaption.setJustificationType (juce::Justification::centredLeft);
+	addAndMakeVisible (colorCaption);
+
+	// The keyboard has its own colour mode; the four items and their labels come from the table
+	// shared with the oscilloscope page (D6/D8).
+	setUpEnumCombo<ColorItem, toybox::playback::ColorMode> (colorBox, "settings.keyboard.colorMode",
+		kColorItems, [this] (toybox::playback::ColorMode mode)
+		{
+			toybox::settings::SettingsStore::getInstance ().setKeyboardColorMode (mode);
+		});
+	addAndMakeVisible (colorBox);
 
 	holdSlider.setComponentID ("settings.keyboard.noteHold");
 	holdSlider.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -1254,6 +1343,9 @@ void KeyboardSettingsPage::refresh (void)
 	rangeHints.setToggleState (toybox::settings::SettingsStore::getInstance ().getKeyboardRangeHints (),
 							   juce::dontSendNotification);
 
+	selectEnumCombo (colorBox, kColorItems,
+					 toybox::settings::SettingsStore::getInstance ().getKeyboardColorMode ());
+
 	refreshSlider.setValue ((double) toybox::settings::SettingsStore::getInstance ().getKeyboardRefreshHz (),
 							juce::dontSendNotification);
 }
@@ -1296,6 +1388,13 @@ void KeyboardSettingsPage::resized (void)
 	middleC.setBounds (middleRow.removeFromLeft (juce::jmin (120, middleRow.getWidth ())));
 
 	area.removeFromTop (12);
+	colorCaption.setBounds (area.removeFromTop (18));
+	area.removeFromTop (4);
+
+	auto colorRow = area.removeFromTop (kFooterHeight);
+	colorBox.setBounds (colorRow.removeFromLeft (juce::jmin (200, colorRow.getWidth ())));
+
+	area.removeFromTop (12);
 	refreshCaption.setBounds (area.removeFromTop (18));
 	area.removeFromTop (4);
 
@@ -1320,9 +1419,15 @@ void KeyboardSettingsPage::refreshLanguage (void)
 		holdCaption.setText (i18n::tr (hold->labelKey), juce::dontSendNotification);
 	}
 	middleCaption.setText (i18n::tr ("settings.keyboard.middleC"), juce::dontSendNotification);
+	colorCaption.setText (i18n::tr ("settings.keyboard.colorMode"), juce::dontSendNotification);
+	relabelEnumCombo (colorBox, kColorItems);
+	colorBox.setTooltip (i18n::tr ("settings.keyboard.colorModeTooltip"));
 	caption.setText (i18n::tr ("settings.keyboard.rangeHints"), juce::dontSendNotification);
 	rangeHints.setButtonText (i18n::tr ("settings.keyboard.rangeHintsOn"));
 	hint.setText (i18n::tr ("settings.keyboard.rangeHintsHint"), juce::dontSendNotification);
+
+	// changeItemText only updates the popup items; refresh() re-selects the closed box.
+	refresh ();
 
 	refreshCaption.setText (i18n::tr ("settings.keyboard.refreshHz"), juce::dontSendNotification);
 	refreshSlider.setTooltip (i18n::tr ("settings.keyboard.refreshHzTooltip"));
@@ -1348,82 +1453,12 @@ namespace
 		{ 3, "settings.oscilloscope.trigger.off",    toybox::playback::scope::TriggerMode::off },
 	};
 
-	struct ColorItem { int id; const char* labelKey; toybox::playback::ColorMode mode; };
-	const ColorItem kColorItems[]
-	{
-		{ 1, "settings.oscilloscope.colorMode.family", toybox::playback::ColorMode::family },
-		{ 2, "settings.oscilloscope.colorMode.chip",   toybox::playback::ColorMode::chip },
-		{ 3, "settings.oscilloscope.colorMode.single", toybox::playback::ColorMode::single },
-		{ 4, "settings.oscilloscope.colorMode.track",  toybox::playback::ColorMode::track },
-	};
-
 	struct MutedDisplayItem { int id; const char* labelKey; toybox::playback::scope::MutedDisplayMode mode; };
 	const MutedDisplayItem kMutedDisplayItems[]
 	{
 		{ 1, "settings.oscilloscope.mutedDisplay.zero",   toybox::playback::scope::MutedDisplayMode::zero },
 		{ 2, "settings.oscilloscope.mutedDisplay.freeze", toybox::playback::scope::MutedDisplayMode::freeze },
 	};
-
-	template <typename Item, typename Enum>
-	int itemIdForMode (const Item* items, int count, Enum mode)
-	{
-		for (int i = 0; i < count; ++i)
-		{
-			if (items[i].mode == mode)
-			{
-				return items[i].id;
-			}
-		}
-
-		return items[0].id;
-	}
-
-	template <typename Item, typename Enum>
-	Enum modeForItemId (const Item* items, int count, int id)
-	{
-		for (int i = 0; i < count; ++i)
-		{
-			if (items[i].id == id)
-			{
-				return items[i].mode;
-			}
-		}
-
-		return items[0].mode;
-	}
-
-	template <typename Item, typename Enum, int N, typename Callback>
-	void setUpEnumCombo (juce::ComboBox& box, const char* componentId, const Item (&items)[N],
-						 Callback onSelected)
-	{
-		box.setComponentID (componentId);
-
-		for (const auto& item : items)
-		{
-			box.addItem (i18n::tr (item.labelKey), item.id);
-		}
-
-		const Item* itemsPtr = items;
-		box.onChange = [&box, itemsPtr, onSelected]
-		{
-			onSelected (modeForItemId<Item, Enum> (itemsPtr, N, box.getSelectedId()));
-		};
-	}
-
-	template <typename Item, int N, typename Enum>
-	void selectEnumCombo (juce::ComboBox& box, const Item (&items)[N], Enum mode)
-	{
-		box.setSelectedId (itemIdForMode (items, N, mode), juce::dontSendNotification);
-	}
-
-	template <typename Item, int N>
-	void relabelEnumCombo (juce::ComboBox& box, const Item (&items)[N])
-	{
-		for (const auto& item : items)
-		{
-			box.changeItemText (item.id, i18n::tr (item.labelKey));
-		}
-	}
 }
 
 OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)

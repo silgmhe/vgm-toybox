@@ -304,6 +304,12 @@ language: 简体中文
 "export.samples.writtenTruncated" = "已写入 {0} 个采样，{1} 个因超长被截断";
 "settings.keyboard.startAuto" = "跟随歌曲";
 "settings.keyboard.startNote" = "起始音";
+"settings.keyboard.colorMode" = "键盘配色";
+"settings.keyboard.colorModeTooltip" = "波形/采样窗口、按下的琴键与响度条使用的颜色（模式与示波器一致）。";
+"settings.colorMode.family" = "按通道类型";
+"settings.colorMode.chip" = "按芯片";
+"settings.colorMode.single" = "单色";
+"settings.colorMode.track" = "每个通道独立颜色";
 "settings.oscilloscope" = "示波器";
 "settings.oscilloscope.explanation" = "示波器的绘制方式与刷新速度。";
 "settings.oscilloscope.columns" = "屏幕列数";
@@ -314,10 +320,6 @@ language: 简体中文
 "settings.oscilloscope.trigger.rising" = "上升沿";
 "settings.oscilloscope.trigger.off" = "关闭";
 "settings.oscilloscope.colorMode" = "波形配色";
-"settings.oscilloscope.colorMode.family" = "按通道类型";
-"settings.oscilloscope.colorMode.chip" = "按芯片";
-"settings.oscilloscope.colorMode.single" = "单色";
-"settings.oscilloscope.colorMode.track" = "每个通道独立颜色";
 "settings.oscilloscope.refreshHz" = "示波器刷新率";
 "settings.oscilloscope.refreshHzTooltip" = "示波器每秒重绘的次数。";
 "settings.oscilloscope.removeDc" = "去直流（显示）";

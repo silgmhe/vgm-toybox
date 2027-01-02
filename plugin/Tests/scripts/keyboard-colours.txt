@@ -1,0 +1,91 @@
+# The keyboard's channel-colour modes and the Keyboard settings page.
+#
+# Run:  build\plugin\vgm_app_test plugin\Tests\scripts\keyboard-colours.txt
+#
+# Uses the repository asset vrc7_song.nsf (11 tracks: 2A03 x5 then VRC7 FM 1..6). The row order
+# is the track order, so track 0..4 are 2A03 pulse/triangle/noise/DMC and track 5..10 are FM.
+# The panel resolves each row's slot through the shared playback::channelColorSlot(), the same
+# mapping the oscilloscope uses; `keyboardSlot.<track>` reads the panel's own answer.
+
+host 0.0 stopped
+size 1400 900
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+
+menu invoke view.keyboard
+tick
+engine play
+host 0.2 playing
+tick
+
+# Default: one colour per track (keyboard.colorMode == track), so every track gets its own slot.
+assert engine keyboardSlot.0 == 0
+assert engine keyboardSlot.1 == 1
+assert engine keyboardSlot.2 == 2
+assert engine keyboardSlot.3 == 3
+assert engine keyboardSlot.4 == 4
+assert engine keyboardSlot.5 == 5
+assert engine keyboardSlot.10 == 10
+assert engine keyboardSlot.99 == -2
+
+# The Keyboard settings page carries the new combo, defaulted to the shared default.
+settings keyboard
+tick
+assert settings.page.keyboard visible == true
+assert settings.keyboard.colorMode visible == true
+assert settings.keyboard.colorMode text == "One colour per channel"
+
+# By channel type: two pulses share slot 0, triangle 1, noise 3, DMC (PCM) 6, FM 4.
+set settings.keyboard.colorMode 0
+assert settings.keyboard.colorMode text == "By channel type"
+click settings.close
+tick
+assert engine keyboardSlot.0 == 0
+assert engine keyboardSlot.1 == 0
+assert engine keyboardSlot.2 == 1
+assert engine keyboardSlot.3 == 3
+assert engine keyboardSlot.4 == 6
+assert engine keyboardSlot.5 == 4
+assert engine keyboardSlot.10 == 4
+
+# By chip: the five 2A03 tracks share the first chip entry, the six VRC7 tracks the second.
+# Changing the mode while paused still resolves immediately.
+engine pause
+settings keyboard
+tick
+set settings.keyboard.colorMode 1
+assert settings.keyboard.colorMode text == "By chip"
+click settings.close
+tick
+assert engine keyboardSlot.0 == 0
+assert engine keyboardSlot.4 == 0
+assert engine keyboardSlot.5 == 1
+assert engine keyboardSlot.10 == 1
+
+# Single colour: every row takes slot 0.
+settings keyboard
+tick
+set settings.keyboard.colorMode 2
+assert settings.keyboard.colorMode text == "Single colour"
+click settings.close
+tick
+assert engine keyboardSlot.0 == 0
+assert engine keyboardSlot.5 == 0
+assert engine keyboardSlot.10 == 0
+
+# Back to one colour per channel, and reopening the page reads the stored value back.
+settings keyboard
+tick
+set settings.keyboard.colorMode 3
+assert settings.keyboard.colorMode text == "One colour per channel"
+click settings.close
+tick
+assert engine keyboardSlot.0 == 0
+assert engine keyboardSlot.5 == 5
+assert engine keyboardSlot.10 == 10
+settings keyboard
+tick
+assert settings.keyboard.colorMode text == "One colour per channel"
+click settings.close
+tick
