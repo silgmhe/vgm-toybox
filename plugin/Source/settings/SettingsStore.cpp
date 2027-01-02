@@ -1218,7 +1218,7 @@ namespace
 	}
 
 	template <typename Entry, int N, typename Fallback>
-	auto scopeModeFromSpelling (const Entry (&entries)[N], const juce::String& text, Fallback fallback)
+	auto modeFromSpelling (const Entry (&entries)[N], const juce::String& text, Fallback fallback)
 	{
 		for (const auto& entry : entries)
 		{
@@ -1239,7 +1239,7 @@ juce::String SettingsStore::toString (playback::scope::TriggerMode mode)
 
 playback::scope::TriggerMode SettingsStore::triggerModeFromString (const juce::String& text)
 {
-	return scopeModeFromSpelling (kTriggerNames, text, playback::scope::TriggerMode::peak);
+	return modeFromSpelling (kTriggerNames, text, playback::scope::TriggerMode::peak);
 }
 
 juce::String SettingsStore::toString (playback::ColorMode mode)
@@ -1249,7 +1249,7 @@ juce::String SettingsStore::toString (playback::ColorMode mode)
 
 playback::ColorMode SettingsStore::colorModeFromString (const juce::String& text)
 {
-	return scopeModeFromSpelling (kColorModeNames, text, color::defaultMode);
+	return modeFromSpelling (kColorModeNames, text, color::defaultMode);
 }
 
 juce::String SettingsStore::toString (playback::scope::MutedDisplayMode mode)
@@ -1259,7 +1259,7 @@ juce::String SettingsStore::toString (playback::scope::MutedDisplayMode mode)
 
 playback::scope::MutedDisplayMode SettingsStore::mutedDisplayFromString (const juce::String& text)
 {
-	return scopeModeFromSpelling (kMutedDisplayNames, text, playback::scope::MutedDisplayMode::zero);
+	return modeFromSpelling (kMutedDisplayNames, text, playback::scope::MutedDisplayMode::zero);
 }
 
 } // namespace toybox::settings
