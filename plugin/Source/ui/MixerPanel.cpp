@@ -443,7 +443,10 @@ void MixerPanel::refreshValues (void)
 		}
 
 		// The strip's channel colour (D6/D7/D8): one slot from the shared mapper, one readability
-		// correction against the track surface, shared by the pan arc and the fader fill.
+		// correction against the track surface, shared by the pan arc and the fader fill. Resolved
+		// per tick like the keyboard's row colour so a settings change applies on the next frame;
+		// setStripColour() ignores an equal colour, and readableColor() only searches when a
+		// colour falls below the floor, so no cache can go stale for a few microseconds a tick.
 		const int slot = playback::channelColorSlot (colorMode,
 													 chips::familyOf (tracks[i].channelKind),
 													 tracks[i].chipIndex, (int) i);

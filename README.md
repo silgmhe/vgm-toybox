@@ -174,7 +174,8 @@ content area. **View** (Ctrl+1/2/3) switches the content area between:
 - **Mixer** - one strip per chip channel: level and pan, mute and solo, a channel glyph, output-bus
   selector and MIDI channel selector. Each L/R meter draws a thin peak-hold line above the bar
   (held for 1 s then falling at 24 dB/s by default, turning to the warning colour above 0 dBFS);
-  clicking a meter, pausing or stopping and changing song clear it to zero. The pan arc and fader
+  clicking a meter, pausing or stopping and changing song clear it to zero, and the line stays
+  hidden until a new peak rises above it. The pan arc and fader
   fill take the strip's channel colour from the shared 32-colour palette; centred pan draws no
   arc, and the master strip keeps the accent. The master strip has master level, mute, output and
   merged MIDI. The header switches the mixer on/off (off uses one plain player and less CPU),

@@ -5,7 +5,7 @@
 > 原型：`docs/desgin/2027-01-02-mixer-meters-and-colours-prototype.html`
 > 关联：`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6（32 色与槽位映射）、`docs/desgin/2027-01-02-keyboard-colours.md`、`docs/desgin/ui-button-design.md`、`docs/desgin/settings-and-theme-design.md`、`.codebuddy/rules/code-quality.md`
 > 调研参考：FL Studio 官方手册《电平、混音和削波》《Fruity dB Meter》；Image-Line 论坛 *Adjustable Peak Hold / Decay time for Mixer meters*（该帖明确把混音台电平表上的短横线称为 peak indicators："the small horizontal lines that mark the highest volume levels"，并说明它们目前以固定速度下落）
-> 状态：**已实现**（M0–M5 完成：代码提交 `6476b9a`/`40cd602`/`5552f17`，全量 `ctest` **68/68**，`dist/` 已发布；真实窗口人工验收待用户）
+> 状态：**已实现**（M0–M5 完成：代码提交 `6476b9a`/`40cd602`/`5552f17`，全量 `ctest` **68/68**，`dist/` 已发布；真实窗口验收已由用户确认；审查后修复见 §12 与 `docs/review/2027-01-02-mixer-meters-and-colours-review.md`）
 > 本轮基线：`feature/optimisation` `a1a6a5d` 本地 `ctest` **67/67**；`vgm_keyboard_test` 全过；`uv run --project tools pytest` 61 passed。
 
 ## 0. 结论先行
@@ -63,7 +63,7 @@
 | **D9** | Master 条 | 母带条不是轨道：没有声相旋钮，推子填充保持 `theme::accent()`，不参与 32 色槽位，也不受 `mixer.colorMode` 影响（§11 待确认项） |
 | **D10** | 声相弧几何 | 在 `ToyboxLookAndFeel::drawRotarySlider()` 增加具名组件属性（如 `rotaryArcFromCentreProperty`）：置真时，弧从中心角度 `(start+end)/2` 画到当前角度；当前比例与 0.5 的差在极小阈值内（居中）不画弧；左负从中心逆时针，右正从中心顺时针；其余部分（旋钮面、顶部刻度、指针、阴影、禁用透明度、弧宽公式）不变。只给 `panKnob` 设该属性，`SyncGroup` 的 `offsetKnob` 保持旧行为。几何计算抽成纯函数 `rotaryArcSpan(proportion, startAngle, endAngle, fromCentre)`（新 `ui/RotaryArc.h`，header-only）供 `vgm_ui_test` 直接断言 |
 | **D11** | 混音器设置页 | 新增 `MixerSettingsPage`（标题「混音器 / Mixer」），加入 `kPages[]` 中 **Oscilloscope 之后、FM 之前**（视图相关页面成组）；三行：混音台配色下拉（id `settings.mixer.colorMode`）、峰值保持时间滑块（id `settings.mixer.peakHoldMs`）、峰值回落速度滑块（id `settings.mixer.peakFallDbPerSec`）；沿用 `KeyboardSettingsPage` 的 caption 18 + gap 4 + 行 32 + 行间 12 版式，底部一句说明（峰值线与点击重置/0 dB 警示）。`kPanelHeight = 660` 不变 |
-| **D12** | 刷新与状态所有权 | `MixerPanel` 持有每轨 L/R 与 Master L/R 的 `PeakHold` 状态数组；`refreshValues()` 每 tick 从 `SettingsStore` 读取 `mixer.colorMode`/两个峰值设置（与键盘每帧读配色一致，改设置即时生效），用 `MixerPanel` 自己的高精度时钟算 `elapsedMs` 推进状态，再把 `peakL/R` 与 `holdL/R` 一起交给 `ChannelStrip`。`ChannelStrip` 不认识设置或引擎；新增 `setStripColour()`（同色为 no-op，避免每帧重绘子控件）与点击回调 `onPeakHoldReset`；`ChannelStrip::lookAndFeelChanged()` 在主题切换时重新应用已存颜色。`setValues()`/`setMeterLevels` 用具名小结构体传四值 |
+| **D12** | 刷新与状态所有权 | `MixerPanel` 持有每轨 L/R 与 Master L/R 的 `PeakHold` 状态数组；`refreshValues()` 每 tick 从 `SettingsStore` 读取 `mixer.colorMode`/两个峰值设置（与键盘每帧读配色一致，改设置即时生效），用 `MixerPanel` 自己的高精度时钟算 `elapsedMs` 推进状态，再把 `peakL/R` 与 `holdL/R` 一起交给 `ChannelStrip`。`ChannelStrip` 不认识设置或引擎；新增 `setStripColour()`（同色为 no-op，避免每帧重绘子控件）与点击回调 `onPeakHoldReset`；`ChannelStrip::lookAndFeelChanged()` 在主题切换时重新应用已存颜色。`setValues()` 用具名小结构体 `MeterLevels`（`barLeft/barRight` 与 `holdLeft/holdRight`）传四值 |
 | **D13** | 测试与验证 | 核心用断言：`MeterPeak` 状态机（保持、dB/s 回落、跨帧不可知/步长无关、新峰重置、下限归零、钳制不低于柱、警示阈值）与线宽/透明度常量、`rotaryArcSpan` 几何、全部 32 色 × 2 主题的 `stripColour` 对比度与峰值线基色对比度、store 默认/独立/round-trip、NumericSettings 边界；界面用 harness 脚本断言设置页与 `engine mixerSlot.<track>`，截图脚本（深/浅 × 四种配色、声相左/中/右、峰值保持线与 >0 dB 警示）人工查看；不做像素断言 |
 
 ## 4. 峰值保持线设计
@@ -131,33 +131,24 @@ bool isOverZeroDb (float linearLevel);
 
 ### 4.4 数据流与警示无关的既有刷新
 
-`engine.getTrackPeak(i, 0/1)` → `MixerPanel::refreshValues()`：`decayPeak` 得到柱体 `meterLeft/Right[i]`（原有逻辑不变）→ `advancePeakHold(hold[i], bar, elapsedMs, holdMs, fallDbPerSec)` 得到 `holdLeft/Right[i]`（暂停/停止时直接清零）→ `ChannelStrip::setValues(...)`/`setMeterLevels` 同时更新柱与保持线；`ChannelStrip` 仅在柱或保持线/警示状态变化超过阈值时 `repaint(meterBounds.expanded(1))`。Master 用同样规则与 `engine.getOutputPeak`。
+`engine.getTrackPeak(i, 0/1)` → `MixerPanel::refreshValues()`：`decayPeak` 得到柱体 `meterLeft/Right[i]`（原有逻辑不变）→ `advancePeakHold(hold[i], bar, elapsedMs, holdMs, fallDbPerSec)` 得到 `holdLeft/Right[i]`（暂停/停止时直接清零；点击/重置经 `clearPeakHold(bar)` 进入等待新峰值的状态）→ `ChannelStrip::setValues(..., MeterLevels, ...)` 同时更新柱与保持线；`ChannelStrip` 仅在柱或保持线/警示状态变化超过阈值时 `repaint(meterBounds.expanded(1))`。Master 用同样规则与 `engine.getOutputPeak`。
 
 ## 5. 混音台 32 色轨道配色
 
 ### 5.1 设置与解析
 
 - 新增 `mixer.colorMode`（`SettingsStore::getMixerColorMode()/setMixerColorMode()`），默认回退 `settings::color::defaultMode`，序列化复用 `kColorModeNames` / `modeFromSpelling()`。`PlaybackCoreTest` 扩展断言：三处配色设置独立、默认均为 `track`、非法值回退共享默认。
-- `MixerPanel` 的解析唯一处（伪代码）：
+- `MixerPanel` 的解析唯一处：先调用 `playback::channelColorSlot()` 得槽位（也供 harness 的 `mixerSlot` 查询），再交给纯函数 `ui/MixerStripColour.h` 的 `mixerStripColourForSlot(slot)`：
 
 ```cpp
-juce::Colour stripColourFor (playback::ColorMode mode,
-                             const playback::TrackInfo& track, int trackIndex)
+juce::Colour mixerStripColourForSlot (int slot)
 {
-    const int slot = playback::channelColorSlot (
-        mode, chips::familyOf (track.channelKind), track.chipIndex, trackIndex);
-
-    if (slot < 0)
-    {
-        return theme::secondaryText();
-    }
-
-    return theme::readableColor (theme::channelColor (slot), theme::track(),
-                                 theme::kGraphicContrastFloor);
+    const juce::Colour raw = slot < 0 ? theme::secondaryText() : theme::channelColor (slot);
+    return theme::readableColor (raw, theme::track(), theme::kGraphicContrastFloor);
 }
 ```
 
-- `MixerPanel::rebuildStrips()` 时绑定每轨 `TrackInfo`；`refreshValues()` 每 tick 读 `getMixerColorMode()` 并计算每条轨道的 `stripColour`，调用 `strip->setStripColour(colour)`（内部比较，相同则直接返回，不触发重绘）；Master 不调用，保持 accent。
+- `MixerPanel::rebuildStrips()` 时绑定每轨 `TrackInfo`；`refreshValues()` 每 tick 读 `getMixerColorMode()` 并计算每条轨道的槽位与 `stripColour`，调用 `strip->setStripColour(colour)`（内部比较，相同则直接返回，不触发重绘）；Master 不调用，保持 accent。`checkMixerContrast()` 调用同一个 `mixerStripColourForSlot()`（含 `-1` 回退）做 32 色 × 两主题断言，不另写一份公式。
 - 不新增第二份颜色算法：`channelColorSlot` 仍是唯一槽位映射；`Theme::readableColor` 仍是唯一可读性校正；`theme::channelColor` 仍是唯一 32 色来源。
 
 ### 5.2 着色范围
@@ -179,11 +170,11 @@ juce::Colour stripColourFor (playback::ColorMode mode,
 - 普通峰值线 `meterPeakColour(false)` 与警示峰值线 `meterPeakColour(true)` 的**基色**对 `track()` 均 `>= 3.0 - 1e-6`（浅色警示红需经 `readableColor` 校正，深色原红 3.06:1 达标；绘制时叠加 `peakLineAlpha = 0.68f`，合成后对比度不作为 3:1 断言，见 D4）；
 - 已达标且无需校正的颜色不被改动。
 
-实现验证（`vgm_ui_test` 实际运行）：`checkPeakHold()` 覆盖新峰/保持/回落/步长无关/跨界扣时/不压到柱下/归零/警示阈值；`checkRotaryArc()` 覆盖居中无弧、左右延伸、端点与关闭标志；`checkMixerContrast()` 覆盖两主题 × 32 色 `stripColour` 与普通/警示基色 ≥3:1 及达标色不被改动。
+实现验证（`vgm_ui_test` 实际运行）：`checkPeakHold()` 覆盖新峰/保持/回落/步长无关/跨界扣时/不压到柱下/归零/警示阈值，以及 `clearPeakHold()` 后的等待态（衰减柱体不重新武装、柱体回升才产生新峰值）；`checkRotaryArc()` 覆盖居中无弧、左右延伸、端点与关闭标志；`checkMixerContrast()` 调用生产函数 `mixerStripColourForSlot()` 覆盖两主题 × 32 色与 `-1` 回退、普通/警示基色 ≥3:1 及达标色不被改动。
 
 ### 5.4 交互与重绘
 
-`ChannelStrip::setStripColour()` 设置 `panKnob.setColour(Slider::trackColourId, colour)` 与 `gainSlider.setColour(Slider::trackColourId, colour)`，并 `repaint()`（只重绘必要区域：滑块自身会重绘其 bounds）。`ChannelStrip::lookAndFeelChanged()` 保留既有 M/S 颜色重设，并重新应用已存 `stripColour`（主题切换后由 `MixerPanel` 下一次 `refreshValues` 用新主题重新解析；在此之前保持旧值不闪烁）。配色模式切换经 `SettingsStore` 广播触发编辑器的 `sendLookAndFeelChange()+repaint()`；4 个模式与 `keyboard.colorMode`/`scope.colorMode` 共用选项文案 `settings.colorMode.*`。
+`ChannelStrip::setStripColour()` 设置 `panKnob.setColour(Slider::trackColourId, colour)` 与 `gainSlider.setColour(Slider::trackColourId, colour)`；`Slider::setColour()` 触发 `colourChanged()`，滑块自行重绘其 bounds（`ChannelStrip` 不再额外 `repaint()`）。`ChannelStrip::lookAndFeelChanged()` 保留既有 M/S 颜色重设，并重新应用已存 `stripColour`（主题切换后由 `MixerPanel` 下一次 `refreshValues` 用新主题重新解析；在此之前保持旧值不闪烁）。配色模式切换经 `SettingsStore` 广播触发编辑器的 `sendLookAndFeelChange()+repaint()`；4 个模式与 `keyboard.colorMode`/`scope.colorMode` 共用选项文案 `settings.colorMode.*`。
 
 ## 6. 声像旋钮中心起始弧
 
@@ -275,17 +266,18 @@ constexpr int defaultPeakFallDbPerSec = 24;
 
 | 文件 | 改动 |
 |---|---|
-| `plugin/Source/ui/MeterPeak.h`（新） | `PeakHold`、`advancePeakHold()`、`isOverZeroDb()`、`peakLineShown()`、`peakLineEpsilon`；绘制常量 `peakLineThickness = 1.5f`、`peakLineAlpha = 0.68f`；纯逻辑、无 JUCE 窗口依赖 |
+| `plugin/Source/ui/MeterPeak.h`（新） | `PeakHold`（含 `lastBarLevel`/`cleared`）、`clearPeakHold()`、`advancePeakHold()`、`isOverZeroDb()`、`peakLineShown()`、`peakLineEpsilon`；绘制常量 `peakLineThickness = 1.5f`、`peakLineAlpha = 0.68f`；纯逻辑、无 JUCE 窗口依赖 |
 | `plugin/Source/ui/RotaryArc.h`（新） | `RotaryArcSpan`、`rotaryArcSpan()` 纯几何 |
+| `plugin/Source/ui/MixerStripColour.h`（新） | `mixerStripColourForSlot()`：槽位 → 32 色（`<0` 回退 `secondaryText()`）→ 对 `track()` 的可读性校正；`MixerPanel` 与 `checkMixerContrast()` 共用 |
 | `plugin/Source/ui/Theme.{h,cpp}` | 新增 `theme::meterPeakColour(bool overZeroDb)`；不新增 Palette 字段（复用 `primaryText`/`meterHigh`/`track`/`readableColor`） |
 | `plugin/Source/ui/ToyboxLookAndFeel.{h,cpp}` | 声明 `rotaryArcFromCentreProperty`；`drawRotarySlider()` 使用 `rotaryArcSpan()`，中心起始时居中无弧 |
-| `plugin/Source/ui/ChannelStrip.{h,cpp}` | `MeterLevels`、`setStripColour()`（声相弧 + 推子填充，同色 no-op）、`setValues(..., MeterLevels, dim)`、`drawMeter` 画峰值线（`peakLineShown` + 普通/警示色 + 1.5 px/0.68）、`mouseDown` 命中 `meterBounds` 触发 `onPeakHoldReset`、`lookAndFeelChanged` 重新应用颜色、旋钮属性设置、组件 ID `mixer.track.<i>` / `mixer.pan.<i>` / `mixer.gain.<i>` |
+| `plugin/Source/ui/ChannelStrip.{h,cpp}` | `MeterLevels`（`barLeft/Right` 与 `holdLeft/Right`）、`setStripColour()`（声相弧 + 推子填充，同色 no-op）、`setValues(..., MeterLevels, dim)`、`drawMeter` 画峰值线（`peakLineShown` + 普通/警示色 + 1.5 px/0.68）、`mouseDown` 命中 `meterBounds` 触发 `onPeakHoldReset`、`lookAndFeelChanged` 重新应用颜色、旋钮属性设置、组件 ID `mixer.track.<i>` / `mixer.pan.<i>` / `mixer.gain.<i>` |
 | `plugin/Source/ui/MixerPanel.{h,cpp}` | 每 tick 解析 `mixer.colorMode` 并给轨道条上色（Master 保持 accent）、持有每轨/Master `PeakHold` 与高精度计时、停播/暂停/换歌/点击重置、`colourSlotForTrack()` / `peakHoldFor()` / `peakLineShownFor()` 查询 |
 | `plugin/Source/ui/ContentSlot.{h,cpp}` | `mixerColourSlotForTrack()`、`mixerPeakHold()`、`mixerPeakLineShown()` harness 查询 |
 | `plugin/Source/settings/SettingsDefaults.h` | `namespace mixer` 两个数值设置边界/默认 + `mixer.colorMode` 默认引用 `color::defaultMode` |
 | `plugin/Source/settings/NumericSettings.cpp` | 两行 `mixer.*` 数值表项（key/label/tooltip/bounds/suffix） |
-| `plugin/Source/settings/SettingsStore.{h,cpp}` | `kMixerColorModeKey = "mixer.colorMode"` 与 get/set（复用 `colorModeFromString/toString`）；`mixer.peakHoldMs` / `mixer.peakFallDbPerSec` 取值与写入 |
-| `plugin/Source/ui/SettingsOverlay.{h,cpp}` | `MixerSettingsPage` 类与 `kPages[]` 一行（Oscilloscope 之后、FM 之前）；共享 `setUpNumericSlider()` 助手（示波器页也改用）；复用 `kColorItems`/枚举助手 |
+| `plugin/Source/settings/SettingsStore.{h,cpp}` | `kMixerColorModeKey = "mixer.colorMode"` 与 get/set（经私有 `get/setColorModePreference(key, …)`，三处配色设置共用同一实现）；`mixer.peakHoldMs` / `mixer.peakFallDbPerSec` 取值与写入 |
+| `plugin/Source/ui/SettingsOverlay.{h,cpp}` | `MixerSettingsPage` 类与 `kPages[]` 一行（Oscilloscope 之后、FM 之前）；共享行描述 `SettingsRow`/`SettingsRowKind` 与 `setUpSettingsRows`/`relabelSettingsRows`/`layoutStackedSettingsRows`/`layoutTwoColumnSettingsRows`（Oscilloscope、Keyboard、Mixer 共用；行工厂 `comboRow`/`sliderRow`/`labelledToggleRow`/`inlineToggleRow`/`comboWithHintRow`）；共享 `setUpNumericSlider()` 助手（Oscilloscope、Keyboard、Mixer、FM 共用，范围/后缀只来自 `NumericSettings`）；复用 `kColorItems`/枚举助手 |
 | `plugin/assets/i18n/{en,zh-Hans}.lang` | §7.1 的 9 个键 × 2 语言 |
 | `plugin/Tests/AppHarnessTest.cpp` | `engine mixerSlot/mixerHold/mixerLine` 断言与 `clickat <id> <x> <y>` 命令（向绘制命中区发送 mouseDown/Up） |
 | `plugin/Tests/UiButtonTest.cpp`、`PlaybackCoreTest.cpp` | `checkPeakHold()`、`checkRotaryArc()`、`checkMixerContrast()`；`mixer.colorMode` / 两个 `mixer.*` 数值设置的默认、独立、回环、钳制与文案键 |
@@ -308,7 +300,7 @@ constexpr int defaultPeakFallDbPerSec = 24;
    - 绘制常量 `peakLineThickness == 1.5f`、`peakLineAlpha == 0.68f`（具名单源，绘制与文档一致）；
    - 停止/重置不是此函数职责，调用方直接把状态设回 `{0, 0}` 或用 `clearPeakHold(bar)`（`MixerPanel` 的调用点有断言或 harness）；`clearPeakHold` 后的 `advancePeakHold` 断言：衰减/不变的柱体保持 `held == 0`、`cleared == true`、`peakLineShown` 为假，柱体回升超过重置电平才产生新峰值并重新武装。
 2. `rotaryArcSpan`：居中返回空；左/右方向；端点；`fromCentre=false` 保持原行为。
-3. `theme::meterPeakColour` 与 `stripColour` 对比度：两主题 × 32 色 `stripColour` vs `track()` >= 3:1；峰值线**基色**（未叠加透明度）对 `track()`：普通为 `primaryText`（≥3:1）、警示线浅色经校正/深色原值达标均 ≥3:1；半透明叠加后的合成对比度不作为 3:1 断言（D4 的视觉取舍），由截图人工复核。`stripColour` 不达标配色被调整、达标颜色保持原值。
+3. `mixerStripColourForSlot` 与 `theme::meterPeakColour` 对比度：两主题 × 32 色（含 `-1` 回退）的 `mixerStripColourForSlot(slot)` vs `track()` >= 3:1；峰值线**基色**（未叠加透明度）对 `track()`：普通为 `primaryText`（≥3:1）、警示线浅色经校正/深色原值达标均 ≥3:1；半透明叠加后的合成对比度不作为 3:1 断言（D4 的视觉取舍），由截图人工复核。不达标配色被调整、达标颜色保持原值。
 4. 设置：`mixer.colorMode` 默认 `track`、与 `scope`/`keyboard` 独立、四值 round-trip、非法值回退；`mixer.peakHoldMs` / `mixer.peakFallDbPerSec` 默认与边界、写入文件、无关设置不串改。
 
 ### 9.2 Harness 与截图（界面用眼睛）
@@ -322,10 +314,10 @@ constexpr int defaultPeakFallDbPerSec = 24;
 |---|---|---|---|
 | **M0** 设计文档与原型 | 本文档 + `2027-01-02-mixer-meters-and-colours-prototype.html`（主题/语言、四配色、声相弧、峰值保持与设置页可交互） | 原型在浏览器中正常渲染/交互；设计文档覆盖 D1–D13 与决策 | **完成** |
 | **M1** 纯逻辑与设置数据层 | `MeterPeak.h`、`RotaryArc.h`、`Theme::meterPeakColour`、`SettingsDefaults::mixer`、`NumericSettings` 两行、`SettingsStore` 三个新键 | §9.1 的 1–4 全部断言通过；全量 `ctest` 不回归 | **完成**（`6476b9a`；`vgm_ui_test` 新增 `checkPeakHold`/`checkRotaryArc`/`checkMixerContrast` 全过；`PlaybackCoreTest` 新增 mixer 偏好断言全过） |
-| **M2** 混音台 32 色与声相弧 | `MixerPanel::stripColourFor` + 每 tick 刷新、`ChannelStrip::setStripColour`（声相弧、推子）、`ToyboxLookAndFeel` 中心弧属性、Master 保持 accent | `ctest` 绿；`mixer-meters.txt` 配色/设置断言绿；深/浅 × 四模式截图各项一致；32 色对比度断言全过 | **完成**（`40cd602`+`5552f17`；`mixer-meters.txt` 四种模式槽位断言与 `mixerSlot` 视图哨兵通过；`mixer-meters-shot.txt` 深/浅与四模式截图人工查看：pan 左/中/右、推子填充、Master 强调色） |
-| **M3** 峰值保持线与重置 | `MixerPanel` 每轨/Master `PeakHold` 状态与计时、`ChannelStrip` 绘制与重绘阈值、`meterPeakColour` 警示、点击/停播/换歌归零 | §9.1 `advancePeakHold` 全过；harness 重置、警示/普通颜色；截图人工复核保持线位置、左右分线、>0 dB 变红 | **完成**（`40cd602`+`5552f17`；`mixer-meters.txt` 覆盖静音后线出现、`clickat` 点击归零、暂停/停止归零；`mixer-meters-shot.txt` 人工复核 1.5 px/0.68 线的位置与 Master >0 dB 警示色） |
+| **M2** 混音台 32 色与声相弧 | `MixerPanel`（经 `mixerStripColourForSlot`）+ 每 tick 刷新、`ChannelStrip::setStripColour`（声相弧、推子）、`ToyboxLookAndFeel` 中心弧属性、Master 保持 accent | `ctest` 绿；`mixer-meters.txt` 配色/设置断言绿；深/浅 × 四模式截图各项一致；32 色对比度断言全过 | **完成**（`40cd602`+`5552f17`；`mixer-meters.txt` 四种模式槽位断言与 `mixerSlot` 视图哨兵通过；`mixer-meters-shot.txt` 深/浅与四模式截图人工查看：pan 左/中/右、推子填充、Master 强调色；`830f7f3` 抽出纯函数 `mixerStripColourForSlot`） |
+| **M3** 峰值保持线与重置 | `MixerPanel` 每轨/Master `PeakHold` 状态与计时、`ChannelStrip` 绘制与重绘阈值、`meterPeakColour` 警示、点击/停播/换歌归零 | §9.1 `advancePeakHold` 全过；harness 重置、警示/普通颜色；截图人工复核保持线位置、左右分线、>0 dB 变红 | **完成**（`40cd602`+`5552f17`；`mixer-meters.txt` 覆盖静音后线出现、`clickat` 点击归零、暂停/停止归零；`mixer-meters-shot.txt` 人工复核 1.5 px/0.68 线的位置与 Master >0 dB 警示色；审查后 `cb3b1aa` 修正点击归零后衰减柱体立刻重新顶出横线的缺陷） |
 | **M4** 混音器设置页与文案 | `MixerSettingsPage`、`kPages[]` 新增行、i18n 9 键 × 2 语言、tooltip/说明段落 | `mixer-meters.txt` 页可见/默认/修改断言绿；设置页截图无裁切且长文案在 660 高度内完整显示 | **完成**（`40cd602`+`5552f17`；`settings mixer` 页可见、三项默认值与修改读回通过；截图无裁切，9 键双语由 `PlaybackCoreTest` 断言） |
-| **M5** 回归、文档与发布 | 干净构建全量 `ctest`、`vgm_keyboard_test`/`vgm_ui_test`、harness 全套、审查/文档同步、`dist/` 发布 | 全量 `ctest` 通过；截图人工查看；文档与代码/基线一致；`dist/` 更新 | **完成**（`ctest` 68/68；`vgm_keyboard_test`/`vgm_ui_test`/`keyboard-range.txt`/`keyboard-colours.txt`/`mixer-meters.txt` 全过；`toybox-build --test` 发布 `dist/`；真实窗口人工验收待用户） |
+| **M5** 回归、文档与发布 | 干净构建全量 `ctest`、`vgm_keyboard_test`/`vgm_ui_test`、harness 全套、审查/文档同步、`dist/` 发布 | 全量 `ctest` 通过；截图人工查看；文档与代码/基线一致；`dist/` 更新 | **完成**（`ctest` 68/68；`vgm_keyboard_test`/`vgm_ui_test`/`keyboard-range.txt`/`keyboard-colours.txt`/`mixer-meters.txt` 全过；`toybox-build --test` 发布 `dist/`；真实窗口已由用户确认「效果不错」；审查修复见下） |
 
 ### 长期覆盖目标
 
@@ -351,6 +343,7 @@ constexpr int defaultPeakFallDbPerSec = 24;
 | `6476b9a` | M1：`MeterPeak.h` / `RotaryArc.h`、`theme::meterPeakColour`、`settings::mixer` 与三个 store 键、9 个文案键、`PlaybackCoreTest`/`UiButtonTest` 断言 |
 | `40cd602` | M2–M4 的界面接线：`ToyboxLookAndFeel` 中心起始弧、`ChannelStrip` 轨道色/峰值线/点击重置、`MixerPanel` 每 tick 配色与 `PeakHold` 状态、`MixerSettingsPage` 与共享 `setUpNumericSlider()` |
 | `5552f17` | M5 回归入口：`engine mixerSlot/mixerHold/mixerLine` 查询、`clickat` 命令、`mixer-meters.txt` 与 `mixer-meters-shot.txt`、CMake 截图脚本登记 |
-| 本文档与 README 更新 | 设计与使用说明同步（本提交） |
+| 本文档与 README 更新 | 设计与使用说明同步（`02e2137`） |
+| 审查修复 | `9d8f4d0`（`MeterLevels` 字段/参数命名，R-7）、`cb3b1aa`（点击重置后 `cleared` 等待新峰值，R-1）、`5ebd50e`（Mixer 页语言切换重排，R-6）、`bb34b77`（harness 视图哨兵与参数校验，R-8）、`830f7f3`（`MixerStripColour.h` 纯函数，R-4）、`be88a83`（共享设置行表与数值滑块助手、`SettingsStore` 配色助手，R-2/R-3）；详见 `docs/review/2027-01-02-mixer-meters-and-colours-review.md` §七 |
 
 验证（`toybox-build --test`，含发布 `dist/`）：`ctest` **68/68 通过**；`vgm_ui_test`（含 `checkPeakHold`/`checkRotaryArc`/`checkMixerContrast`）、`vgm_keyboard_test`、`mixer-meters.txt`、`keyboard-range.txt`、`keyboard-colours.txt` 全部 `all checks passed`；`mixer-meters-shot.txt` 全部截图已人工查看（深/浅主题、四种配色、pan 左/中/右、峰值保持线与 Master >0 dB 警示色、混音器设置页）。颜色字面量自检与 `git diff --check` 为空。真实窗口（Standalone）的手感/观感验收待用户确认。
