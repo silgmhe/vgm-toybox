@@ -4,7 +4,7 @@
 >
 > 结论：可见音域窗口（起始音 + 可见白键数）是**面板级共享状态**，它变化时没有进入局部重绘的判定；而整行重绘的脏矩形又越过行边界，把相邻行**只重画一条**，新窗口与旧像素拼进了同一行。
 >
-> 状态：已按方案 A 实现（2027-01-02），实现记录见 §八；待实机验收。
+> 状态：已按方案 A 实现（2027-01-02），实机验收通过；实现记录见 §八。
 
 ## 一、现象与证据
 
@@ -172,7 +172,7 @@ PCM8、PCM9 既没有自身重绘，也不与任何整行脏区重叠 → 整行
 | **M1** 窗口纯函数 | `KeyboardWindow` / `KeyboardRangeRequest` / `baseNoteFor()` / `windowFor()` / `windowForBase()`；原 `baseNote`、截断收进 `KeyboardLayout` | `KeyboardLayoutTest` 新增窗口边界与优先级断言全绿；旧 `spanFor`/`canShift` 用例迁移后不回归 | **完成** |
 | **M2** 单一窗口 + 失效 | `KeyboardPanel` 保存 `window`/`paintedWindow`；窗口变化整面板重绘；删 `lastSpan`、paint 中 `baseNote/spanFor`；表头读 `window`、命中矩形移出 paint | 单测覆盖窗口值的相等/优先级；`ctest` 全绿；harness 断言窗口变化与平移/设置路径经过同一个 `keyboardWindow()` | **完成** |
 | **M3** 脏区与裁剪 | 行绘制按行条带裁剪；`rowPaintReach` = 10（具名并写清来源）；整行重绘不再触及邻行键盘 | 单测断言 `rowPaintReach` 重叠边界与 `keyboardColumnWidth` 与布局一致；截图复核阴影无裁切 | **完成** |
-| **M4** 回归与文档 | 极值音符/平移/设置 harness 脚本 `keyboard-range.txt`；更新键盘设计文档与本 issue | 脚本通过、`shot` 人工复核、全量 `ctest` 通过；文档与代码一致 | **完成**（实机验收待用户） |
+| **M4** 回归与文档 | 极值音符/平移/设置 harness 脚本 `keyboard-range.txt`；更新键盘设计文档与本 issue | 脚本通过、`shot` 人工复核、全量 `ctest` 通过；文档与代码一致 | **完成**（实机验收通过） |
 
 ## 六、涉及文件
 
@@ -197,4 +197,4 @@ PCM8、PCM9 既没有自身重绘，也不与任何整行脏区重叠 → 整行
 - `Tests/AppHarnessTest.cpp` + `Tests/scripts/keyboard-range.txt`：新增 `assert engine keyboardBase` / `keyboardWhiteKeys`，脚本覆盖初始 C2、播放后 C3 截断 40 键、Ctrl+滚轮平移（含顶部拒绝）、起始音设置覆盖与回到自动、重载歌曲复位。脚本可被 ctest 自动发现（只用仓库资产 `vrc7_song.nsf`）。
 - **附带修复**：`SettingsOverlay.cpp` 的 `settings.keyboard.startNote` 三个固定起始项此前用空字符串 `addItem`，JUCE `ComboBox::addItem` 拒收空文案，导致下拉框实际只有「自动」一项、固定起始音无法选择；改为非空占位文案，真实音名仍由 `refresh()` 按 Middle C 设置写入。
 - 验证：`vgm_keyboard_test` 全部断言通过；`keyboard-range.txt`、`keyboard-colours.txt` 通过；全量 `ctest` **67/67 通过**（含新增的 `app.keyboard-range`）；`keyboard-shot.txt` 与 `keyboard-range` 截图各行键盘/表头一致、阴影完整；颜色字面量自检与 `git diff --check` 为空。
-- 未改：交互策略不变；实机（真实窗口）反复触发大跨度音符的验收待用户确认。
+- 未改：交互策略不变；实机（真实窗口）反复触发大跨度音符的验收已由用户确认通过。
