@@ -1921,12 +1921,18 @@ int ContentSlot::mixerColourSlotForTrack (int trackIndex) const
 
 float ContentSlot::mixerPeakHold (int trackIndex) const
 {
-	return mixer != nullptr ? mixer->peakHoldFor (trackIndex) : 0.0f;
+	if (current != ContentView::mixer || mixer == nullptr)
+	{
+		return 0.0f;
+	}
+
+	return mixer->peakHoldFor (trackIndex);
 }
 
 bool ContentSlot::mixerPeakLineShown (int trackIndex) const
 {
-	return mixer != nullptr && mixer->peakLineShownFor (trackIndex);
+	return current == ContentView::mixer && mixer != nullptr
+		&& mixer->peakLineShownFor (trackIndex);
 }
 
 keyboard::KeyboardWindow ContentSlot::keyboardWindow (void) const

@@ -106,6 +106,8 @@ tick
 host 0.3 playing
 tick
 assert engine mixerSlot.2 == -2
+assert engine mixerHold.2 == 0
+assert engine mixerLine.2 == 0
 assert engine keyboardSlot.2 == 2
 menu invoke view.mixer
 tick

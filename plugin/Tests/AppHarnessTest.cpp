@@ -1285,15 +1285,30 @@ private:
 			}
 
 			const auto arg = tokens[2].fromFirstOccurrenceOf (".", false, false);
+			const bool isMaster = (arg == "master");
+			const bool isTrackNumber = arg.isNotEmpty() && arg.containsOnly ("0123456789");
 			juce::String actual;
 
 			if (tokens[2].startsWith ("mixerSlot."))
 			{
+				if (! isTrackNumber)
+				{
+					report (false, "assert engine " + tokens[2] + ": expected a track index");
+					return;
+				}
+
 				actual = juce::String (slot->mixerColourSlotForTrack (arg.getIntValue ()));
 			}
 			else
 			{
-				const int trackIndex = arg == "master" ? -1 : arg.getIntValue ();
+				if (! isMaster && ! isTrackNumber)
+				{
+					report (false, "assert engine " + tokens[2]
+									   + ": expected a track index or master");
+					return;
+				}
+
+				const int trackIndex = isMaster ? -1 : arg.getIntValue ();
 
 				if (tokens[2].startsWith ("mixerLine."))
 				{

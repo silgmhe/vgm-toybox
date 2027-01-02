@@ -134,7 +134,9 @@ public:
 
 	/** Harness queries for the mixer's peak-hold lines: the held level of `trackIndex` (the
 		larger of the two sides, 0 = no line; `trackIndex` -1 is the master strip) and whether
-		either line is currently drawn above its bar. */
+		either line is currently drawn above its bar. Like `mixerColourSlotForTrack()`, both
+		answer "nothing" when the mixer is not the current view (0 / false) or the track index
+		does not exist; a non-zero / true answer therefore always belongs to the visible mixer. */
 	float mixerPeakHold (int trackIndex) const;
 	bool mixerPeakLineShown (int trackIndex) const;
 
