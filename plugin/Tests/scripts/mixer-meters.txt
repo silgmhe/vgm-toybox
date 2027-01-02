@@ -120,6 +120,8 @@ assert engine mixerLine.2 == 1
 
 # Clicking the meter strip clears the hold to zero at once, and the decaying bar must not be
 # taken for a new peak: the line stays hidden over the following ticks until a fresh peak.
+# The point is strip-local: x = 10 lies in the meter column (inner x 6..21, kMeterWidth 15) and
+# y = 100 lies between the name/knob rows and the M/S row for the harness's strip height.
 clickat mixer.track.2 10 100
 assert engine mixerLine.2 == 0
 assert engine mixerHold.2 == 0

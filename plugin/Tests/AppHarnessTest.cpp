@@ -627,7 +627,7 @@ private:
 									  local,
 									  juce::ModifierKeys(),
 									  0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-									  nullptr, target,
+									  target, target,
 									  now, local, now, 1, false);
 
 		target->mouseDown (event);
