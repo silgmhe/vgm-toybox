@@ -1,12 +1,12 @@
 # 原生标题栏跟随应用主题：设计
 
 > 日期：2027-01-02
-> 分支：`feature/optimisation`（基线 `master` `c723bff`；实现提交 `0f48b17`、`8dcbd97`）
+> 分支：`feature/optimisation`（基线 `master` `c723bff`；实现提交 `0f48b17`、`8dcbd97`、`8925d20`）
 > 调研：`docs/research/2027-01-02-titlebar-theme.md`（Q1–Q7 已确认；平台机制、对话框上色形式见其 §3 与 §5.4）
 > 关联：`docs/desgin/native-window-and-audio-settings.md` §4 第 1 条（已被本次实现改写）、`docs/desgin/settings-and-theme-design.md`、`.codebuddy/rules/code-quality.md`
 > 原型：无（本功能不改变客户区 UI，无布局/控件变化；颜色取值见 §4.1，由实机标题栏人工确认）
-> 状态：**代码与文档完成，待实机人工验收**（M0–M3 代码完成；M4 自动验证与文档同步完成，真实窗口清单待用户实测；M5 后续未开始）
-> 本轮基线（实测）：实现前 `ctest --test-dir build -N` 共 **66 项**；实现后增量构建与干净构建均 `ctest` **66/66**（`vgm_chip_test` 1472 OK / 0 FAIL）；`vgm_ui_test` 新增标题栏样式断言通过；颜色字面量自检为空；`git diff --check` 为空；详见 §6.4（真实窗口人工结果待补）
+> 状态：**代码与文档完成，待实机人工验收**（M0–M5 代码与自动验证完成；真实窗口人工清单待用户实测）
+> 本轮基线（实测）：实现前 `ctest --test-dir build -N` 共 **66 项**；实现后增量构建与干净构建均 `ctest` **66/66**（干净构建主窗口 4m28s、M5 对话框 4m35s）；`vgm_chip_test` 1472 OK / 0 FAIL；`vgm_ui_test` 新增标题栏样式断言通过；颜色字面量自检为空；`git diff --check` 为空；详见 §6.4（真实窗口人工结果待补）
 
 ## 0. 结论先行
 
@@ -15,7 +15,7 @@ standalone 主窗口的系统原生标题栏（保留贴靠、最大化、系统
 - **单一来源**：样式只由纯函数 `titleBarStyleFor(palette, id)` 计算（`darkChrome = id == dark`；`caption = windowTop`、`text = primaryText`、`border = border`），平台文件只做 API 调用；主题来源仍是 `SettingsStore` + `PluginEditor::paletteFor()`，不新增第二份 `ThemeMode → palette` 映射。通过在 `StandaloneHooks` 增加 `paletteApplied` 回调，由编辑器 `applyPalette()` 通知 standalone 应用标题栏（`StandaloneApp` 在上桌面后首次应用，并在主题未变时跳过平台调用，避免每次设置广播都触发 `SWP_FRAMECHANGED`）。
 - **平台归属**：新增 `plugin/Source/Standalone/TitleBar.{h,cpp}` 与 `TitleBar_windows.cpp` / `TitleBar_mac.mm` / `TitleBar_linux.cpp`，只编进 `VGMToybox_Standalone`，沿用 `TrayIcon_*` 的每平台一文件模式；不触碰插件 wrapper（窗口归宿主）、不把平台代码塞进共享库。
 - **不做**：不新增设置项、文案键、设置页行（Q7-A）；不设置圆角/Mica/backdrop；不做激活/非激活双色；不改标题文字；Linux 不做 `_GTK_THEME_VARIANT` 也不改自绘标题栏（Q5-A）；不从 macOS 透明标题栏 hack 追求精确色值（Q4-A）。
-- **对话框**（`Choose Font`、`Audio/MIDI Settings`）本次不做；调研 §5.4 已确认可行形式：字体对话框可直接用 `LaunchOptions::create()` 后先应用样式再 `enterModalState()`（或捕获 `launchAsync()` 返回值），音频对话框可用 `showAudioSettingsDialog()` 前后 `Desktop` 顶层组件差集找到新 `DialogWindow*`（均复用同一套 `TitleBarStyle` 与平台入口）。列为 M5（未开始）。
+- **对话框**（`Choose Font`、`Audio/MIDI Settings`）按 M5 方案 A 已实现（§3.6）：standalone 中字体对话框在首次显示前经 `StandaloneHooks::applyWindowTitleBar` 应用样式（`create()` → 钩子 → `enterModalState()`），Audio/MIDI 对话框在 `showAudioSettings` 钩子里用 `Desktop` 顶层组件差集找到新 `DialogWindow*` 立即应用，主题变化时已打开的对话框一并刷新；插件 wrapper 的字体对话框保持系统标题栏。均复用同一套 `TitleBarStyle` 与平台入口。
 
 ## 1. 目标与非目标
 
@@ -31,7 +31,7 @@ standalone 主窗口的系统原生标题栏（保留贴靠、最大化、系统
 - 不改插件 wrapper（VST3 / AU / AAX）：窗口由宿主 DAW 拥有，标题栏不可控也不应控。
 - 不改托盘菜单、系统文件选择框、原生消息框。
 - 不改窗口布局、客户区绘制、标题文字（仍是应用名 `VGMToybox`）、窗口按钮集合（`allButtons`）、窗口样式标志（`setUsingNativeTitleBar(true)` 保持）。
-- 本次不改字体选择与 Audio/MIDI 设置对话框（M5，见调研 §5.4）。
+- 插件 wrapper 里的字体选择对话框保持系统标题栏（M5 方案 A；平台代码不进入共享库）；Audio/MIDI 设置对话框只存在于 standalone，已纳入（§3.6）。
 - 不新增设置页开关/设置键/文案键（Q7-A）。
 - 不改 Linux 的窗口装饰路线；不改 macOS 的 `NSApp.appearance`（保持按窗口设置）。
 - 不修改 JUCE 源码；不引入平台库以外的新依赖（Windows 仅用系统 `dwmapi`）。
@@ -47,10 +47,11 @@ standalone 主窗口的系统原生标题栏（保留贴靠、最大化、系统
 | **D3** | 标题栏配色角色（Q3） | `caption = palette.windowTop`、`text = palette.primaryText`、`border = palette.border`、`darkChrome = (id == theme::Id::dark)`；不新增 `Palette` 字段。`windowTop` 与编辑器内容顶部渐变起点一致（`PluginEditor.cpp:408-410`），文字对比度浅 16.02:1 / 深 6.75:1 均远超 4.5:1 |
 | **D4** | macOS 只切 appearance（Q4） | `[nsWindow setAppearance:[NSAppearance appearanceNamed: style.darkChrome ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]]`；不做 `titlebarAppearsTransparent` + `backgroundColor` 精确色 hack；不改 `NSApp.appearance`（全局）。JUCE 内容视图已被强制 Aqua（`juce_NSViewComponentPeer_mac.mm:265`），我们改的是 window 级，不影响 JUCE 自绘内容 |
 | **D5** | Linux 保持系统标题栏（Q5） | 不做任何平台调用（`TitleBar_linux.cpp` 为空实现）；不设置 `_GTK_THEME_VARIANT`（非标准、仅部分 X11 环境有效、Wayland 不可靠），不自绘标题栏。在 `native-window-and-audio-settings.md` 记录「Linux 下标题栏跟随窗口管理器主题，不随应用主题」的限制 |
-| **D6** | 联动与实时刷新（Q6） | (a) 本次只做 standalone 主窗口；字体选择与 Audio/MIDI 设置对话框留作 M5（形式调研见调研 §5.4）。(b) 顺带修复 `followSystem` 实时刷新：`ToyboxAudioProcessorEditor` 实现 `juce::DarkModeSettingListener`，OS 明暗切换时若模式为 `followSystem` 且生效主题变化，重新 `applyPalette()` 并刷新界面；`applyPalette()` 里的 `paletteApplied` 回调同步更新标题栏 |
+| **D6** | 联动与实时刷新（Q6） | 主窗口先交付；字体选择与 Audio/MIDI 设置对话框在 M5 按方案 A 补齐（D10）。同时修复 `followSystem` 实时刷新：`ToyboxAudioProcessorEditor` 实现 `juce::DarkModeSettingListener`，OS 明暗切换时若模式为 `followSystem` 且生效主题变化，重新 `applyPalette()` 并刷新界面；`applyPalette()` 里的 `paletteApplied` 回调同步更新标题栏（含已打开的对话框，见 D10） |
 | **D7** | 不加设置项开关（Q7） | 不新增设置键、设置页行、文案键；标题栏自动跟随主题。喜欢系统默认标题栏/强调色的用户暂无退路，后续需要再加 |
 | **D8** | 接线与单一来源 | `StandaloneHooks` 新增 `std::function<void()> paletteApplied`，在 `ToyboxAudioProcessorEditor::applyPalette()`（`PluginEditor.cpp:267-271`）于 `theme::setTheme()` 之后调用；standalone 的 lambda 读取 `theme::current()`/`theme::palette()` 并应用标题栏（在 `mainWindow` 尚未赋值或句柄未就绪时返回，由 `initialise()` 的首次调用兜底）。不在 standalone 侧复制 `ThemeMode → palette` 映射；缓存上次应用的主题 id，仅在生效主题真的变化时调用平台 API，避免设置广播（如拖滑块）触发多余的 `SetWindowPos` |
-| **D9** | 模块归属与测试位置 | 新增 `plugin/Source/Standalone/TitleBar.h`、`TitleBar.cpp`（纯函数）+ `TitleBar_windows.cpp` / `TitleBar_mac.mm` / `TitleBar_linux.cpp`（平台实现），只加入 `VGMToybox_Standalone`；`TitleBar.cpp` 另加入 `vgm_ui_test` 源列表供单测直接调用。平台入口 `applyTitleBarStyle(juce::Component&, const TitleBarStyle&)` 接受任何有 peer 的窗口（为 M5 对话框复用留口） |
+| **D9** | 模块归属与测试位置 | 新增 `plugin/Source/Standalone/TitleBar.h`、`TitleBar.cpp`（纯函数）+ `TitleBar_windows.cpp` / `TitleBar_mac.mm` / `TitleBar_linux.cpp`（平台实现），只加入 `VGMToybox_Standalone`；`TitleBar.cpp` 另加入 `vgm_ui_test` 源列表供单测直接调用。平台入口 `applyTitleBarStyle(juce::Component&, const TitleBarStyle&)` 接受任何有 peer 的窗口（M5 对话框直接复用） |
+| **D10** | 对话框标题栏（M5，方案 A） | 只处理 standalone：字体选择与 Audio/MIDI 设置对话框都沿用 `titleBarStyleFor()`/`applyTitleBarStyle()`；插件 wrapper 里的字体对话框保持系统标题栏（用户确认方案 A，平台代码不进入共享库）。`StandaloneHooks` 增加 `std::function<void (juce::Component&)> applyWindowTitleBar`；字体对话框在 `SettingsOverlay.cpp` 用 `LaunchOptions::create()` → 调该钩子 → `enterModalState(true, nullptr, true)`（等价于 `launchAsync()` 两步，先上色再显示，避免首帧闪系统色）；音频对话框在 `StandaloneApp::showThemedAudioSettingsDialog()` 中于 `holder.showAudioSettingsDialog()` 前后比较 `Desktop` 顶层组件，找到新增 `DialogWindow*` 后立即应用（JUCE 的 `SettingsComponent` 是 private，不能复刻其装配；调用在同一消息回合内返回，下一帧合成前已设置属性）；`applyTitleBar()` 在主题变化时还遍历 `Desktop` 把样式重新应用到所有已打开的 `juce::DialogWindow`，覆盖 `followSystem` 下对话框打开期间 OS 切换明暗。不新增文件、不改 CMake/平台实现 |
 
 ## 3. 架构设计
 
@@ -85,14 +86,15 @@ ToyboxAudioProcessorEditor::applyPalette()            [PluginEditor.cpp:267-271]
 | `plugin/Source/Standalone/TitleBar_windows.cpp`（新增） | Win32 `DwmSetWindowAttribute` + `SetWindowPos(SWP_FRAMECHANGED…)`；属性常量本地命名（20 / 19 / 34 / 35 / 36 / `0xFFFFFFFF`）；高对比度检测；`HRESULT` 检查；`#if JUCE_WINDOWS` 包裹 |
 | `plugin/Source/Standalone/TitleBar_mac.mm`（新增） | `NSWindow` appearance 切换（`Aqua` / `DarkAqua`）；`#if JUCE_MAC` 或仅随 Apple 目标编译 |
 | `plugin/Source/Standalone/TitleBar_linux.cpp`（新增） | 空实现（注释说明：窗口装饰由 WM 绘制，无标准协议） |
-| `plugin/Source/Standalone/StandaloneHooks.h`（修改） | 新增 `std::function<void (void)> paletteApplied;` 字段、注释、`clear()` 中对应赋空（沿用现有的 typed 空 function 写法，避免 clang 空花括号二义） |
-| `plugin/Source/Standalone/StandaloneApp.cpp`（修改） | include `Standalone/TitleBar.h` 与 `ui/Theme.h`；`installHooks` 设 `table.paletteApplied = [this] { applyTitleBar(); };`；`initialise()` 在 `mainWindow->setVisible(true)` 之后调用 `applyTitleBar()`；新增私有方法 `applyTitleBar()` 与缓存字段 `lastTitleBarTheme` / `titleBarApplied` |
+| `plugin/Source/Standalone/StandaloneHooks.h`（修改） | 新增 `std::function<void (void)> paletteApplied;` 与 `std::function<void (juce::Component&)> applyWindowTitleBar;`（M5）字段、注释、`clear()` 中对应赋空（沿用现有的 typed 空 function 写法，避免 clang 空花括号二义）；`namespace juce { class Component; }` 前置声明 |
+| `plugin/Source/Standalone/StandaloneApp.cpp`（修改） | include `Standalone/TitleBar.h` 与 `ui/Theme.h`；`installHooks` 设 `paletteApplied`、`applyWindowTitleBar`，并把 `showAudioSettings` 改为 `showThemedAudioSettingsDialog(holder)`；`initialise()` 在 `mainWindow->setVisible(true)` 之后调用 `applyTitleBar()`；私有 `applyTitleBarToWindow()` / `applyTitleBar()`（含已打开 `DialogWindow` 遍历）/ `showThemedAudioSettingsDialog()`（Desktop 顶层组件差集）与缓存字段 `lastTitleBarTheme` / `titleBarApplied` |
 | `plugin/Source/PluginEditor.h`（修改） | 继承列表增加 `private juce::DarkModeSettingListener`；声明 `void darkModeSettingChanged (void) override;` |
 | `plugin/Source/PluginEditor.cpp`（修改） | include `Standalone/StandaloneHooks.h`；`applyPalette()` 末尾调用 `paletteApplied` 回调（判空）；构造时 `Desktop::getInstance().addDarkModeSettingListener (this)`（与 `SettingsStore::addChangeListener` 同处），析构时 `removeDarkModeSettingListener (this)`；实现 `darkModeSettingChanged()`（§3.5） |
 | `plugin/CMakeLists.txt`（修改） | `VGMToybox_Standalone` 源列表加 `TitleBar.cpp`，并在 `if(APPLE)/elseif(WIN32)/else()` 的标题栏分支加入 `TitleBar_mac.mm` / `TitleBar_windows.cpp` / `TitleBar_linux.cpp`（与 `TrayIcon_*.cpp` 同处）；`if(WIN32)` 给 `VGMToybox_Standalone` 链 `dwmapi`；`vgm_ui_test` 源列表加 `Source/Standalone/TitleBar.cpp` |
 | `plugin/Tests/UiButtonTest.cpp`（修改） | 新增 `checkTitleBarStyle()` 并在 `main` 调用（§6） |
-| `docs/desgin/native-window-and-audio-settings.md`（修改，实现时） | §4 第 1 条改写为新决定与平台差异；补一段实现说明/链接本文；Linux 限制写入 |
-| `docs/research/2027-01-02-titlebar-theme.md`（修改，实现后） | 状态更新为已实现，补实测记录 |
+| `plugin/Source/ui/SettingsOverlay.cpp`（修改，M5） | `AppearanceSettingsPage::chooseFont()`：`options.launchAsync()` 改为 `options.create()` → 若 `applyWindowTitleBar` 钩子存在则调用 → `window->enterModalState (true, nullptr, true)`；插件 wrapper 无钩子，行为与原来一致 |
+| `docs/desgin/native-window-and-audio-settings.md`（修改） | §4 第 1 条改写为本次决定与平台差异（含 M5 对话框已纳入）、Linux 限制写入并链接本文 |
+| `docs/research/2027-01-02-titlebar-theme.md`（修改） | 状态更新为已实现、§5.4 改写为采用方案与 private `SettingsComponent` 更正、§7 补验证记录 |
 
 **接口草图**（具体注释在实现时按规则写"为什么"）：
 
@@ -250,10 +252,22 @@ void ToyboxAudioProcessorEditor::darkModeSettingChanged (void)
 - 只做主题相关的刷新（不重跑语言/菜单重建）；如果恰好同时有设置广播，重复调用是幂等的（`sendLookAndFeelChange`/`repaint` 代价可接受，且主题 id 相同不会重复平台调用）。
 - 回调在消息线程执行（JUCE 三平台检测器：Windows `WH_CALLWNDPROC` 钩子内同步派发 `Desktop::darkModeChanged()`，`juce_Windowing_windows.cpp:810-834`；macOS/Linux 同样在 UI 事件路径）。若 Windows 上同步刷新在嵌套消息循环中表现异常，再改为 `MessageManager::callAsync` + `SafePointer`（实现验证项，不预先复杂化）。
 
-### 3.6 后续：对话框标题栏（M5，本次不实现）
+### 3.6 对话框标题栏（M5，方案 A，已实现）
 
-- 形式与源码依据见调研 §5.4；设计要点已在 D9 预留：`applyTitleBarStyle` 接受任意 `juce::Component&`，`TitleBarStyle` 由同一 `titleBarStyleFor()` 产生。
-- 届时只需新增挂点与调用（字体对话框：`LaunchOptions::create()` → 应用样式 → `enterModalState(true, nullptr, true)`，或捕获 `launchAsync()` 返回值；音频对话框：`StandaloneHooks::showAudioSettings` 包裹 `holder.showAudioSettingsDialog()`，调用前后比较 `Desktop` 顶层组件差集取新增 `DialogWindow*` 后应用）。插件里的字体对话框是否也跟随，留到 M5 开工前再定。
+- **范围**：只做 standalone——`Choose Font` 对话框（`AppearanceSettingsPage::chooseFont()`，`SettingsOverlay.cpp:296-337`）与 `Audio/MIDI Settings` 对话框（`StandalonePluginHolder::showAudioSettingsDialog()`）。插件 wrapper 里的 `Choose Font` 对话框保持系统标题栏（方案 A：平台代码不进入共享库）。
+- **字体对话框**（首次显示前应用）：
+  ```cpp
+  auto* window = options.create ();                    // 创建窗口与 peer，不显示
+  if (auto& table = toybox::standalone::hooks(); table.applyWindowTitleBar != nullptr)
+  {
+      table.applyWindowTitleBar (*window);
+  }
+  window->enterModalState (true, nullptr, true);       // 与 DialogWindow::LaunchOptions::launchAsync() 的后两步一致
+  ```
+  `create()` + `enterModalState(true, nullptr, true)` 与 `launchAsync()` 等价（`juce_DialogWindow.cpp:125-130` 即 `create()` + `enterModalState()`），拆开是为了在首帧显示前设置标题栏，避免闪现系统色。释放语义（`deleteWhenDismissed = true`）不变。
+- **Audio/MIDI 对话框**：JUCE 在 `showAudioSettingsDialog()` 内部同步创建并显示 `DialogWindow`，且 `SettingsComponent` 位于 `StandalonePluginHolder` 的 `private:` 段（`juce_StandaloneFilterWindow.h:443` 起），外部既拿不到返回值也无法复刻装配。`StandaloneApp::showThemedAudioSettingsDialog(holder)` 在调用前快照 `Desktop::getInstance()` 的顶层组件，调用后遍历新增组件、`dynamic_cast<juce::DialogWindow*>` 命中后立即调用 `applyTitleBarToWindow()`。`showAudioSettings` 钩子改为指向该函数。调用在同一个消息回合内返回，属性在下一帧合成前已设置；找不到新增窗口时静默跳过、不崩溃。
+- **已打开对话框跟随主题变化**：`applyTitleBar()` 在主窗口样式更新后遍历 `Desktop` 顶层组件，对所有 `juce::DialogWindow*` 重新应用当前样式。模态对话框阻塞应用内操作，但 `followSystem` 下 OS 仍可能切换明暗——此时主窗口与已打开的对话框一起更新，而不是等重新打开。
+- **共用入口**：`applyTitleBarToWindow(juce::Component&)` 统一调用 `applyTitleBarStyle(window, titleBarStyleFor(theme::palette(), theme::current()))`；`applyWindowTitleBar` 钩子也指向它。没有新的样式规则、文件或 CMake 改动。
 
 ## 4. 行为规格
 
@@ -284,8 +298,11 @@ void ToyboxAudioProcessorEditor::darkModeSettingChanged (void)
 | Windows 高对比度启用 | 复位颜色为系统默认、关闭深色标志并跳过自定义；高对比度主题绘制标题栏 |
 | macOS 视图/窗口指针为空或非主线程取不到 | 安全返回，不崩溃 |
 | Linux | 全部为空操作，行为与改动前完全一致；标题栏随 WM 主题 |
-| 插件 wrapper（VST3 / AU / AAX） | 不填 `paletteApplied`，不调用任何标题栏 API；窗口/标题栏归宿主 |
-| 字体选择 / Audio/MIDI 设置对话框 | 本次仍为系统标题栏（M5 再处理，见调研 §5.4） |
+| 插件 wrapper（VST3 / AU / AAX） | 不填 `paletteApplied` / `applyWindowTitleBar`，不调用任何标题栏 API；窗口/标题栏归宿主；插件内字体对话框保持系统标题栏（方案 A） |
+| standalone 字体选择对话框（M5） | 打开前按当前 palette 应用样式（首帧即是主题色）；浅/深一致；关闭后正常释放；模态期间不可切主题 |
+| standalone Audio/MIDI 设置对话框（M5） | 打开后同一消息回合内按当前 palette 应用样式；浅/深一致；关闭后正常释放；找不到新增窗口时保持系统标题栏、不崩溃 |
+| `followSystem` 下对话框打开时 OS 切换明暗 | `applyTitleBar()` 遍历 `Desktop` 的 `DialogWindow`，已打开的字体/音频对话框与主窗口一起刷新 |
+| 插件内字体选择对话框 | 不填 `applyWindowTitleBar` 钩子 → 保持系统标题栏（方案 A） |
 
 ### 4.3 客户区与布局
 
@@ -303,7 +320,7 @@ void ToyboxAudioProcessorEditor::darkModeSettingChanged (void)
 | **M2** 三平台实现与 standalone 接线 | `TitleBar_windows.cpp` / `TitleBar_mac.mm` / `TitleBar_linux.cpp`；`StandaloneHooks::paletteApplied`；`StandaloneApp` 首次应用与主题变化应用 + 缓存去重；`PluginEditor::applyPalette()` 调回调；CMake 源列表、`dwmapi` 链接 | 三平台 CI 编译通过（Windows x64/arm64、macOS、Linux）；`hooks().clear()` 清空新字段；插件 wrapper 无调用路径；本机 Windows 11 实测切浅/深主题后标题栏立即变化（详见 §6 人工清单）；Linux 行为不变 | **完成（自动部分）**（代码提交 `8dcbd97`，Windows 增量与干净构建均通过、`ctest` 66/66；`StandaloneApp.cpp` 在 `juce_IncludeModuleHeaders.h` 后 `#undef Component`/`Point`，避免其宏把 `juce::Component` 改写成 `juce::juce::Component`；macOS/Linux 需 CI 编译验证，分支尚未推送；Windows 11 真实窗口人工清单见 §6.2，待用户实测） |
 | **M3** 跟随系统实时刷新 | `PluginEditor` 继承/注册/注销 `juce::DarkModeSettingListener`；`darkModeSettingChanged()` 仅在 `followSystem` 且生效主题变化时刷新 palette、look-and-feel、状态行与标题栏 | 代码路径覆盖 `followSystem` 切换 OS 明暗：应用内容与标题栏同时更新；显式模式不受 OS 切换影响；析构后无悬空监听；全量 `ctest` 通过（本项无自动化 harness，靠代码审查与人工验证并记录） | **完成（自动部分）**（代码提交 `8dcbd97`；编译通过、`ctest` 66/66；监听注册/注销与 `followSystem` 门控在 `PluginEditor.cpp`；实机切换效果见 §6.2，待用户实测） |
 | **M4** 全量回归与文档同步 | 增量 + 干净构建与全量测试；颜色字面量自检；改写 `docs/desgin/native-window-and-audio-settings.md` §4 第 1 条并补 Linux 限制；更新调研文档状态与实测记录 | `uv run --project tools toybox-build --test --no-deploy` 通过且 `ctest` **66/66**；干净构建复跑通过；颜色字面量自检（除 `Theme.cpp` 外无 `Colour (0x`/非 `transparentBlack` 的 `Colours::`）为空；`git diff --check` 为空；人工清单在 Windows 11 全部通过并写入记录；两份文档与代码一致 | **自动部分完成**（干净构建通过、`ctest` 66/66、`vgm_chip_test` 1472 OK / 0 FAIL、颜色自检与 `git diff --check` 为空；`native-window-and-audio-settings.md` §4 第 1 条、README 中/英、调研与设计文档已同步；真实窗口人工清单（§6.2）待用户实测后补记录） |
-| **M5**（后续）对话框标题栏 | 字体选择对话框与 Audio/MIDI 设置对话框应用同一 `TitleBarStyle`（形式见调研 §5.4）；是否覆盖插件内字体对话框另行确认 | 开工前按调研 §5.4 确认方案；两个对话框打开后标题栏与应用主题一致；真窗口人工核对；主窗口与其余测试不回归 | **未开始** |
+| **M5** 对话框标题栏（方案 A） | 字体选择对话框与 Audio/MIDI 设置对话框应用同一 `TitleBarStyle`（§3.6）；`StandaloneHooks::applyWindowTitleBar`；`SettingsOverlay` 的 `create()` → 钩子 → `enterModalState()`；`StandaloneApp` 的 Desktop 差集与已打开对话框刷新；插件内字体对话框保持系统标题栏 | 确认方案 A 后实现；两个对话框在 standalone 浅/深主题下标题栏匹配、无首帧系统色、反复开关不崩溃；主窗口与现有 66 项 `ctest` 不回归；颜色自检为空 | **完成（自动部分）**（代码提交 `8925d20`；增量构建约 3 分钟与干净构建 4m35s 均 `ctest` 66/66、`vgm_chip_test` 1472 OK / 0 FAIL、颜色自检与 `git diff --check` 为空；真实对话框人工核对见 §6.2，待用户实测后补记录；macOS/Linux 仍仅 CI 编译覆盖） |
 
 ### 5.2 长期覆盖目标
 
@@ -329,6 +346,7 @@ void ToyboxAudioProcessorEditor::darkModeSettingChanged (void)
 | Windows 10（如可得） | 深色应用 → 系统深色标题栏；浅色应用 → 浅色标题栏；无崩溃；旧系统保持默认 |
 | macOS（需真机） | 浅色 OS + 深色应用 → 深色标题栏、浅色标题文字与交通灯；反向同理；全屏、Sheet、最小化、双击标题栏正常；`followSystem` 下 OS 切换同步 |
 | Linux | 标题栏外观不变（WM 主题决定）；应用正常启动与切换主题不崩溃；记录已知限制 |
+| standalone 设置对话框（M5） | ① Settings > Appearance > Choose Font：浅/深应用主题下标题栏分别匹配（浅 `#f9f9fc` / 深 `#262a32` 等）、打开瞬间不闪白；② Settings > Audio > Audio/MIDI Settings 按钮：标题栏匹配、无崩溃、反复打开/关闭正常；③ `followSystem` 下在对话框（模态）打开时切换系统明暗：主窗口与对话框标题栏一起刷新；④ 高对比度主题下交还系统默认；⑤ 插件 wrapper 内的 Choose Font 仍为系统标题栏（方案 A） |
 
 ### 6.3 静态与文档检查
 
@@ -338,11 +356,11 @@ void ToyboxAudioProcessorEditor::darkModeSettingChanged (void)
 
 ### 6.4 实现与验证记录（2027-01-02）
 
-- **增量构建**：M1 后与 M2/M3 后分别运行 `uv run --project tools toybox-build --test --no-deploy`，均 `ctest` 66/66 通过（每次约 3 分钟）。
-- **干净构建**：删除 `build/` 后运行 `uv run --project tools toybox-build --test --no-deploy`，退出码 0，`ctest` 66/66（4m28s）；`vgm_chip_test` 1472 OK / 0 FAIL。
+- **增量构建**：M1 后、M2/M3 后与 M5 后分别运行 `uv run --project tools toybox-build --test --no-deploy`，均 `ctest` 66/66 通过（每次约 3 分钟）。
+- **干净构建**：删除 `build/` 后运行 `uv run --project tools toybox-build --test --no-deploy`，主窗口实现退出码 0、`ctest` 66/66（4m28s）；M5 对话框实现再跑一次退出码 0、`ctest` 66/66（4m35s）；两次 `vgm_chip_test` 均 1472 OK / 0 FAIL。
 - **单测**：`vgm_ui_test` 的 `checkTitleBarStyle()` 通过（两套主题 `darkChrome`/三色映射、16.02 / 6.75 对比度、`colorRefFor` 三组精确值与 alpha 忽略）。
 - **静态检查**：颜色字面量自检（除 `Theme.cpp` 外）无命中；`git diff --check` 为空。
-- **尚未验证 / 边界**：真实 standalone 窗口的 Windows 11 人工清单（§6.2）未执行（按项目规则不在自动化中启动 GUI），待用户实测后把结果补在这里；macOS / Linux 的真实窗口行为只有 CI 编译覆盖（分支尚未推送，CI 未跑）。字体 / Audio-MIDI 对话框标题栏（M5）未实现。
+- **尚未验证 / 边界**：真实 standalone 窗口（主窗口与 M5 两个对话框）的 Windows 11 人工清单（§6.2）未执行（按项目规则不在自动化中启动 GUI），待用户实测后把结果补在这里；macOS / Linux 的真实窗口行为只有 CI 编译覆盖（分支尚未推送，CI 未跑）。
 
 ## 7. 风险与对策
 
@@ -353,12 +371,12 @@ void ToyboxAudioProcessorEditor::darkModeSettingChanged (void)
 5. **Linux 限制未变**：保持系统标题栏，无跨 WM 协议；文档明确说明，不做不可靠的 `_GTK_THEME_VARIANT`/自绘切换。
 6. **"跟随系统"监听的生命周期与时机**：编辑器析构时先注销 `DarkModeSettingListener`；回调内只做主题相关刷新；可能需要 `MessageManager::callAsync` 规避 Windows 钩子内同步刷新，实现时按实测决定。若 JUCE 在某个平台未实现检测器，`Desktop::darkModeSettingChanged` 不会调用，退化为改动前行为（重启/设置变更后生效），不崩溃。
 7. **`paletteApplied` 生命周期与重入**：hook 捕获 `this`（应用对象），`shutdown()` 在窗口销毁后 `hooks().clear()` 清空；编辑器构造期回调时 `mainWindow` 为空直接返回；`mainWindow` 上桌面前的回调不写缓存。
-8. **对话框标题栏仍不一致（已知）**：主窗口完成后，`Choose Font` 与 `Audio/MIDI Settings` 在深色应用/浅色 OS 下仍是浅色标题栏，直到 M5；提前告知用户并写入文档。
+8. **对话框标题栏（M5）的依赖与边界**：音频对话框用 `Desktop` 顶层组件差集找到新 `DialogWindow`，依赖 JUCE `showAudioSettingsDialog()` 同步创建并显示（8.0.9 源码确认：`launchAsync()` = `create()` + `enterModalState()`）；若未来 JUCE 改为异步，差集找不到窗口时静默跳过、对话框退回系统标题栏（不崩溃、功能不受影响）。字体对话框改用 `create()` + `enterModalState()`，同一 JUCE 升级风险集中在一个函数里。插件里的字体对话框按方案 A 保持系统标题栏（有意为之）。
 9. **文档冲突**：`native-window-and-audio-settings.md` §4.1 原先明确「决定不改」；已在 M4 改写为本次决定与平台差异，避免两份文档互相矛盾（规则：过时文档及时更新）。
 
 ## 8. 实现后需要同步的文档
 
-- `docs/desgin/native-window-and-audio-settings.md`：§4 第 1 条已改写为新决定；实现小节（模块/文件、平台行为、Linux 限制、M5 对话框待办）已写入并指向本文。
-- `docs/research/2027-01-02-titlebar-theme.md`：状态已更新为已确认并实现主窗口，§7 已补实现后验证记录；真实窗口人工结果待续写。
+- `docs/desgin/native-window-and-audio-settings.md`：§4 第 1 条已改写为新决定；实现小节（模块/文件、平台行为、Linux 限制、M5 对话框）已写入并指向本文。
+- `docs/research/2027-01-02-titlebar-theme.md`：状态已更新为已确认并实现（含 M5 方案 A），§5.4 已更正 `SettingsComponent` 为 private 并记录采用结论，§7 已补验证记录；真实窗口人工结果待续写。
 - `docs/desgin/settings-and-theme-design.md`：当前没有标题栏描述，无需改动（已 grep 确认）。
-- README（中/英）：Settings / 设置 段落已补说明 standalone 标题栏跟随主题及 Linux 下跟随窗口管理器主题的限制。
+- README（中/英）：Settings / 设置 段落已补说明 standalone 标题栏及两个设置对话框跟随主题，以及 Linux 下跟随窗口管理器主题的限制。

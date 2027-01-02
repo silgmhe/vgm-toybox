@@ -190,8 +190,13 @@ Wayland 会话下应用走 XWayland，装饰仍由合成器/XWM 提供。
    - 实现位于 `plugin/Source/Standalone/TitleBar.{h,cpp}` 与 `TitleBar_windows.cpp` /
      `TitleBar_mac.mm` / `TitleBar_linux.cpp`（仅编进 standalone 目标）；主题变化经
      `StandaloneHooks::paletteApplied` 从编辑器 `applyPalette()` 同步，`followSystem` 同时在
-     `Desktop::addDarkModeSettingListener` 中响应 OS 明暗切换。字体选择与 Audio/MIDI 设置对话框的
-     标题栏尚未纳入（后续 M5，见 `docs/research/2027-01-02-titlebar-theme.md` §5.4）。
+     `Desktop::addDarkModeSettingListener` 中响应 OS 明暗切换。
+   - 字体选择（Choose Font）与 Audio/MIDI 设置对话框的标题栏在 standalone 中也跟随应用主题（M5，方案 A）：
+     字体对话框在首次显示前经 `StandaloneHooks::applyWindowTitleBar` 应用（`create()` → 钩子 →
+     `enterModalState()`）；Audio/MIDI 对话框在 `showAudioSettings` 钩子里于
+     `holder.showAudioSettingsDialog()` 前后比较 `Desktop` 顶层组件，找到新增 `DialogWindow` 后立即应用；
+     主题变化时已打开的 `DialogWindow` 由 `StandaloneApp::applyTitleBar()` 一并刷新。插件 wrapper 里的
+     字体对话框保持系统标题栏（方案 A：平台代码不进入共享库）。
      详细决策与验证见 `docs/research/2027-01-02-titlebar-theme.md` 与
      `docs/desgin/2027-01-02-titlebar-theme.md`。
 2. **Options 按钮靠"高度被夹成 0"消失。** 这是 JUCE 8.0.9 的实现细节（`resized()` 里
