@@ -41,6 +41,7 @@
 #include "ui/Icons.h"
 #include "ui/MeterPeak.h"
 #include "ui/MidiMenu.h"
+#include "ui/MixerStripColour.h"
 #include "ui/RotaryArc.h"
 #include "ui/ScopeLayout.h"
 #include "ui/SyncedComboBox.h"
@@ -1038,11 +1039,10 @@ void checkMixerContrast (void)
 		const juce::Colour track = theme::track();
 		bool keptOriginal = false;
 
-		for (int i = 0; i < 32; ++i)
+		for (int slot = 0; slot < 32; ++slot)
 		{
-			const juce::Colour raw = theme::channelColor (i);
-			const juce::Colour strip
-				= theme::readableColor (raw, track, theme::kGraphicContrastFloor);
+			const juce::Colour raw = theme::channelColor (slot);
+			const juce::Colour strip = mixerStripColourForSlot (slot);
 
 			check (theme::contrastRatio (strip, track) >= theme::kGraphicContrastFloor - 1e-6,
 				   "every mixer strip colour reaches the graphic floor on the track surface");
@@ -1056,6 +1056,11 @@ void checkMixerContrast (void)
 		}
 
 		check (keptOriginal, "at least one strip colour already met the floor without adjustment");
+
+		// The no-family fallback takes the same path: secondary text, lifted to the floor.
+		const juce::Colour fallback = mixerStripColourForSlot (-1);
+		check (theme::contrastRatio (fallback, track) >= theme::kGraphicContrastFloor - 1e-6,
+			   "the mixer's no-family fallback colour reaches the graphic floor");
 
 		const juce::Colour normal = theme::meterPeakColour (false);
 		const juce::Colour warning = theme::meterPeakColour (true);

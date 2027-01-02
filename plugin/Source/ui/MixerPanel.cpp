@@ -4,6 +4,7 @@
 
 #include "ButtonPaint.h"
 #include "GroupFrame.h"
+#include "MixerStripColour.h"
 #include "SoftShadow.h"
 #include "Theme.h"
 
@@ -451,9 +452,7 @@ void MixerPanel::refreshValues (void)
 			trackSlots[i] = slot;
 		}
 
-		const juce::Colour raw = slot < 0 ? theme::secondaryText() : theme::channelColor (slot);
-		strips[(int) i]->setStripColour (
-			theme::readableColor (raw, theme::track(), theme::kGraphicContrastFloor));
+		strips[(int) i]->setStripColour (mixerStripColourForSlot (slot));
 
 		ChannelStrip::MeterLevels levels;
 		levels.barLeft = meterLeft[i];
