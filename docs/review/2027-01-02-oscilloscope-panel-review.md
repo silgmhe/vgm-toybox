@@ -7,7 +7,7 @@
 > 本轮基线（实测）：`ctest --test-dir build` **65/65 通过**（21.4 s）；`uv run --project tools toybox-build --test --no-deploy` 增量构建后全量 `ctest` 通过（3 分 47 秒，含构建与 `compile_commands.json` 更新）；颜色字面量自检（除 `Theme.cpp` 外无 `Colour (0x` / 非 `transparentBlack` 的 `Colours::`）输出为空；`git diff --check` 输出为空；新增源码无 TODO/FIXME。
 >
 > 结论：**没有发现 P1/P2 功能缺陷。** 音频路径逐样本不变，`render()` 仍只做算术 + 原子写；可听判定、逐轨捕获、主题颜色、设置默认值都收在单一来源；M6/M7 的交互（M/S 与 Mixer 双向同步、`zero`/`freeze`、Ctrl/Alt+滚轮方向与归一化门控、读数与悬停提示、换歌重置）都有脚本断言。
-> 发现 **13 个 P3**，全部是规范、注释/文档过时、重复模板或测试缺口，均未影响当前行为；列在 §三，等待按 §六 的顺序处理并回写 §七。
+> 发现 **13 个 P3**，全部是规范、注释/文档过时、重复模板或测试缺口，均未影响当前行为；列在 §三，已按 §六 的顺序处理并在 §七 记录。
 
 ## 一、审查范围与方法
 
@@ -27,7 +27,7 @@
 6. **可读的“为什么”注释**：如 `PlaybackEngine.cpp:579-581` 写明暂停恢复保留环是有意的显示取舍；`OscilloscopePanel.cpp:330-331` 写明逐轨覆盖值为何不放在 `Tile`（generation 重建会丢失）；`OscilloscopePanel.cpp:903-905` 写明 `isReversed` 与物理方向的换算；`SettingsOverlay.cpp:1749-1751` 写明 `changeItemText` 只更新下拉项、需要 `refresh()` 重选。
 7. **交互语义有设计依据且覆盖边角**：Ctrl 优先于 Alt、忽略惯性事件与 `|deltaY| < 0.01`、归一化开启时 Alt 被消费但不改存储倍率、暂停时滚轮仍生效、seek/stop/切页/混音器重建保留单格状态、换歌（`songChanged`）全部重置、降级卡与空态不响应滚轮且无 M/S 按钮、M/S 按钮上冒泡的滚轮仍作用于该格——均能在脚本里找到对应断言。
 
-## 三、问题清单（全部 P3，状态：待处理）
+## 三、问题清单（全部 P3，已修复，提交见 §七）
 
 | # | 级别 | 位置 | 问题 | 建议 |
 |---|---|---|---|---|
@@ -77,6 +77,29 @@
 3. **结构批（R-5、R-6、R-9、R-7）**：按规则 §9 单独提交，标题写 `refactor` 时不得改变运行时行为；R-7 新增的 T6W28 合成设备表测试先写、先红后绿；R-9 拆分后所有 `oscilloscope-*.txt` 与截图产物应保持通过/等价。
 4. 每批完成后执行 `uv run --project tools toybox-build --test --no-deploy` 与 `uv run --project tools pytest`（改动 `tools/` 时），并在本篇 §七 追加修复记录（提交号、改动、验证数字）。推送、触发 CI 与合并 master 仍等明确的用户指令；`dist/` 重新发布也等指令。
 
-## 七、修复记录
+## 七、修复记录（2027-01-02）
 
-（尚无。每完成一批在此追加：提交号、处理了哪些条目、验证结果。）
+13 条全部按 §六 的批次处理，分 8 个提交（未推送、未合并 master，`dist/` 未重新发布）：
+
+| 条目 | 提交 | 处理内容 |
+|---|---|---|
+| 本篇 | `eb0d5c0` | 新增本审查文档 `docs/review/2027-01-02-oscilloscope-panel-review.md` |
+| R-1、R-2、R-3 | `c3ddbbd` | R-1：删除 `SettingsStore.h` 中指向 `settings::window` 的孤立过时注释；R-2：M1–M5 审查文档头部加一行后续复审指向，不改写旧基线；R-3：设计文档 §4.6 的 `chipIndex` 条目移到 §4.2，`LibvgmSongInstance.cpp` 的引用改为 §4.2 |
+| R-4 | `02713c5` | 删除 en / zh-Hans 中 10 个无引用的 `visualiser.*` 占位键；两语言键数均为 307，保持对称 |
+| R-8、R-10、R-11、R-12、R-13 | `508d299` | R-8：`TraceOptions::normalise` 默认改为 `false` 与 `settings::scope::normalise` 一致，测试显式设 normalise 并断言默认值一致；R-10：新增纯函数 `refreshHzForView()`，`vgm_ui_test` 新增 `checkViewRefreshRate`（见下备注）；R-11：master solo id 改为 `mixer.master.solo`；R-12：`hasTrackScopes()` 注释补“消息线程”；R-13：`OscilloscopePanel` 绘制层的圆角/字号/图标/间距等魔法数命名为常量 |
+| R-6 | `7fefa69` | `SettingsStore` 抽出 `commitStoredChange()`、`storeNumericPreference()`，三个示波器枚举各用一张 `{mode, spelling}` 表同时驱动 `toString` 与 `*FromString`（默认值为表首项）；读写/边界/回退行为不变 |
+| R-9 | `49700b6` | `OscilloscopePanel::refresh()` 拆为 `applySettings` / `syncTilesWithEngine` / `frameSeconds` / `prepareHistory` / `refreshFallbackTile` / `refreshTrackTile` / `syncMuteSoloButtons` / `finishFrame`；`paintTile()` 拆为 `paintTileBackground` / `Glow` / `Label` / `Readout` / `Trace`；读数在 `refresh()` 写入 `Tile::readout`，绘制与 `scopeReadout.<n>` 查询都读同一个字段，切换语言时由 `refreshLanguage()` 重算 |
+| R-5 | `fac8118` | `OscilloscopeSettingsPage` 用一行描述表（`Row`）驱动 `resized()` 与 `refreshLanguage()`，三个枚举下拉框共用 `setUpEnumCombo` / `selectEnumCombo` / `relabelEnumCombo`；组件 id、行顺序、几何、文案和 tooltip 保持不变 |
+| R-7 | `3a686b6` | 新增纯函数 `chipCardIndices(devices)` 与文件级 `isHiddenT6W28Half()`：兄弟匹配只接受已有卡片条目的可见设备，显式排除隐藏设备自身与联动设备，不依赖遍历顺序；`describeSong()` 的卡片循环与 `addTrack` 的 `chipIndex` 读同一结果；`PlaybackEngineTest` 新增三条合成设备断言（隐藏半片在兄弟之前、两个 T6W28 对 + 普通 SN76496 + 联动设备、孤立隐藏半片与不同配置对象） |
+
+验证：
+
+- 每批改动后均执行 `uv run --project tools toybox-build --test --no-deploy`（增量构建 + 全量 `ctest`）；最终一次 **65/65 通过**，源码无编译错误。
+- `build/plugin/vgm_mixer_test.exe plugin/Tests/assets/minimal.vgm 0.5` 直接运行确认新增断言真的执行：三条 T6W28/chip-card 检查均 `OK`，`Result: all checks passed`。
+- 颜色字面量自检（除 `Theme.cpp` 外无 `Colour (0x` / 非 `transparentBlack` 的 `Colours::`）为空；`git diff --check 3a34a1c..HEAD` 为空；工作树干净。
+- 未做：`uv run --project tools pytest`（未改 `tools/`）；启动 GUI 或重新截图（R-5 为纯几何/文案等价重构，由 `oscilloscope-settings.txt`、`language.txt` 等脚本覆盖）；重新发布 `dist/`。
+
+备注（与 §三 建议的偏离，均为保持测试目标边界）：
+
+- R-10 的断言放在 `vgm_ui_test`（`ContentView` 属于 `ui/`，`vgm_core_test` 按设计不链接 UI 源码），仍保持“纯函数 + 断言”的形态。
+- R-7 的断言放在 `vgm_mixer_test`（`PlaybackEngineTest.cpp`，`vgm_core_test` 按设计不链接 libvgm），仍使用合成 `PLR_DEV_INFO` 设备表，不依赖 T6W28 资产。
