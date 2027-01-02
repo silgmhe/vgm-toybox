@@ -45,32 +45,70 @@ int octaveFloor (int note);
 /** The note of the k-th white key counted from `base`, which is itself a C. */
 int noteForWhite (int base, int k);
 
-/** What one row's keyboard covers, worked out from the room it has. */
-struct KeySpan
+/** **The visible window onto the fixed 128-note instrument.**
+
+	The keyboard is one fixed instrument from MIDI 0 to 127; what a row shows is a contiguous
+	window of it, shared by every row so the same note sits at the same x everywhere. A value
+	rather than panel state so the window can be computed once, compared for change and painted
+	without side effects (docs/issue/2027-01-02-the-keyboard-that-tore-when-its-range-moved.md).
+*/
+struct KeyboardWindow
 {
-	int base = 36;						// lowest note drawn
+	int base = 36;						// lowest note drawn (always a C)
 	int whiteKeys = 28;
 	float keyWidth = (float) whiteKeyWidth;
 	int lastNote = 83;
+
+	/** Exact on purpose: the fields are derived from the same integer inputs, so two equal
+		requests compute bit-identical floats. */
+	bool operator== (const KeyboardWindow& other) const
+	{
+		return base == other.base && whiteKeys == other.whiteKeys
+			&& keyWidth == other.keyWidth && lastNote == other.lastNote;
+	}
+
+	bool operator!= (const KeyboardWindow& other) const { return ! (*this == other); }
 };
 
 /** How many octaves a column of `widthPixels` is worth, before the musical range clamps it. */
 int octavesFor (int widthPixels);
 
-/** The span a column of that width shows when it starts at `base`.
+/** The inputs that decide where the visible window starts, in priority order.
+
+	`startNoteSetting >= 0` (the settings page named a note) wins over `manualBase >= 0` (the user
+	panned this song), which wins over the song's own observed range; with no input at all the
+	window starts at C2 (36).
+*/
+struct KeyboardRangeRequest
+{
+	int startNoteSetting = -1;
+	int manualBase = -1;
+	int observedMin = -1;
+	int observedMax = -1;
+};
+
+/** The octave-aligned note a column of `widthPixels` starts at for `request`, before the top of
+	the MIDI range trims the window. */
+int baseNoteFor (int widthPixels, const KeyboardRangeRequest& request);
+
+/** The window a column of `widthPixels` shows when it starts at `base`.
 
 	The count of keys is rounded to the nearest, and the width derived from it, so the keyboard
 	fills the column at every window width instead of changing a whole key at a time. Nothing
 	above `lastMusicalNote` is ever drawn: the key count is clamped to the notes that exist.
 */
-KeySpan spanFor (int widthPixels, int base);
+KeyboardWindow windowForBase (int widthPixels, int base);
+
+/** The window the keyboard shows for `request`: the single answer both the painter and the
+	header read. */
+KeyboardWindow windowFor (int widthPixels, const KeyboardRangeRequest& request);
 
 /** Whether the window can move by an octave without losing keys off the far end.
 
 	A shift that runs the block into the top of the range makes it shorter, which is why the right
 	arrow used to move the window and shrink the keyboard at the same time.
 */
-bool canShift (const KeySpan& span, int direction);
+bool canShift (const KeyboardWindow& window, int direction);
 
 } // namespace keyboard
 

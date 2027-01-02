@@ -102,15 +102,48 @@ int octavesFor (int widthPixels)
 	return juce::jmax (2, whiteKeysFor (widthPixels) / 7);
 }
 
-KeySpan spanFor (int widthPixels, int base)
+int baseNoteFor (int widthPixels, const KeyboardRangeRequest& request)
 {
-	KeySpan span;
+	if (request.startNoteSetting >= 0)
+	{
+		return request.startNoteSetting;
+	}
+
+	if (request.manualBase >= 0)
+	{
+		return request.manualBase;
+	}
+
+	if (request.observedMin < 0)
+	{
+		return 36;		// C2 until the song has played something
+	}
+
+	const int octavesVisible = octavesFor (widthPixels);
+	const int low = octaveFloor (request.observedMin);
+
+	if (request.observedMax - low < octavesVisible * 12)
+	{
+		return juce::jlimit (firstMusicalNote, lastMusicalNote - 12, low);
+	}
+
+	// The music is wider than the window. Centre on its median so both edges run out at
+	// roughly the same time, rather than pinning the lowest note and losing the top half.
+	const int mid = (request.observedMin + request.observedMax) / 2;
+
+	return juce::jlimit (firstMusicalNote, lastMusicalNote - octavesVisible * 12,
+						 octaveFloor (mid) - (octavesVisible / 2) * 12);
+}
+
+KeyboardWindow windowForBase (int widthPixels, int base)
+{
+	KeyboardWindow window;
 
 	const int wanted = whiteKeysFor (widthPixels);
 
-	span.keyWidth = juce::jmax (minKeyWidth, (float) widthPixels / (float) wanted);
-	span.whiteKeys = wanted;
-	span.base = base;
+	window.keyWidth = juce::jmax (minKeyWidth, (float) widthPixels / (float) wanted);
+	window.whiteKeys = wanted;
+	window.base = base;
 
 	// Nothing above the top of the range can light, so the keys stop there; the block is then
 	// centred by the caller, because a keyboard that ended early and hugged the left edge looked
@@ -120,24 +153,29 @@ KeySpan spanFor (int widthPixels, int base)
 	// is then trimmed until the last key is a note that exists. Without this a span could describe
 	// C9, which the panel silently skipped at draw time: the invariant belongs here, where it can
 	// be asserted, rather than in a `continue` inside a paint loop.
-	const int whiteByRange = ((lastMusicalNote - span.base) / 12) * 7 + 7;
-	span.whiteKeys = juce::jmin (span.whiteKeys, whiteByRange);
+	const int whiteByRange = ((lastMusicalNote - window.base) / 12) * 7 + 7;
+	window.whiteKeys = juce::jmin (window.whiteKeys, whiteByRange);
 
-	while (span.whiteKeys > 1 && noteForWhite (span.base, span.whiteKeys - 1) > lastMusicalNote)
+	while (window.whiteKeys > 1 && noteForWhite (window.base, window.whiteKeys - 1) > lastMusicalNote)
 	{
-		--span.whiteKeys;
+		--window.whiteKeys;
 	}
 
-	span.lastNote = noteForWhite (span.base, span.whiteKeys - 1);
+	window.lastNote = noteForWhite (window.base, window.whiteKeys - 1);
 
-	return span;
+	return window;
 }
 
-bool canShift (const KeySpan& span, int direction)
+KeyboardWindow windowFor (int widthPixels, const KeyboardRangeRequest& request)
+{
+	return windowForBase (widthPixels, baseNoteFor (widthPixels, request));
+}
+
+bool canShift (const KeyboardWindow& window, int direction)
 {
 	if (direction > 0)
 	{
-		const int candidate = span.base + 12;
+		const int candidate = window.base + 12;
 
 		if (candidate > lastMusicalNote)
 		{
@@ -145,10 +183,10 @@ bool canShift (const KeySpan& span, int direction)
 		}
 
 		const int whiteByRange = ((lastMusicalNote - candidate) / 12) * 7 + 7;
-		return whiteByRange >= span.whiteKeys;
+		return whiteByRange >= window.whiteKeys;
 	}
 
-	return span.base - 12 >= firstMusicalNote;
+	return window.base - 12 >= firstMusicalNote;
 }
 
 } // namespace keyboard

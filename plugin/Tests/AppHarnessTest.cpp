@@ -1208,6 +1208,30 @@ private:
 			return;
 		}
 
+		// `assert engine keyboardBase` / `keyboardWhiteKeys` read the visible window the keyboard
+		// panel paints every row from (keyboard::KeyboardWindow). A range change - a new extreme
+		// note, a start-note setting, a manual shift - has to reach this one value; see
+		// docs/issue/2027-01-02-the-keyboard-that-tore-when-its-range-moved.md.
+		if (tokens[1] == "engine"
+			&& (tokens[2] == "keyboardBase" || tokens[2] == "keyboardWhiteKeys"))
+		{
+			auto* slot = dynamic_cast<toybox::ui::ContentSlot*> (findByID (editor, "content.slot"));
+
+			if (slot == nullptr)
+			{
+				report (false, "assert engine " + tokens[2] + ": no content slot");
+				return;
+			}
+
+			const auto window = slot->keyboardWindow ();
+			const int actual = tokens[2] == "keyboardBase" ? window.base : window.whiteKeys;
+
+			report (fieldMatches (juce::String (actual), tokens[3], tokens[4]),
+					"engine." + tokens[2] + " " + tokens[3] + " '" + tokens[4]
+						+ "'   (was: " + juce::String (actual) + ")");
+			return;
+		}
+
 		// `assert engine scope*` read the oscilloscope panel's own numbers. The panel is a
 		// component in the tree (id view.oscilloscope), so the harness asks the same object the
 		// painting code uses instead of keeping a second count. The applied-option queries are
@@ -1402,6 +1426,7 @@ private:
 		std::printf ("    assert engine position <op> <value>   the transport, in seconds\n");
 		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback|scopeWindowSamples|scopeTrigger|scopeRemoveDc|scopeNormalise|scopeMutedDisplay|scopeMsButtons|scopeReadoutHover|scopeTooltip|scopeEmpty|scopeSlot.<n>|scopeFlat.<n>|scopeTileWindow.<n>|scopeTileZoom.<n>|scopeReadout.<n> <op> <value>\n");
 		std::printf ("    assert engine keyboardSlot.<trackIndex> <op> <value>   the keyboard row's resolved palette slot\n");
+		std::printf ("    assert engine keyboardBase|keyboardWhiteKeys <op> <value>   the keyboard's visible range window\n");
 		std::printf ("    ops: == != contains ~= (~= is numeric, within 0.05 = one block of slack)\n");
 	}
 

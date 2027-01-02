@@ -1,5 +1,6 @@
 #pragma once
 
+#include "KeyboardLayout.h"
 #include "playback/ChipState.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -125,6 +126,11 @@ public:
 		resolves for the four colour modes. The keyboard snapshot holds one row per track, so the
 		track index is the row's index. */
 	int keyboardColourSlotForTrack (int trackIndex) const;
+
+	/** **The visible keyboard window** (base note, white-key count, key width) the panel paints
+		with - a default window when the keyboard is not the current view. Every row paints from
+		this one value; the harness reads it to assert that a range change reached the drawing. */
+	keyboard::KeyboardWindow keyboardWindow (void) const;
 
 	void refresh (void);
 	void refreshLanguage (void);

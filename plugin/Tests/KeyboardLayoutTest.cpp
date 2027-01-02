@@ -70,7 +70,7 @@ void testSpans (void)
 {
 	// Twenty pixels a key: a 700 pixel column is thirty-five white keys, five octaves.
 	{
-		const auto span = keyboard::spanFor (700, 36);
+		const auto span = keyboard::windowForBase (700, 36);
 
 		check (span.whiteKeys > 30, "a wide column shows more than four octaves");
 		check (span.keyWidth >= 19.0f && span.keyWidth <= 21.0f, "the keys stay about twenty pixels");
@@ -84,7 +84,7 @@ void testSpans (void)
 
 	// Narrow: the count gives way to a floor of fourteen white keys, and the width shrinks to fit.
 	{
-		const auto span = keyboard::spanFor (200, 36);
+		const auto span = keyboard::windowForBase (200, 36);
 
 		check (span.whiteKeys >= 14, "a narrow column still shows two octaves");
 		check (span.keyWidth < 20.0f, "and pays for it with narrower keys");
@@ -92,7 +92,7 @@ void testSpans (void)
 
 	// Near the top of the range the span cannot describe keys that do not exist.
 	{
-		const auto span = keyboard::spanFor (2000, 120);		// C8 upwards
+		const auto span = keyboard::windowForBase (2000, 120);		// C8 upwards
 
 		check (span.lastNote <= keyboard::lastMusicalNote, "a span never runs past the MIDI range");
 		check (span.whiteKeys <= 8, "and there are only a few white keys left up there");
@@ -100,25 +100,118 @@ void testSpans (void)
 
 	// A very wide column is filled without inventing notes past G8.
 	{
-		const auto span = keyboard::spanFor (4000, 0);
+		const auto span = keyboard::windowForBase (4000, 0);
 
 		check (span.lastNote <= keyboard::lastMusicalNote, "a huge window still stops at the top");
 	}
 }
 
+void testWindow (void)
+{
+	using keyboard::KeyboardRangeRequest;
+
+	// No input at all: C2 until a song has played something.
+	{
+		const auto window = keyboard::windowFor (1076, KeyboardRangeRequest {});
+		check (window.base == 36, "an empty request starts at C2");
+		check (window.whiteKeys == 54, "1076 px holds 54 white keys at the twenty-pixel pitch");
+	}
+
+	// The setting beats the manual shift, which beats the observed range.
+	{
+		KeyboardRangeRequest request;
+		request.observedMin = 48;
+		request.observedMax = 72;
+		check (keyboard::windowFor (1076, request).base == 48,
+			   "the observed range sets the base when nothing overrides it");
+
+		request.manualBase = 60;
+		check (keyboard::windowFor (1076, request).base == 60,
+			   "a manual shift beats the observed range");
+
+		request.startNoteSetting = 24;
+		check (keyboard::windowFor (1076, request).base == 24,
+			   "and the start-note setting beats both");
+	}
+
+	// The shape from the issue: at 1076 px, C3 trims at B8 to 47 keys while C2 fills all 54.
+	{
+		const auto c3 = keyboard::windowForBase (1076, 48);
+		const auto c2 = keyboard::windowForBase (1076, 36);
+
+		check (c3.whiteKeys == 47 && c3.lastNote == keyboard::lastMusicalNote,
+			   "C3 at 1076 px trims to B8 with 47 white keys");
+		check (c2.whiteKeys == 54 && c2.lastNote == keyboard::lastMusicalNote,
+			   "C2 at the same width fills all 54 keys");
+	}
+
+	// Windows compare by value, so the panel can tell "same window" from "the range moved"
+	// without recomputing anything in paint.
+	{
+		const auto a = keyboard::windowFor (1076, KeyboardRangeRequest {});
+		const auto b = keyboard::windowFor (1076, KeyboardRangeRequest {});
+		auto moved = b;
+		moved.base += 12;
+
+		check (a == b, "two equal requests compute equal windows");
+		check (! (a != b), "and operator!= agrees");
+		check (a != moved, "a shifted window compares unequal");
+	}
+
+	// An observed range wider than the window centres on its median, octave-aligned, and keeps
+	// the median inside the window.
+	{
+		KeyboardRangeRequest request;
+		request.observedMin = 48;
+		request.observedMax = 120;
+		const auto window = keyboard::windowFor (700, request);		// 35 white keys, five octaves
+		const int median = (request.observedMin + request.observedMax) / 2;
+
+		check (window.base % 12 == 0, "a centred window still starts on a C");
+		check (window.base <= median && window.lastNote >= median,
+			   "and keeps the song's median note visible");
+		check (window.whiteKeys == 35, "with the count the column's width allows");
+	}
+
+	// A shift request that would shorten the window at the top is refused.
+	{
+		const auto atTop = keyboard::windowForBase (700, 96);
+		check (! keyboard::canShift (atTop, 1) && keyboard::canShift (atTop, -1),
+			   "canShift reads the window value");
+	}
+}
+
 void testShifts (void)
 {
-	const auto span = keyboard::spanFor (700, 60);
+	const auto span = keyboard::windowForBase (700, 60);
 
 	check (keyboard::canShift (span, -1), "a block in the middle can move down an octave");
 
 	// Right is allowed only while the same number of keys still fits: shifting into the top of the
 	// range shortens the block, which is the fault that made the right arrow shrink the keyboard.
-	const auto atTop = keyboard::spanFor (700, 96);
+	const auto atTop = keyboard::windowForBase (700, 96);
 	check (! keyboard::canShift (atTop, 1), "a block that would be shortened cannot move right");
 
-	const auto atBottom = keyboard::spanFor (700, 0);
+	const auto atBottom = keyboard::windowForBase (700, 0);
 	check (! keyboard::canShift (atBottom, -1), "and the bottom of the range cannot move left");
+}
+
+/** A whole-row repaint must stop at the neighbouring keyboards, and the column width helper must
+	agree with the layout it mirrors. */
+void testRowPaintReach (void)
+{
+	using namespace toybox::ui::keyboard;
+
+	const auto layout = layoutRows ({ "2A03", "2A03" }, 900, 0, 44);
+	const auto& first = layout.rows[1];
+	const auto& second = layout.rows[2];
+
+	check (second.area.getY () - rowPaintReach >= first.keys.getBottom (),
+		   "a whole-row repaint's top edge stops at the previous row's keyboard");
+	check (first.area.getBottom () + rowPaintReach <= second.keys.getY (),
+		   "and its bottom edge stops at the next row's keyboard");
+	check (keyboardColumnWidth (900) == first.keys.getWidth (),
+		   "keyboardColumnWidth matches the column layoutRows assigns");
 }
 
 void testWaveShapes (void)
@@ -546,7 +639,9 @@ int main (void)
 	testNaming ();
 	testWhiteKeys ();
 	testSpans ();
+	testWindow ();
 	testShifts ();
+	testRowPaintReach ();
 	testWaveShapes ();
 	testRowLayout ();
 	testNameColumnFitsLongestChannelName ();

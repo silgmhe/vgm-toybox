@@ -3,6 +3,58 @@
 namespace toybox::ui::keyboard
 {
 
+namespace
+{
+	/** Lays out one channel row's columns inside its already-placed `area`. The one place that
+		subtracts the fixed columns, so `layoutRows()` and `keyboardColumnWidth()` cannot disagree
+		about where the keyboard begins or how wide it is. */
+	void layOutColumns (Row& row, const RowMetrics& metrics)
+	{
+		// Inside the card: the columns are inset, and the keyboard is the last thing between them.
+		auto columns = row.area.reduced (metrics.rowInsetLeft, 0);
+		columns.removeFromRight (metrics.rowInsetRight);
+
+		row.name = columns.removeFromLeft (metrics.nameWidth);
+
+		columns.removeFromLeft (metrics.nameToButton);
+		row.mute = columns.removeFromLeft (metrics.buttonSize)
+						  .withSizeKeepingCentre (metrics.buttonSize, metrics.buttonSize);
+		columns.removeFromLeft (metrics.buttonGap);
+		row.solo = columns.removeFromLeft (metrics.buttonSize)
+						  .withSizeKeepingCentre (metrics.buttonSize, metrics.buttonSize);
+
+		columns.removeFromLeft (metrics.buttonToNote);
+		row.note = columns.removeFromLeft (metrics.noteWidth);
+		columns.removeFromLeft (metrics.noteToWave);
+
+		row.wave = columns.removeFromLeft (metrics.waveWidth)
+						  .withSizeKeepingCentre (metrics.waveWidth, metrics.waveHeight);
+		columns.removeFromLeft (metrics.waveToKeys);
+
+		row.meter = columns.removeFromRight (metrics.meterWidth)
+						   .withSizeKeepingCentre (metrics.meterWidth, metrics.meterHeight);
+		columns.removeFromRight (metrics.meterGap);
+
+		// The keyboard is centred in what is left rather than filling it: one that reached the
+		// row's edges stuck out of the card on both sides.
+		row.keys = columns.withSizeKeepingCentre (columns.getWidth (), metrics.keyHeight);
+	}
+
+	int cardWidthFor (int width, const RowMetrics& metrics)
+	{
+		return juce::jmax (200, width - 2 * metrics.cardInset - metrics.reservedRight);
+	}
+}
+
+int keyboardColumnWidth (int width, const RowMetrics& metrics)
+{
+	Row probe;
+	probe.area = { metrics.cardInset, 0, cardWidthFor (width, metrics), metrics.rowHeight };
+	layOutColumns (probe, metrics);
+
+	return probe.keys.getWidth ();
+}
+
 Layout layoutRows (const std::vector<std::string>& chipNames,
 				   int width,
 				   int scrollOffset,
@@ -17,7 +69,7 @@ Layout layoutRows (const std::vector<std::string>& chipNames,
 	}
 
 	const int cardX = metrics.cardInset;
-	const int cardWidth = juce::jmax (200, width - 2 * metrics.cardInset - metrics.reservedRight);
+	const int cardWidth = cardWidthFor (width, metrics);
 
 	int y = top - scrollOffset;
 	juce::String group;
@@ -51,35 +103,7 @@ Layout layoutRows (const std::vector<std::string>& chipNames,
 		Row row;
 		row.channel = (int) i;
 		row.area = { cardX, y, cardWidth, metrics.rowHeight };
-
-		// Inside the card: the columns are inset, and the keyboard is the last thing between them.
-		auto columns = row.area.reduced (metrics.rowInsetLeft, 0);
-		columns.removeFromRight (metrics.rowInsetRight);
-
-		row.name = columns.removeFromLeft (metrics.nameWidth);
-
-		columns.removeFromLeft (metrics.nameToButton);
-		row.mute = columns.removeFromLeft (metrics.buttonSize)
-						  .withSizeKeepingCentre (metrics.buttonSize, metrics.buttonSize);
-		columns.removeFromLeft (metrics.buttonGap);
-		row.solo = columns.removeFromLeft (metrics.buttonSize)
-						  .withSizeKeepingCentre (metrics.buttonSize, metrics.buttonSize);
-
-		columns.removeFromLeft (metrics.buttonToNote);
-		row.note = columns.removeFromLeft (metrics.noteWidth);
-		columns.removeFromLeft (metrics.noteToWave);
-
-		row.wave = columns.removeFromLeft (metrics.waveWidth)
-						  .withSizeKeepingCentre (metrics.waveWidth, metrics.waveHeight);
-		columns.removeFromLeft (metrics.waveToKeys);
-
-		row.meter = columns.removeFromRight (metrics.meterWidth)
-						   .withSizeKeepingCentre (metrics.meterWidth, metrics.meterHeight);
-		columns.removeFromRight (metrics.meterGap);
-
-		// The keyboard is centred in what is left rather than filling it: one that reached the
-		// row's edges stuck out of the card on both sides.
-		row.keys = columns.withSizeKeepingCentre (columns.getWidth (), metrics.keyHeight);
+		layOutColumns (row, metrics);
 
 		layout.rows.push_back (row);
 

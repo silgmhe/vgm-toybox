@@ -29,15 +29,6 @@ namespace
 	constexpr int kInset = 20;
 	constexpr int kHeader = 44;
 
-	/** How far a row's paint can land outside the row's own rectangle.
-
-		The card shadow reaches blur 6 plus a 2 px offset, the keyboard bed's blur 5 plus 1, and the
-		lit key's note disc blur 2 plus 1. Twenty-four covers all three with room, and is used for
-		two things: deciding whether a dirty rectangle needs this row drawn at all, and how far to
-		expand a row that changed when asking for the repaint.
-	*/
-	constexpr int kRowReach = 24;
-
 	/** How far a single column's paint can reach outside its own rectangle.
 
 		Only the lit key's note disc casts anything (blur 2, offset 1), and the row's card shadow is
@@ -260,6 +251,10 @@ public:
 		return -2;
 	}
 
+	/** The visible window this panel paints with. Exposed for the harness, which asserts a range
+		change reached the same value every row reads. */
+	const keyboard::KeyboardWindow& currentWindow (void) const { return window; }
+
 	/** Everything both setSnapshot overloads do once the copy is in place. */
 	void afterSnapshot (void)
 	{
@@ -309,7 +304,19 @@ public:
 		// content is. Rebuilt here rather than in paint(), which only draws what it is given.
 		relayout ();
 		syncScrollBar ();
+
+		// The visible window may have moved because this snapshot held a new extreme note. That
+		// moves every row's keyboard and the header together, so it is invalidated whole; the
+		// per-row signatures only know channel-local changes.
+		const bool windowMoved = refreshWindow ();
+
 		repaintChangedRows ();
+
+		if (windowMoved)
+		{
+			paintedWindow = window;
+			repaint ();
+		}
 	}
 
 	/** Repaints only the rows whose appearance changed since the last snapshot.
@@ -372,7 +379,7 @@ public:
 
 			if (change.wholeRow)
 			{
-				repaint (row.area.expanded (kRowReach));
+				repaint (row.area.expanded (keyboard::rowPaintReach));
 				continue;
 			}
 
@@ -425,7 +432,7 @@ public:
 
 		// The window controls live in the header so they never scroll away, and to the left of the
 		// export button so they sit where this page keeps its other actions.
-		paintShiftControls (g, header.withTrimmedTop (8).withHeight (26));
+		paintShiftControls (g, shiftControlsArea (), window);
 
 		// No relayout() here. It is already called by resized() and by setSnapshot(), which are the
 		// two things that can change what the rows are; calling it again on every paint meant the
@@ -462,10 +469,15 @@ public:
 			// A row's shadows reach past its own rectangle, so a clip that merely touches the margin
 			// still needs the row drawn; one that misses it entirely does not. Without this, a
 			// repaint of one row would walk all thirteen and let the Graphics clip discard the rest.
-			if (! row.area.expanded (kRowReach).intersects (g.getClipBounds ()))
+			if (! row.area.expanded (keyboard::rowPaintReach).intersects (g.getClipBounds ()))
 			{
 				continue;
 			}
+
+			// Keep this row's paint inside its own reach, so it can never draw into a neighbour's
+			// keyboard even when the dirty region spans both rows.
+			juce::Graphics::ScopedSaveState rowClip (g);
+			g.reduceClipRegion (row.area.expanded (keyboard::rowPaintReach));
 
 			if (row.header)
 			{
@@ -496,7 +508,7 @@ public:
 										   hoveredWaveChannel == row.channel, resolved.colour,
 										   [this, &cache] (juce::Graphics& graphics, juce::Rectangle<int> area,
 														   int note, juce::Colour channelColour)
-										   { paintKeyboard (graphics, area, note, cache.bedShadow,
+										   { paintKeyboard (graphics, area, window, note, cache.bedShadow,
 															channelColour); },
 										   cache);
 			}
@@ -526,6 +538,8 @@ public:
 		// Inside the card's right edge, in the column every row reserves for it.
 		clampScroll ();
 		relayout ();
+		refreshWindow ();
+		paintedWindow = window;
 		verticalBar.setBounds (scrollBarTrack ());
 		syncScrollBar ();
 		repaint ();
@@ -570,14 +584,17 @@ public:
 		dragHandled = false;
 
 		const auto point = event.getPosition ();
+		const auto controls = shiftControlLayout (shiftControlsArea ());
 
-		if (shiftLeftRect.contains (point)) { shiftOctaves (-1); return; }
-		if (shiftRightRect.contains (point)) { shiftOctaves (1); return; }
+		if (controls.left.contains (point)) { shiftOctaves (-1); return; }
+		if (controls.right.contains (point)) { shiftOctaves (1); return; }
 
-		if (autoRect.contains (point))
+		if (controls.autoButton.contains (point))
 		{
 			// Back to following the song, and back to the setting's answer if it named a note.
 			manualBase = -1;
+			refreshWindow ();
+			paintedWindow = window;
 			repaint ();
 			return;
 		}
@@ -638,8 +655,9 @@ public:
 		}
 
 		const auto point = event.getPosition ();
-		const int hovered = shiftLeftRect.contains (point) ? 0
-						  : (shiftRightRect.contains (point) ? 1 : -1);
+		const auto controls = shiftControlLayout (shiftControlsArea ());
+		const int hovered = controls.left.contains (point) ? 0
+						  : (controls.right.contains (point) ? 1 : -1);
 
 		int rowChannel = -1;
 		bool rowMute = false;
@@ -843,6 +861,28 @@ private:
 
 		rows = std::move (layout.rows);
 		contentHeight = layout.contentHeight;
+		keyboardWidth = keyboard::keyboardColumnWidth (getWidth (), metrics);
+	}
+
+	/** **Recomputes the visible window from the current inputs and says whether it moved.**
+
+		The single place that resolves the window (start-note setting > manual shift > the song's
+		observed range) and the single place that knows a moved window needs the whole panel
+		repainted: every row draws the same window and the header shows it.
+	*/
+	bool refreshWindow (void)
+	{
+		const auto& store = toybox::settings::SettingsStore::getInstance ();
+
+		keyboard::KeyboardRangeRequest request;
+		request.startNoteSetting = store.getKeyboardStartNote ();
+		request.manualBase = manualBase;
+		request.observedMin = observedMin;
+		request.observedMax = observedMax;
+
+		window = keyboard::windowFor (keyboardWidth, request);
+
+		return window != paintedWindow;
 	}
 
 	/** Pushes the content height into the bar without the bar pushing it back. */
@@ -908,29 +948,58 @@ private:
 					area.removeFromTop (24), juce::Justification::centredTop, false);
 	}
 
-	/** Mute and solo, drawn with the mixer's own face and colours: mute fills red, solo amber,
-		and a toggled one carries the matching glow. Anything else here would make the two views
-		look like different applications. */
-	/** The octave shift, and the note the window currently starts at. */
-	void paintShiftControls (juce::Graphics& g, juce::Rectangle<int> area)
+	/** The header strip the shift controls live in, in local coordinates. The title owns the
+		first 200 px of the header, so the strip begins after it - and the extra 200 px is why
+		the controls disappear below a 540 px panel. */
+	juce::Rectangle<int> shiftControlsArea (void) const
 	{
+		auto header = getLocalBounds ().reduced (kInset, 0).removeFromTop (kHeader);
+		header.removeFromLeft (200);
+
+		return header.withTrimmedTop (8).withHeight (26);
+	}
+
+	/** Where the left/right arrows and the start-note button sit inside that strip. Computed
+		instead of stored so a hit test never depends on whether paint() has run. */
+	struct ShiftControlLayout
+	{
+		juce::Rectangle<int> left, right, autoButton;
+	};
+
+	static ShiftControlLayout shiftControlLayout (juce::Rectangle<int> area)
+	{
+		ShiftControlLayout controls;
+
 		if (area.getWidth () < 300)
 		{
-			shiftLeftRect = shiftRightRect = autoRect = {};
-			return;
+			return controls;
 		}
 
 		auto strip = area.withTrimmedRight (124 + 6);
 
-		autoRect = strip.removeFromRight (54);
+		controls.autoButton = strip.removeFromRight (54);
 		strip.removeFromRight (4);
-		shiftRightRect = strip.removeFromRight (26);
+		controls.right = strip.removeFromRight (26);
 		strip.removeFromRight (4);
-		shiftLeftRect = strip.removeFromRight (26);
+		controls.left = strip.removeFromRight (26);
 
-		const int base = lastSpan.base;
-		const bool canGoDown = canShift (-1);
-		const bool canGoUp = canShift (1);
+		return controls;
+	}
+
+	/** The octave shift, and the note the window currently starts at. Reads `window` - the same
+		value the rows paint - never a value written during an earlier paint. */
+	void paintShiftControls (juce::Graphics& g, juce::Rectangle<int> area,
+							 const keyboard::KeyboardWindow& window)
+	{
+		const auto controls = shiftControlLayout (area);
+
+		if (controls.left.isEmpty ())
+		{
+			return;
+		}
+
+		const bool canGoDown = keyboard::canShift (window, -1);
+		const bool canGoUp = keyboard::canShift (window, 1);
 
 		const auto drawShift = [&] (juce::Rectangle<int> bounds, const juce::String& glyph,
 									bool enabled, int index)
@@ -947,8 +1016,8 @@ private:
 			g.drawText (glyph, bounds, juce::Justification::centred, false);
 		};
 
-		drawShift (shiftLeftRect, juce::String::charToString ((juce::juce_wchar) 0x25C0), canGoDown, 0);
-		drawShift (shiftRightRect, juce::String::charToString ((juce::juce_wchar) 0x25B6), canGoUp, 1);
+		drawShift (controls.left, juce::String::charToString ((juce::juce_wchar) 0x25C0), canGoDown, 0);
+		drawShift (controls.right, juce::String::charToString ((juce::juce_wchar) 0x25B6), canGoUp, 1);
 
 		// The starting note doubles as the way back to automatic: it is the state a manual shift
 		// replaced, so showing it there costs no extra control and answers "why did it stop
@@ -958,86 +1027,18 @@ private:
 
 		g.setColour (automatic ? theme::secondaryText () : theme::accent ());
 		g.setFont (juce::Font (juce::FontOptions (11.0f)));
-		g.drawText (noteName (base, octaveShiftForNaming ()), autoRect, juce::Justification::centred, false);
+		g.drawText (noteName (window.base, octaveShiftForNaming ()), controls.autoButton,
+					juce::Justification::centred, false);
 	}
 
-
-
-	/** Keys are a fixed width. A wider window shows more of them rather than bigger ones, which
-		is what a keyboard is: the distance between two keys does not change because the window
-		did. */
-	static constexpr int kWhiteKeyWidth = 20;
-	static constexpr int kMinWhiteKeyWidth = 16;
-	// The whole MIDI range: note 0 to 127. What those are called depends on where middle C is
-	// named, which is a setting - the range itself is not.
-	static constexpr int kFirstMusicalNote = 0;
-	static constexpr int kLastMusicalNote = 127;
-
-	using KeySpan = keyboard::KeySpan;
-
-	// Thin forwarders: the panel keeps calling these by name, the arithmetic lives in KeyboardLayout.
-	static int octaveFloor (int note) { return keyboard::octaveFloor (note); }
-	static int noteForWhite (int base, int k) { return keyboard::noteForWhite (base, k); }
-
-	/** Where the keyboard starts.
-
-		Three answers, in order of authority: the setting, if the user named a note; the manual
-		shift, if they moved the window; otherwise the notes this song has played so far, taking
-		the lowest of them and rounding down to a C.
-	*/
-	int baseNote (int octavesVisible) const
-	{
-		const int setting = toybox::settings::SettingsStore::getInstance ().getKeyboardStartNote ();
-
-		if (setting >= 0)
-		{
-			return setting;
-		}
-
-		if (manualBase >= 0)
-		{
-			return manualBase;
-		}
-
-		if (observedMin < 0)
-		{
-			return 36;		// C2 until the song has played something
-		}
-
-		const int low = octaveFloor (observedMin);
-
-		if (observedMax - low < octavesVisible * 12)
-		{
-			return juce::jlimit (0, kLastMusicalNote - 12, low);
-		}
-
-		// The music is wider than the window. Centre on its median so both edges run out at
-		// roughly the same time, rather than pinning the lowest note and losing the top half.
-		const int mid = (observedMin + observedMax) / 2;
-
-		return juce::jlimit (0, kLastMusicalNote - octavesVisible * 12,
-							 octaveFloor (mid) - (octavesVisible / 2) * 12);
-	}
-
-	/** Which notes this row shows: the arithmetic is in KeyboardLayout, the starting point is here
-		because it depends on the song, the setting and the user's last shift. */
-	KeySpan spanFor (juce::Rectangle<int> area) const
-	{
-		const int width = area.getWidth ();
-		return keyboard::spanFor (width, baseNote (keyboard::octavesFor (width)));
-	}
-
-	bool canShift (int direction) const
-	{
-		return keyboard::canShift (lastSpan, direction);
-	}
-
-	/** A fixed-width keyboard starting at the span's base note, with the sounding key lit.
+	/** A fixed-width keyboard: the slice `window` names of the fixed 128-note instrument, with
+		the sounding key lit.
 
 		`bedShadow` is the row's cache for the bed's drop shadow - the keys themselves are rebuilt
 		every frame (the lit one moves), the shadow behind them is not.
 	*/
-	void paintKeyboard (juce::Graphics& g, juce::Rectangle<int> area, int note,
+	void paintKeyboard (juce::Graphics& g, juce::Rectangle<int> area,
+						const keyboard::KeyboardWindow& window, int note,
 						ShadowImage& bedShadow, juce::Colour channelColour)
 	{
 		if (area.getWidth () < 60 || area.getHeight () < 12)
@@ -1045,19 +1046,16 @@ private:
 			return;
 		}
 
-		const auto span = spanFor (area);
-		lastSpan = span;
-
 		const int octaveShift = octaveShiftForNaming ();
 
-		const float whiteWidth = (float) span.keyWidth;
+		const float whiteWidth = (float) window.keyWidth;
 		const float blackWidth = whiteWidth * 0.62f;
 		const float blackHeight = (float) area.getHeight () * 0.62f;
 
 		// The bed is exactly as wide as the keys that are drawn, and centred in the column. A bed
 		// that filled the column left a bare strip on the right whenever the keys stopped at B8 -
 		// pale, empty, and the first thing the eye went to.
-		const float keysWidth = (float) span.whiteKeys * whiteWidth;
+		const float keysWidth = (float) window.whiteKeys * whiteWidth;
 		const float offsetX = (float) area.getX ()
 							  + juce::jmax (0.0f, ((float) area.getWidth () - keysWidth) * 0.5f);
 		const juce::Rectangle<float> bed (offsetX, (float) area.getY (),
@@ -1180,13 +1178,13 @@ private:
 		};
 
 		// White keys first, then the blacks on top of them.
-		for (int k = 0; k < span.whiteKeys; ++k)
+		for (int k = 0; k < window.whiteKeys; ++k)
 		{
-			const int keyNote = noteForWhite (span.base, k);
+			const int keyNote = keyboard::noteForWhite (window.base, k);
 
 			// The white-key count is an estimate rounded up to a whole octave; past G8 there is
 			// nothing to draw, so the last one or two of them are dropped here.
-			if (keyNote > kLastMusicalNote)
+			if (keyNote > keyboard::lastMusicalNote)
 			{
 				continue;
 			}
@@ -1198,16 +1196,16 @@ private:
 			drawKeyGap (key);
 		}
 
-		for (int k = 0; k < span.whiteKeys; ++k)
+		for (int k = 0; k < window.whiteKeys; ++k)
 		{
 			const int pc = k % 7;
 
 			// E and B have no black key above them; the rest do.
 			if (pc == 2 || pc == 6) { continue; }
 
-			const int keyNote = noteForWhite (span.base, k) + 1;
+			const int keyNote = keyboard::noteForWhite (window.base, k) + 1;
 
-			if (keyNote > kLastMusicalNote) { continue; }
+			if (keyNote > keyboard::lastMusicalNote) { continue; }
 
 			const juce::Rectangle<float> key (offsetX + whiteWidth * (float) (k + 1) - blackWidth * 0.5f,
 											  (float) area.getY (), blackWidth, blackHeight);
@@ -1223,11 +1221,11 @@ private:
 			g.setFont (juce::Font (juce::FontOptions (8.5f)));
 			int nth = 0;
 
-			for (int k = 0; k < span.whiteKeys; ++k)
+			for (int k = 0; k < window.whiteKeys; ++k)
 			{
-				const int keyNote = noteForWhite (span.base, k);
+				const int keyNote = keyboard::noteForWhite (window.base, k);
 
-				if (keyNote > kLastMusicalNote)
+				if (keyNote > keyboard::lastMusicalNote)
 				{
 					break;
 				}
@@ -1264,7 +1262,7 @@ private:
 			juce::Graphics::ScopedSaveState clipped (g);
 			g.reduceClipRegion (bed.toNearestInt ());
 
-			if (span.base > kFirstMusicalNote)
+			if (window.base > keyboard::firstMusicalNote)
 			{
 				juce::ColourGradient fade (theme::edgeFade (), bed.getX (), bed.getY (),
 										   juce::Colours::transparentBlack, bed.getX () + 12.0f, bed.getY (), false);
@@ -1272,7 +1270,7 @@ private:
 				g.fillRect (bed.withWidth (12.0f));
 			}
 
-			if (span.lastNote < kLastMusicalNote - 12)
+			if (window.lastNote < keyboard::lastMusicalNote - 12)
 			{
 				juce::ColourGradient fade (juce::Colours::transparentBlack, bed.getRight () - 12.0f, bed.getY (),
 										   theme::edgeFade (), bed.getRight (), bed.getY (), false);
@@ -1283,10 +1281,10 @@ private:
 
 		// Out of range: the note is further along the keyboard than the keys on screen. The arrow
 		// points that way and, when clicked, moves the window there.
-		if (note >= 0 && (note < span.base || note > span.lastNote)
+		if (note >= 0 && (note < window.base || note > window.lastNote)
 			&& toybox::settings::SettingsStore::getInstance ().getKeyboardRangeHints ())
 		{
-			const bool above = note > span.lastNote;
+			const bool above = note > window.lastNote;
 			const float size = 4.0f;
 			const float cx = above ? (float) area.getRight () - 6.0f : (float) area.getX () + 6.0f;
 			const float cy = (float) area.getCentreY ();
@@ -1349,13 +1347,17 @@ private:
 		to it until the next song. */
 	void shiftOctaves (int direction)
 	{
-		if (! canShift (direction))
+		if (! keyboard::canShift (window, direction))
 		{
 			return;
 		}
 
 		const int step = direction > 0 ? 12 : -12;
-		manualBase = juce::jlimit (kFirstMusicalNote, kLastMusicalNote - 12, lastSpan.base + step);
+		manualBase = juce::jlimit (keyboard::firstMusicalNote,
+								   keyboard::lastMusicalNote - 12,
+								   window.base + step);
+		refreshWindow ();
+		paintedWindow = window;
 		repaint ();
 	}
 
@@ -1413,11 +1415,22 @@ private:
 	// Set when the user moves the window by hand; -1 means "follow the setting or the song".
 	int manualBase = -1;
 
-	KeySpan lastSpan;
+	/** **The visible window onto the 128-note instrument** - the one value every row and the
+		header paint from, resolved outside paint by refreshWindow() (see
+		docs/issue/2027-01-02-the-keyboard-that-tore-when-its-range-moved.md). */
+	keyboard::KeyboardWindow window;
+
+	/** The window the panel was last fully repainted for. When refreshWindow() moves `window`
+		past this, the whole panel is repainted: a moved window shifts every row's keyboard and
+		the header together, which per-row signatures cannot express. */
+	keyboard::KeyboardWindow paintedWindow;
+
+	/** Width of the keyboard column, recomputed with the layout so refreshWindow() has it even
+		before a snapshot has produced any rows. */
+	int keyboardWidth = 0;
 
 	// The header's shift controls. Drawn rather than built as child buttons, so they sit in the
 	// same material as everything else without a child's clipping deciding where their shadow ends.
-	juce::Rectangle<int> shiftLeftRect, shiftRightRect, autoRect;
 	int hoveredControl = -1;
 
 	// Which row's mute or solo the pointer is over: -1 for none. The two are one member because
@@ -1872,6 +1885,16 @@ int ContentSlot::keyboardColourSlotForTrack (int trackIndex) const
 	}
 
 	return keyboardPanel->colourSlotForTrack (trackIndex);
+}
+
+keyboard::KeyboardWindow ContentSlot::keyboardWindow (void) const
+{
+	if (current != ContentView::keyboard || keyboardPanel == nullptr)
+	{
+		return {};
+	}
+
+	return keyboardPanel->currentWindow ();
 }
 
 void ContentSlot::refresh (void)

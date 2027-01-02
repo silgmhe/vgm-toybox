@@ -163,6 +163,27 @@ struct Layout
 	int contentHeight = 0;
 };
 
+/** **How far a row's own paint can land outside `row.area`.**
+
+	The card tile's shadow reaches blur 6 + offset 2 + 2 = 10; the keyboard bed's reaches
+	5 + 1 + 2 = 8; the toggle glow 5 + 3 + 2 = 10; the arrow halo 7 + 0 + 2 = 9 from a square
+	that already overhangs the keys by one pixel (10 sideways). Ten covers all of them.
+
+	It used to be 24, which reached 22 px past the row and half-drew the neighbouring keyboards;
+	ten stops exactly at the next row's keyboard (`rowHeight` 48 + 2 gap - 10 = keys at 8). A
+	row's paint is clipped to `row.area.expanded(rowPaintReach)` and a whole-row repaint uses the
+	same reach, so a row can never paint part of a neighbour's keyboard - see
+	docs/issue/2027-01-02-the-keyboard-that-tore-when-its-range-moved.md.
+*/
+inline constexpr int rowPaintReach = 10;
+
+/** The width of the keyboard column for a panel `width` pixels wide.
+
+	The same subtraction `layoutRows()` makes, exposed because the keyboard panel resolves its
+	visible window outside paint - before or without any row existing to measure.
+*/
+int keyboardColumnWidth (int width, const RowMetrics& metrics = {});
+
 /** Lays out one row per channel, with a header whenever the chip changes.
 
 	`chipNames` is parallel to the snapshot's channels, `scrollOffset` is how far the content has
