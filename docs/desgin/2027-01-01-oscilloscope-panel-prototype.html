@@ -537,6 +537,13 @@
 										</div>
 									</div>
 									<div class="settings-row">
+										<label class="row-label" for="setMaxAmplitudeZoom" id="lblMaxAmplitudeZoom"></label>
+										<div class="row-control row-slider">
+											<input class="slider filled" type="range" id="setMaxAmplitudeZoom" min="1" max="64" step="1" value="32">
+											<span class="value-box" id="setMaxAmplitudeZoomValue">32×</span>
+										</div>
+									</div>
+									<div class="settings-row">
 										<label class="row-label row-label-top" for="setMutedDisplay" id="lblMutedDisplay"></label>
 										<div class="row-control row-toggle">
 											<span class="select-wrap"><select class="select settings-select" id="setMutedDisplay"></select></span>
@@ -570,7 +577,7 @@
 		<div class="inspector-note">仅用于演示外部状态，不属于正式界面。原型不发声，波形为确定性模拟。示波器配置请用卡片右上角齿轮或菜单“选项 &gt; 设置”。</div>
 		<div id="inspectorBody"></div>
 		<div class="inspector-foot">
-			芯片卡片可取消勾选以模拟静音；格子右上角 M/S 可静音/独奏该轨（静音或独奏排除后的显示由设置页「静音/独奏时的显示」决定）；鼠标在格子上 Ctrl+滚轮 调该格窗口长度（上短下长）、Alt+滚轮 调该格振幅（上大下小，归一化开启时无效），顶部读数为常驻显示；走带按钮可播放、暂停、停止与回开头；拖动位置滑块模拟 seek。原型支持 URL 参数（如 ?theme=light&amp;t=2.4、?mixer=off、?song=ensemble、?color=chip、?settings=oscilloscope、?muted=freeze、?mute=5、?solo=5、?winwheel=25、?ampwheel=25）方便评审截图。
+			芯片卡片可取消勾选以模拟静音；格子右上角 M/S 可静音/独奏该轨（静音或独奏排除后的显示由设置页「静音/独奏时的显示」决定）；鼠标在格子上 Ctrl+滚轮 调该格窗口长度（上短下长）、Alt+滚轮 调该格振幅（上大下小，归一化开启时无效），顶部读数为常驻显示；设置页「最大振幅放大倍数」可调（默认 32×，1–64×）；走带按钮可播放、暂停、停止与回开头；拖动位置滑块模拟 seek。原型支持 URL 参数（如 ?theme=light&amp;t=2.4、?mixer=off、?song=ensemble、?color=chip、?settings=oscilloscope、?muted=freeze、?mute=5、?solo=5、?winwheel=25、?ampwheel=25、?ampmax=32）方便评审截图。
 		</div>
 	</aside>
 	<button class="inspector-show" id="inspectorShow" type="button" hidden>原型控制</button>
@@ -669,6 +676,7 @@
 			normalise: '幅度归一化', normaliseHint: '逐轨放大波形以便看清；关闭时按固定满幅（±1.0）显示。',
 			windowWheelStep: '窗口长度滚轮步进', windowWheelStepHint: '每个滚轮刻度改变单格窗口长度的百分比（向上变短，向下变长）。',
 			amplitudeWheelStep: '振幅滚轮步进', amplitudeWheelStepHint: '每个滚轮刻度改变单格可视化振幅的百分比（向上变大，向下变小；归一化开启时不生效）。',
+			maxAmplitudeZoom: '最大振幅放大倍数', maxAmplitudeZoomHint: 'Alt+滚轮可将单格波形放大的最大倍数（默认 32×，1× 表示不放大）；归一化开启时不生效。',
 			normalisedShort: '归一化',
 			scopeReadoutHint: 'Ctrl+滚轮 调窗口长度（上短下长）· Alt+滚轮 调振幅（上大下小，归一化时无效）',
 			mutedDisplay: '静音/独奏时的显示',
@@ -715,6 +723,7 @@
 			normalise: 'Normalise amplitude', normaliseHint: 'Scale each track so its waveform fills the tile. Off uses a fixed full-scale (±1.0) view.',
 			windowWheelStep: 'Window wheel step', windowWheelStepHint: 'Percentage each wheel notch changes a tile\'s display window (up shortens, down lengthens).',
 			amplitudeWheelStep: 'Amplitude wheel step', amplitudeWheelStepHint: 'Percentage each wheel notch changes a tile\'s visual amplitude (up larger, down smaller; inactive while amplitude normalisation is on).',
+			maxAmplitudeZoom: 'Maximum amplitude zoom', maxAmplitudeZoomHint: 'How far Alt+wheel can enlarge a tile\'s waveform (default 32×; 1× means no zoom-in). Inactive while amplitude normalisation is on.',
 			normalisedShort: 'Normalised',
 			scopeReadoutHint: 'Ctrl+wheel: window length (up shortens, down lengthens) · Alt+wheel: amplitude (up larger, down smaller; inactive with normalisation)',
 			mutedDisplay: 'Muted or solo-excluded tracks',
@@ -894,7 +903,7 @@
 		mixerKey: 'on',
 		columns: 0, windowMs: 33, trigger: 'peak', colorMode: 'track',
 		refreshHz: 30, removeDc: true, normalise: false, mutedDisplay: 'zero',
-		windowWheelStep: 25, amplitudeWheelStep: 25,
+		windowWheelStep: 25, amplitudeWheelStep: 25, maxAmplitudeZoom: 32,
 		muted: {}, soloed: {}, tileWindowMs: {}, tileZoom: {},
 		transport: 'playing', songTime: 0, scrubReset: false,
 		chipMuted: {}, runtime: new Map(), inspectorOpen: true,
@@ -902,14 +911,14 @@
 	};
 
 	function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-	const WIN_MIN = 10, WIN_MAX = 100, ZOOM_MIN = 0.25, ZOOM_MAX = 4.0;
+	const WIN_MIN = 10, WIN_MAX = 100, ZOOM_MIN = 0.25;
 	function tileWindowMsFor(item) {
 		const ov = state.tileWindowMs[item.track.id];
 		return typeof ov === 'number' ? ov : state.windowMs;
 	}
 	function tileZoomFor(item) {
 		const z = state.tileZoom[item.track.id];
-		return typeof z === 'number' ? z : 1.0;
+		return clamp(typeof z === 'number' ? z : 1.0, ZOOM_MIN, state.maxAmplitudeZoom);
 	}
 	function wheelWindow(currentMs, direction, stepPercent) {
 		const factor = 1 + stepPercent / 100;
@@ -917,9 +926,10 @@
 		return clamp(next, WIN_MIN, WIN_MAX);
 	}
 	function wheelZoom(current, direction, stepPercent) {
+		const base = clamp(current, ZOOM_MIN, state.maxAmplitudeZoom);
 		const factor = 1 + stepPercent / 100;
-		const next = direction > 0 ? current * factor : current / factor;
-		return clamp(next, ZOOM_MIN, ZOOM_MAX);
+		const next = direction > 0 ? base * factor : base / factor;
+		return clamp(next, ZOOM_MIN, state.maxAmplitudeZoom);
 	}
 
 	function applyQueryState() {
@@ -958,6 +968,8 @@
 		if (winStep !== null) state.windowWheelStep = winStep;
 		const ampStep = snapStep(p.get('ampwheel'));
 		if (ampStep !== null) state.amplitudeWheelStep = ampStep;
+		const ampMax = parseInt(p.get('ampmax'), 10);
+		if (isFinite(ampMax)) state.maxAmplitudeZoom = clamp(ampMax, 1, 64);
 		const song = p.get('song');
 		if (song && Object.prototype.hasOwnProperty.call(SONGS, song)) state.songId = song;
 		const songData = SONGS[state.songId];
@@ -1539,8 +1551,10 @@ function isTrackExcludedByMs(track) {
 		document.getElementById('lblNormalise').textContent = t('normalise');
 		document.getElementById('lblWindowWheelStep').textContent = t('windowWheelStep');
 		document.getElementById('lblAmplitudeWheelStep').textContent = t('amplitudeWheelStep');
+		document.getElementById('lblMaxAmplitudeZoom').textContent = t('maxAmplitudeZoom');
 		document.getElementById('lblWindowWheelStep').title = t('windowWheelStepHint');
 		document.getElementById('lblAmplitudeWheelStep').title = t('amplitudeWheelStepHint');
+		document.getElementById('lblMaxAmplitudeZoom').title = t('maxAmplitudeZoomHint');
 		document.getElementById('lblMutedDisplay').textContent = t('mutedDisplay');
 		document.getElementById('hintRemoveDc').textContent = t('removeDcHint');
 		document.getElementById('hintNormalise').textContent = t('normaliseHint');
@@ -1575,6 +1589,10 @@ function isTrackExcludedByMs(track) {
 		ampStepSlider.value = String(state.amplitudeWheelStep);
 		document.getElementById('setAmplitudeWheelStepValue').textContent = state.amplitudeWheelStep + ' %';
 		syncSliderFill(ampStepSlider);
+		const maxAmpSlider = document.getElementById('setMaxAmplitudeZoom');
+		maxAmpSlider.value = String(state.maxAmplitudeZoom);
+		document.getElementById('setMaxAmplitudeZoomValue').textContent = state.maxAmplitudeZoom + '×';
+		syncSliderFill(maxAmpSlider);
 		document.getElementById('setRemoveDc').checked = state.removeDc;
 		document.getElementById('setNormalise').checked = state.normalise;
 	}
@@ -1636,6 +1654,13 @@ function isTrackExcludedByMs(track) {
 			state.amplitudeWheelStep = clamp(parseInt(ampStepSlider.value, 10), 5, 100);
 			document.getElementById('setAmplitudeWheelStepValue').textContent = state.amplitudeWheelStep + ' %';
 			syncSliderFill(ampStepSlider);
+		});
+		const maxAmpSlider = document.getElementById('setMaxAmplitudeZoom');
+		maxAmpSlider.addEventListener('input', () => {
+			state.maxAmplitudeZoom = clamp(parseInt(maxAmpSlider.value, 10), 1, 64);
+			document.getElementById('setMaxAmplitudeZoomValue').textContent = state.maxAmplitudeZoom + '×';
+			syncSliderFill(maxAmpSlider);
+			markDirty();
 		});
 		document.getElementById('setRemoveDc').addEventListener('change', (ev) => {
 			state.removeDc = ev.target.checked;
