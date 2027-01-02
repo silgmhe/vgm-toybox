@@ -172,10 +172,28 @@ Wayland 会话下应用走 XWayland，装饰仍由合成器/XWM 提供。
 
 ## 4. 已知取舍与风险
 
-1. **标题栏颜色跟系统，不跟 Theme。** JUCE 8.0.9 从不调用 `DwmSetWindowAttribute`（整个
-   `modules/` 里 0 处），所以不会有 `DWMWA_USE_IMMERSIVE_DARK_MODE`：系统浅色时深色界面配浅色
-   标题栏。**决定不改**——一旦按 Theme 强制，系统设置就对标题栏失效，等于又把窗口管理拿回来一半。
-   如果以后要改，位置在拿到 peer 之后、`#if JUCE_WINDOWS` 里调一次 Dwm 即可，代价是上面那句话。
+1. **标题栏的颜色跟随应用主题，窗框仍归系统（2027-01-02 更新；原为「跟系统，不跟 Theme，决定不改」）。**
+   JUCE 8.0.9 不调用 `DwmSetWindowAttribute`，所以一开始标题栏完全由系统绘制。现在保留了系统原生
+   标题栏与全部窗口管理（贴靠、最大化、系统菜单、阴影），只把标题栏的明暗/颜色改为取自 `theme::`：
+   - Windows 11（22000+）：`DWMWA_USE_IMMERSIVE_DARK_MODE`(20) + `DWMWA_CAPTION_COLOR`(35) +
+     `DWMWA_TEXT_COLOR`(36) + `DWMWA_BORDER_COLOR`(34)，精确使用 palette 的 `windowTop` /
+     `primaryText` / `border`；切换后 `SetWindowPos(...SWP_FRAMECHANGED...)` 触发非客户区重绘；
+   - Windows 10（1809+）：只有深浅开关（属性 20，失败回退 19）；34–36 失败被忽略，得到系统深色/浅色
+     标题栏，不是 palette 色值；更旧系统保持默认浅色。官方文档只列 Windows 11 22000+，Win10 可用是
+     社区实践；高对比度主题启用时复位为系统默认；
+   - macOS：`NSWindow.appearance` 切 `Aqua` / `DarkAqua`（10.14+；最低 10.15），标题栏、标题文字、
+     交通灯跟随系统原生深浅外观；不做透明标题栏精确色 hack，也不改全局 `NSApp.appearance`；
+   - Linux：保持系统标题栏，不做处理——装饰由窗口管理器绘制，没有跨 WM 的颜色/明暗协议，标题栏跟随
+     WM 主题，**不随应用主题**；
+   - 代价：自定义 caption 颜色会覆盖 Windows「在标题栏显示强调色」个人化设置；应用选择显式浅/深主题时
+     标题栏跟应用而不是跟 OS（这正是需求）。
+   - 实现位于 `plugin/Source/Standalone/TitleBar.{h,cpp}` 与 `TitleBar_windows.cpp` /
+     `TitleBar_mac.mm` / `TitleBar_linux.cpp`（仅编进 standalone 目标）；主题变化经
+     `StandaloneHooks::paletteApplied` 从编辑器 `applyPalette()` 同步，`followSystem` 同时在
+     `Desktop::addDarkModeSettingListener` 中响应 OS 明暗切换。字体选择与 Audio/MIDI 设置对话框的
+     标题栏尚未纳入（后续 M5，见 `docs/research/2027-01-02-titlebar-theme.md` §5.4）。
+     详细决策与验证见 `docs/research/2027-01-02-titlebar-theme.md` 与
+     `docs/desgin/2027-01-02-titlebar-theme.md`。
 2. **Options 按钮靠"高度被夹成 0"消失。** 这是 JUCE 8.0.9 的实现细节（`resized()` 里
    `getTitleBarHeight() - 8` + `setBounds` 夹负值），不是一个契约。JUCE 升级后如果它改成别的
    布局，症状是菜单栏左上角冒出一块 "Options"，而自动化测试抓不到（没有 peer）——只能靠真实窗口的

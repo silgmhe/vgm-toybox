@@ -227,6 +227,11 @@ font), **General** (startup behaviour, settings folder, paint diagnostics), **La
 standalone **Audio** (the audio/MIDI device dialog). Most switches also appear in the **Options**
 and **Theme** menus from the same stored values.
 
+In the standalone the window's native title bar follows the chosen theme: Windows 11 uses the
+palette's caption, title and border colours, Windows 10 switches the system's dark/light caption,
+and macOS switches the native dark/light appearance. On Linux the title bar belongs to the window
+manager and follows its theme, not the app theme.
+
 ### The standalone
 
 `VGMToybox` plays the file it is started with, so anything that hands it one - a command line, a

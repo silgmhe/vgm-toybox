@@ -1,10 +1,10 @@
 # 原生标题栏跟随应用主题：调研
 
 > 日期：2027-01-02
-> 分支：`feature/optimisation`（HEAD `0cddc33`，基于 `master` `c723bff`）
+> 分支：`feature/optimisation`（基线 `master` `c723bff`；实现提交 `0f48b17`、`8dcbd97`）
 > 范围：standalone 主窗口由系统绘制的标题栏（Windows / macOS / Linux）；插件 wrapper 的窗口归宿主，不在范围内
-> 关联：`docs/desgin/2027-01-02-titlebar-theme.md`（设计，含 D1–D9 与里程碑）、`docs/desgin/native-window-and-audio-settings.md` §4 第 1 条（先前「标题栏颜色跟系统，不跟 Theme」的取舍）、`docs/desgin/settings-and-theme-design.md`、`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6（主题色）
-> 状态：**调研完成，Q1–Q7 已确认**（2027-01-02，见 §8；对话框上色的形式见 §5.4）；设计已写入 `docs/desgin/2027-01-02-titlebar-theme.md`，未开工
+> 关联：`docs/desgin/2027-01-02-titlebar-theme.md`（设计，含 D1–D9 与里程碑）、`docs/desgin/native-window-and-audio-settings.md` §4 第 1 条（已按本次决定改写）、`docs/desgin/settings-and-theme-design.md`、`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6（主题色）
+> 状态：**已确认并实现主窗口**（2027-01-02：Q1–Q7 见 §8；设计见 `docs/desgin/2027-01-02-titlebar-theme.md`；M0 文档 `3b307da`、M1 `0f48b17`、M2/M3 `8dcbd97`；自动验证完成，真实窗口人工验收待用户实测；M5 对话框标题栏后续未开始）
 
 ## 0. 结论先行
 
@@ -311,6 +311,12 @@ void applyTitleBarStyle (juce::Component& window, const TitleBarStyle& style);
 
 - 实现后更新 `docs/desgin/native-window-and-audio-settings.md` §4 第 1 条（改为新决定与平台差异）；若新增设计文档则附链接；本调研文档状态改为已确认/已实现并补实测记录。
 
+**实现后验证记录（2027-01-02）**
+
+- `vgm_ui_test`：`checkTitleBarStyle()` 通过（两套主题 `darkChrome` 与三色映射、16.02 / 6.75 对比度、`colorRefFor` 的 `#262a32 → 0x00322A26` / `#f9f9fc → 0x00FCF9F9` / `#1d1d1f → 0x001F1D1D` 与 alpha 忽略）。
+- 增量构建与干净构建：`uv run --project tools toybox-build --test --no-deploy` 均通过，`ctest` **66/66**（干净构建 4m28s）；`vgm_chip_test` 1472 OK / 0 FAIL；颜色字面量自检（除 `Theme.cpp` 外）为空；`git diff --check` 为空。
+- 未执行/待补：真实 standalone 窗口的 Windows 11 人工清单（本机；自动化不启动 GUI，避免占用桌面）——待用户实测后在设计文档 §6.4 补记录；macOS / Linux 实机观感（分支尚未推送，CI 编译未跑）；音频/MIDI 与字体选择对话框标题栏（M5，未实现）。
+
 ## 8. 决策记录（Q1–Q7，2027-01-02 已确认）
 
 > 用户于 2027-01-02 确认：Q1–Q5、Q7 按推荐项；Q6 按推荐项，并补充"先调研对话框上色的形式"（见 §5.4）。以下保留原选项与影响作为决策依据。
@@ -351,4 +357,4 @@ void applyTitleBarStyle (juce::Component& window, const TitleBarStyle& style);
 
 1. ~~用户回复 Q1–Q7~~ **已完成**（见 §8 决策记录）；对话框上色形式见 §5.4。
 2. ~~把结论回写到本文并编写设计文档~~ **已完成**：结论在本节上方，设计文档为 `docs/desgin/2027-01-02-titlebar-theme.md`（含 D1–D9、模块/文件清单、平台调用时机与失败降级、测试与验收、M0–M5 里程碑）；待用户确认设计后开工。
-3. 按设计编码：M1 纯函数与单测 → M2 平台实现与 standalone 接线 → M3 跟随系统实时刷新 → M4 全量回归与文档同步（`native-window-and-audio-settings.md` §4.1 改写）；每步跑 `uv run --project tools toybox-build --test --no-deploy`，最后人工在真实窗口核对标题栏（本机 Windows 11；macOS/Linux 依赖 CI 编译与后续真机确认）。M5（对话框标题栏）为后续项，实施前按 §5.4 再确认。
+3. ~~按设计编码~~ **已完成 M1–M4 自动部分**：M1 纯函数与单测（`0f48b17`）→ M2 平台实现与 standalone 接线 → M3 跟随系统实时刷新（M2/M3 同提交 `8dcbd97`）→ M4 自动回归与文档同步（`native-window-and-audio-settings.md` §4.1 已改写、README 中/英补说明、验证记录见 §7）；增量与干净构建均 `ctest` 66/66。**待办**：真实窗口人工核对标题栏与 `followSystem`（本机 Windows 11；macOS/Linux 依赖 CI 编译与后续真机确认），结果补入设计文档 §6.4；M5（对话框标题栏）为后续项，实施前按 §5.4 再确认。

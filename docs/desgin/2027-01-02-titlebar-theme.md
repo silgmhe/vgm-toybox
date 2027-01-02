@@ -1,12 +1,12 @@
 # 原生标题栏跟随应用主题：设计
 
 > 日期：2027-01-02
-> 分支：`feature/optimisation`（HEAD `0cddc33`，基于 `master` `c723bff`）
+> 分支：`feature/optimisation`（基线 `master` `c723bff`；实现提交 `0f48b17`、`8dcbd97`）
 > 调研：`docs/research/2027-01-02-titlebar-theme.md`（Q1–Q7 已确认；平台机制、对话框上色形式见其 §3 与 §5.4）
-> 关联：`docs/desgin/native-window-and-audio-settings.md` §4 第 1 条（曾被定为「标题栏颜色跟系统，不跟 Theme」，实现后必须改写）、`docs/desgin/settings-and-theme-design.md`、`.codebuddy/rules/code-quality.md`
+> 关联：`docs/desgin/native-window-and-audio-settings.md` §4 第 1 条（已被本次实现改写）、`docs/desgin/settings-and-theme-design.md`、`.codebuddy/rules/code-quality.md`
 > 原型：无（本功能不改变客户区 UI，无布局/控件变化；颜色取值见 §4.1，由实机标题栏人工确认）
-> 状态：**设计完成，待确认，未开工**（M0 进行中；M1–M4 未开始，M5 为后续对话框项未开始）
-> 本轮基线（实测）：本地 `ctest --test-dir build -N` 共 **66 项**；`git diff --check` 为空；`git status` 仅新增调研文档
+> 状态：**代码与文档完成，待实机人工验收**（M0–M3 代码完成；M4 自动验证与文档同步完成，真实窗口清单待用户实测；M5 后续未开始）
+> 本轮基线（实测）：实现前 `ctest --test-dir build -N` 共 **66 项**；实现后增量构建与干净构建均 `ctest` **66/66**（`vgm_chip_test` 1472 OK / 0 FAIL）；`vgm_ui_test` 新增标题栏样式断言通过；颜色字面量自检为空；`git diff --check` 为空；详见 §6.4（真实窗口人工结果待补）
 
 ## 0. 结论先行
 
@@ -298,11 +298,11 @@ void ToyboxAudioProcessorEditor::darkModeSettingChanged (void)
 
 | 里程碑 | 内容 | 可数验收 | 状态 |
 |---|---|---|---|
-| **M0** 调研、决策与设计 | `docs/research/2027-01-02-titlebar-theme.md`（Q1–Q7 决策、平台差异、对话框形式调研 §5.4）与本文（D1–D9、里程碑） | 两份文档写入并经用户确认；Q1–Q7 全部有书面结论；`git diff --check` 为空 | **进行中**（调研与 Q1–Q7 已确认，本文待确认） |
-| **M1** 纯样式函数与单测 | `Standalone/TitleBar.{h,cpp}` 的 `titleBarStyleFor()` / `colorRefFor()`；`UiButtonTest` 新增断言；`TitleBar.cpp` 加入 `vgm_ui_test` | `vgm_ui_test` 断言：两套主题的 `darkChrome`、`caption == windowTop`、`text == primaryText`、`border == border`、`contrastRatio(text, caption) >= 4.5`（并核对 16.02 / 6.75 量级）；`colorRefFor` 在 `#262a32` → `0x00322A26`、`#f9f9fc` → `0x00FCF9F9`、`#1d1d1f` → `0x001F1D1D` 上字节序正确；全量 `ctest` 66/66 不回归 | **未开始** |
-| **M2** 三平台实现与 standalone 接线 | `TitleBar_windows.cpp` / `TitleBar_mac.mm` / `TitleBar_linux.cpp`；`StandaloneHooks::paletteApplied`；`StandaloneApp` 首次应用与主题变化应用 + 缓存去重；`PluginEditor::applyPalette()` 调回调；CMake 源列表、`dwmapi` 链接 | 三平台 CI 编译通过（Windows x64/arm64、macOS、Linux）；`hooks().clear()` 清空新字段；插件 wrapper 无调用路径；本机 Windows 11 实测切浅/深主题后标题栏立即变化（详见 §6 人工清单）；Linux 行为不变 | **未开始** |
-| **M3** 跟随系统实时刷新 | `PluginEditor` 继承/注册/注销 `juce::DarkModeSettingListener`；`darkModeSettingChanged()` 仅在 `followSystem` 且生效主题变化时刷新 palette、look-and-feel、状态行与标题栏 | 代码路径覆盖 `followSystem` 切换 OS 明暗：应用内容与标题栏同时更新；显式模式不受 OS 切换影响；析构后无悬空监听；全量 `ctest` 通过（本项无自动化 harness，靠代码审查与人工验证并记录） | **未开始** |
-| **M4** 全量回归与文档同步 | 增量 + 干净构建与全量测试；颜色字面量自检；改写 `docs/desgin/native-window-and-audio-settings.md` §4 第 1 条并补 Linux 限制；更新调研文档状态与实测记录 | `uv run --project tools toybox-build --test --no-deploy` 通过且 `ctest` **66/66**；干净构建复跑通过；颜色字面量自检（除 `Theme.cpp` 外无 `Colour (0x`/非 `transparentBlack` 的 `Colours::`）为空；`git diff --check` 为空；人工清单在 Windows 11 全部通过并写入记录；两份文档与代码一致 | **未开始** |
+| **M0** 调研、决策与设计 | `docs/research/2027-01-02-titlebar-theme.md`（Q1–Q7 决策、平台差异、对话框形式调研 §5.4）与本文（D1–D9、里程碑） | 两份文档写入并经用户确认；Q1–Q7 全部有书面结论；`git diff --check` 为空 | **完成**（调研、Q1–Q7 与本文已确认；文档提交 `3b307da`） |
+| **M1** 纯样式函数与单测 | `Standalone/TitleBar.{h,cpp}` 的 `titleBarStyleFor()` / `colorRefFor()`；`UiButtonTest` 新增断言；`TitleBar.cpp` 加入 `vgm_ui_test` | `vgm_ui_test` 断言：两套主题的 `darkChrome`、`caption == windowTop`、`text == primaryText`、`border == border`、`contrastRatio(text, caption) >= 4.5`（并核对 16.02 / 6.75 量级）；`colorRefFor` 在 `#262a32` → `0x00322A26`、`#f9f9fc` → `0x00FCF9F9`、`#1d1d1f` → `0x001F1D1D` 上字节序正确；全量 `ctest` 66/66 不回归 | **完成**（`0f48b17`；`vgm_ui_test` 新增 `checkTitleBarStyle()` 全部通过；`ctest` 66/66） |
+| **M2** 三平台实现与 standalone 接线 | `TitleBar_windows.cpp` / `TitleBar_mac.mm` / `TitleBar_linux.cpp`；`StandaloneHooks::paletteApplied`；`StandaloneApp` 首次应用与主题变化应用 + 缓存去重；`PluginEditor::applyPalette()` 调回调；CMake 源列表、`dwmapi` 链接 | 三平台 CI 编译通过（Windows x64/arm64、macOS、Linux）；`hooks().clear()` 清空新字段；插件 wrapper 无调用路径；本机 Windows 11 实测切浅/深主题后标题栏立即变化（详见 §6 人工清单）；Linux 行为不变 | **完成（自动部分）**（代码提交 `8dcbd97`，Windows 增量与干净构建均通过、`ctest` 66/66；`StandaloneApp.cpp` 在 `juce_IncludeModuleHeaders.h` 后 `#undef Component`/`Point`，避免其宏把 `juce::Component` 改写成 `juce::juce::Component`；macOS/Linux 需 CI 编译验证，分支尚未推送；Windows 11 真实窗口人工清单见 §6.2，待用户实测） |
+| **M3** 跟随系统实时刷新 | `PluginEditor` 继承/注册/注销 `juce::DarkModeSettingListener`；`darkModeSettingChanged()` 仅在 `followSystem` 且生效主题变化时刷新 palette、look-and-feel、状态行与标题栏 | 代码路径覆盖 `followSystem` 切换 OS 明暗：应用内容与标题栏同时更新；显式模式不受 OS 切换影响；析构后无悬空监听；全量 `ctest` 通过（本项无自动化 harness，靠代码审查与人工验证并记录） | **完成（自动部分）**（代码提交 `8dcbd97`；编译通过、`ctest` 66/66；监听注册/注销与 `followSystem` 门控在 `PluginEditor.cpp`；实机切换效果见 §6.2，待用户实测） |
+| **M4** 全量回归与文档同步 | 增量 + 干净构建与全量测试；颜色字面量自检；改写 `docs/desgin/native-window-and-audio-settings.md` §4 第 1 条并补 Linux 限制；更新调研文档状态与实测记录 | `uv run --project tools toybox-build --test --no-deploy` 通过且 `ctest` **66/66**；干净构建复跑通过；颜色字面量自检（除 `Theme.cpp` 外无 `Colour (0x`/非 `transparentBlack` 的 `Colours::`）为空；`git diff --check` 为空；人工清单在 Windows 11 全部通过并写入记录；两份文档与代码一致 | **自动部分完成**（干净构建通过、`ctest` 66/66、`vgm_chip_test` 1472 OK / 0 FAIL、颜色自检与 `git diff --check` 为空；`native-window-and-audio-settings.md` §4 第 1 条、README 中/英、调研与设计文档已同步；真实窗口人工清单（§6.2）待用户实测后补记录） |
 | **M5**（后续）对话框标题栏 | 字体选择对话框与 Audio/MIDI 设置对话框应用同一 `TitleBarStyle`（形式见调研 §5.4）；是否覆盖插件内字体对话框另行确认 | 开工前按调研 §5.4 确认方案；两个对话框打开后标题栏与应用主题一致；真窗口人工核对；主窗口与其余测试不回归 | **未开始** |
 
 ### 5.2 长期覆盖目标
@@ -336,6 +336,14 @@ void ToyboxAudioProcessorEditor::darkModeSettingChanged (void)
 - `git diff --check` 为空；平台代码遵守全花括号等 C++ 规范。
 - 文档同步：`native-window-and-audio-settings.md` §4 第 1 条不再写"决定不改"，改为新行为、平台差异、Linux 限制与对话框 M5 状态；调研文档状态回写。
 
+### 6.4 实现与验证记录（2027-01-02）
+
+- **增量构建**：M1 后与 M2/M3 后分别运行 `uv run --project tools toybox-build --test --no-deploy`，均 `ctest` 66/66 通过（每次约 3 分钟）。
+- **干净构建**：删除 `build/` 后运行 `uv run --project tools toybox-build --test --no-deploy`，退出码 0，`ctest` 66/66（4m28s）；`vgm_chip_test` 1472 OK / 0 FAIL。
+- **单测**：`vgm_ui_test` 的 `checkTitleBarStyle()` 通过（两套主题 `darkChrome`/三色映射、16.02 / 6.75 对比度、`colorRefFor` 三组精确值与 alpha 忽略）。
+- **静态检查**：颜色字面量自检（除 `Theme.cpp` 外）无命中；`git diff --check` 为空。
+- **尚未验证 / 边界**：真实 standalone 窗口的 Windows 11 人工清单（§6.2）未执行（按项目规则不在自动化中启动 GUI），待用户实测后把结果补在这里；macOS / Linux 的真实窗口行为只有 CI 编译覆盖（分支尚未推送，CI 未跑）。字体 / Audio-MIDI 对话框标题栏（M5）未实现。
+
 ## 7. 风险与对策
 
 1. **Windows 运行时不重绘 / 闪烁**：只改属性后 DWM 可能不立即重绘非客户区；用 `SetWindowPos(...SWP_FRAMECHANGED...)` 解决；主题 id 缓存避免设置广播反复触发。若实测仍不立即变化，按调研 §6.2 再补 `WM_NCACTIVATE`。这是 M2 实机检查的首要项。
@@ -346,11 +354,11 @@ void ToyboxAudioProcessorEditor::darkModeSettingChanged (void)
 6. **"跟随系统"监听的生命周期与时机**：编辑器析构时先注销 `DarkModeSettingListener`；回调内只做主题相关刷新；可能需要 `MessageManager::callAsync` 规避 Windows 钩子内同步刷新，实现时按实测决定。若 JUCE 在某个平台未实现检测器，`Desktop::darkModeSettingChanged` 不会调用，退化为改动前行为（重启/设置变更后生效），不崩溃。
 7. **`paletteApplied` 生命周期与重入**：hook 捕获 `this`（应用对象），`shutdown()` 在窗口销毁后 `hooks().clear()` 清空；编辑器构造期回调时 `mainWindow` 为空直接返回；`mainWindow` 上桌面前的回调不写缓存。
 8. **对话框标题栏仍不一致（已知）**：主窗口完成后，`Choose Font` 与 `Audio/MIDI Settings` 在深色应用/浅色 OS 下仍是浅色标题栏，直到 M5；提前告知用户并写入文档。
-9. **文档冲突**：`native-window-and-audio-settings.md` §4.1 现明确「决定不改」，M4 必须改写为本次决定与平台差异，否则两份文档互相矛盾（规则：过时文档及时更新）。
+9. **文档冲突**：`native-window-and-audio-settings.md` §4.1 原先明确「决定不改」；已在 M4 改写为本次决定与平台差异，避免两份文档互相矛盾（规则：过时文档及时更新）。
 
 ## 8. 实现后需要同步的文档
 
-- `docs/desgin/native-window-and-audio-settings.md`：§4 第 1 条改为新决定；补实现小节（模块/文件、平台行为、Linux 限制、M5 对话框待办）并指向本文。
-- `docs/research/2027-01-02-titlebar-theme.md`：状态改为已确认/已实现，M4 时补实测记录（Windows 11 结果；macOS/Linux 仅编译覆盖的事实）。
-- `docs/desgin/settings-and-theme-design.md`：当前没有标题栏描述，无需改动（实现时再 grep 确认无新增过时表述）。
-- README：当前未描述标题栏主题（只提 `Titlebar` 指混音器卡片标题），无需改动；若实现后需要说明 Linux 限制，再在窗口/主题段落补一句。
+- `docs/desgin/native-window-and-audio-settings.md`：§4 第 1 条已改写为新决定；实现小节（模块/文件、平台行为、Linux 限制、M5 对话框待办）已写入并指向本文。
+- `docs/research/2027-01-02-titlebar-theme.md`：状态已更新为已确认并实现主窗口，§7 已补实现后验证记录；真实窗口人工结果待续写。
+- `docs/desgin/settings-and-theme-design.md`：当前没有标题栏描述，无需改动（已 grep 确认）。
+- README（中/英）：Settings / 设置 段落已补说明 standalone 标题栏跟随主题及 Linux 下跟随窗口管理器主题的限制。
