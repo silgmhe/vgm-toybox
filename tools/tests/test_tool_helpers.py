@@ -17,20 +17,6 @@ def test_repo_root_contains_cmake_and_assets() -> None:
     assert (root / "plugin" / "Tests" / "assets").is_dir()
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("127.0.0.1:7897", ("127.0.0.1", 7897)),
-        ("http://127.0.0.1:8081", ("127.0.0.1", 8081)),
-        ("https://proxy.example:443", ("proxy.example", 443)),
-        ("not a proxy", None),
-        ("", None),
-    ],
-)
-def test_parse_proxy_endpoint(text: str, expected: tuple[str, int] | None) -> None:
-    assert build.parse_proxy_endpoint(text) == expected
-
-
 def test_sdk_bin_directory_is_added_to_path_even_when_include_exists(
     tmp_path, monkeypatch
 ) -> None:

@@ -21,13 +21,12 @@ import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from .paths import repo_root
+from .proxy import proxy_from_windows_registry, proxy_listening
 
 
 class ToolError(RuntimeError):
@@ -238,67 +237,6 @@ def _augment_windows_sdk_environment(target_arch: str) -> None:
 
 
 # --- dependency download proxy ----------------------------------------------------------------
-
-def parse_proxy_endpoint(proxy_url: str) -> tuple[str, int] | None:
-    """Return (host, port) for a proxy URL or host:port string, or None when malformed."""
-    candidate = proxy_url if "://" in proxy_url else f"http://{proxy_url}"
-    try:
-        parts = urlsplit(candidate)
-        host = parts.hostname
-        port = parts.port
-    except ValueError:
-        return None
-    if not host or port is None or port <= 0:
-        return None
-    return host, port
-
-
-def proxy_from_windows_registry() -> str:
-    """Read the WinINet manual proxy setting (HTTP/HTTPS server preferred)."""
-    if os.name != "nt":
-        return ""
-    try:
-        import winreg
-
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as key:
-            enabled, _ = winreg.QueryValueEx(key, "ProxyEnable")
-            if not enabled:
-                return ""
-            server, _ = winreg.QueryValueEx(key, "ProxyServer")
-    except OSError:
-        return ""
-    if not isinstance(server, str) or not server:
-        return ""
-
-    if "=" in server:
-        # "http=host:port;https=host:port"
-        parts: dict[str, str] = {}
-        for entry in server.split(";"):
-            if "=" in entry:
-                name, value = entry.split("=", 1)
-                parts[name.strip().lower()] = value.strip()
-        server = parts.get("https") or parts.get("http") or ""
-    if server and "://" not in server:
-        server = f"http://{server}"
-    return server
-
-
-def proxy_listening(proxy_url: str, timeout: float = 0.5) -> bool:
-    """True when something accepts a TCP connection at the proxy's host and port.
-
-    A stale registry entry that outlives the proxy is worse than none: every download then fails
-    with an error that looks like the network's fault. Half a second of connect time tells
-    "the proxy is running" from "a stale setting".
-    """
-    endpoint = parse_proxy_endpoint(proxy_url)
-    if endpoint is None:
-        return False
-    try:
-        with socket.create_connection(endpoint, timeout=timeout):
-            return True
-    except OSError:
-        return False
-
 
 def initialize_network_proxy(proxy_arg: str, disabled: bool) -> None:
     if disabled:

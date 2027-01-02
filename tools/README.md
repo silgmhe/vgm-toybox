@@ -15,6 +15,7 @@ reproducible.
 | `uv run --project tools toybox-assets psg dro` | Regenerate only the named assets (`--list` shows keys; `--out DIR` writes elsewhere) |
 | `uv run --project tools pytest` | Assert every generator still reproduces the committed asset bytes exactly |
 | `uv run --project tools toybox-build --test` | Windows/MSVC: configure, build, update `dist/` and run CTest |
+| `uv run --project tools toybox-proxy` | Print the local proxy (WinINet via `winreg`, never `reg.exe`; environment vars only when no system proxy is enabled) and whether it is listening; add `--url` for just the URL, `--json` for both sources |
 | `uv run --project tools toybox-rip-baseline --only C219,MSM5232` | Record `vgm_mixer_test` note counts / PASS-FAIL per rip directory |
 | `uv run --project tools toybox-qsound-probe` | Write `test_file/QSound/99 ADPCM probe.vgm` |
 | `python tools/rf5c_forensic.py <song.vgz>` | Read-only RF5C164 timeline forensics (standalone, independent parser) |
@@ -27,6 +28,17 @@ with the plugin or with each other.
 The old PowerShell/Batch entry points (`build.ps1`, `build.bat`, `plugin/Tests/assets/make_*.ps1`,
 `tools/*.ps1`) were replaced by this workspace. Dated research, review, memo and design records may
 still name them as history; the current equivalents are the commands in the table above.
+
+## Proxy lookup (`toybox-proxy`)
+
+`toybox-proxy` reads the WinINet manual proxy from
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings` through Python's `winreg` -
+never `reg.exe` or PowerShell, which a restricted shell may block - and falls back to
+`HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY` (and their lowercase spellings) when no system proxy is
+enabled. It prints the resolved URL, its source and whether its port accepts connections.
+`--url` prints only the URL (empty when none) for shell scripts; `--json` keeps both sources
+separately. `toybox-build` imports the same helpers from `toybox_tools.proxy`, so the build and
+the CLI cannot disagree about the registry value.
 
 ## Asset generators
 

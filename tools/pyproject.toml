@@ -9,6 +9,7 @@ dependencies = []
 [project.scripts]
 toybox-assets = "toybox_tools.assets:main"
 toybox-build = "toybox_tools.build:main"
+toybox-proxy = "toybox_tools.proxy:main"
 toybox-qsound-probe = "toybox_tools.make_qsound_adpcm_probe:main"
 toybox-rip-baseline = "toybox_tools.capture_rip_baseline:main"
 
