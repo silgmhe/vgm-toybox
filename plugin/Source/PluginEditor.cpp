@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 
+#include "Standalone/StandaloneHooks.h"
 #include "i18n/LanguageManager.h"
 #include "settings/SettingsStore.h"
 #include "ui/Format.h"
@@ -250,10 +251,17 @@ ToyboxAudioProcessorEditor::ToyboxAudioProcessorEditor (ToyboxAudioProcessor& p)
 	// stored value, the store broadcasts, and changeListenerCallback() puts the palette into force
 	// again. Nothing else can reach into this editor.
 	toybox::settings::SettingsStore::getInstance().addChangeListener (this);
+
+	// "Follow system" must also react when the desktop switches light/dark while the app runs,
+	// not only when a stored setting changes. darkModeSettingChanged() re-applies the palette, and
+	// the title bar follows through the paletteApplied hook in applyPalette().
+	juce::Desktop::getInstance().addDarkModeSettingListener (this);
 }
 
 ToyboxAudioProcessorEditor::~ToyboxAudioProcessorEditor()
 {
+	juce::Desktop::getInstance().removeDarkModeSettingListener (this);
+
 	// the store outlives the editor (it is a singleton), so the listener has to go
 	toybox::settings::SettingsStore::getInstance().removeChangeListener (this);
 
@@ -268,6 +276,37 @@ void ToyboxAudioProcessorEditor::applyPalette (void)
 {
 	theme::setTheme (paletteFor (toybox::settings::SettingsStore::getInstance().getThemeMode()));
 	lookAndFeel.refresh();
+
+	// The standalone window is not a child of this editor, so its native title bar could not
+	// otherwise learn that the palette changed. Every theme path ends here: the constructor, a
+	// stored theme change, and the desktop switching light/dark while following the system.
+	// Plugins leave the hook empty - the host owns their window.
+	if (auto& table = toybox::standalone::hooks(); table.paletteApplied != nullptr)
+	{
+		table.paletteApplied();
+	}
+}
+
+void ToyboxAudioProcessorEditor::darkModeSettingChanged (void)
+{
+	if (toybox::settings::SettingsStore::getInstance().getThemeMode()
+		!= toybox::settings::SettingsStore::ThemeMode::followSystem)
+	{
+		return;
+	}
+
+	if (theme::systemTheme() == theme::current())
+	{
+		return;
+	}
+
+	// The palette part of a stored theme change. Language and menu contents did not change, so
+	// the rest of changeListenerCallback() would only repeat work; the status line owns a colour
+	// set through setColour(), so it is refreshed explicitly alongside the tree walk.
+	applyPalette();
+	sendLookAndFeelChange();
+	updateStatusLine();
+	repaint();
 }
 
 void ToyboxAudioProcessorEditor::rebuildViewMenu (void)

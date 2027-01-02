@@ -30,6 +30,12 @@ struct Hooks
 		carried before the window became the system's (see createWindow in StandaloneApp.cpp). */
 	std::function<void (void)> showAudioSettings;
 
+	/** Called after the editor has put a palette into force: a stored theme change, or the
+		system switching light/dark while the theme follows the system. The standalone re-reads
+		theme::current() and updates the main window's native title bar (TitleBar.h). Plugins
+		leave this empty: the host owns their window. */
+	std::function<void (void)> paletteApplied;
+
 	/** Puts the table back to "nobody filled it in", for when the holder the hooks point into is
 		gone. Lives next to the fields on purpose: a third hook added later is added here too,
 		where the clear is impossible to miss - a field left pointing into a destroyed holder
@@ -42,6 +48,7 @@ struct Hooks
 	{
 		describeAudioDevice = std::function<juce::String (void)>();
 		showAudioSettings = std::function<void (void)>();
+		paletteApplied = std::function<void (void)>();
 	}
 };
 

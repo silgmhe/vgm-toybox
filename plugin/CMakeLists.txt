@@ -331,6 +331,7 @@ target_include_directories(VGMToybox PRIVATE Source)
 # Defining the switch removes JUCE's class and asks that file for juce_CreateApplication() instead.
 target_sources(VGMToybox_Standalone PRIVATE
 	Source/Standalone/StandaloneApp.cpp
+	Source/Standalone/TitleBar.cpp
 	Source/Standalone/TrayController.cpp
 	Source/Standalone/TrayMenu.cpp
 	Source/Standalone/TrayIcon.cpp)
@@ -346,6 +347,18 @@ elseif(WIN32)
 	target_sources(VGMToybox_Standalone PRIVATE Source/Standalone/TrayIcon_windows.cpp)
 else()
 	target_sources(VGMToybox_Standalone PRIVATE Source/Standalone/TrayIcon_linux.cpp)
+endif()
+
+# The native title bar follows the app's palette (docs/desgin/2027-01-02-titlebar-theme.md).
+# Same one-file-per-platform split as the tray menu: Windows talks to DWM, macOS to
+# NSWindow.appearance, and Linux is a no-op because decorations belong to the window manager.
+if(APPLE)
+	target_sources(VGMToybox_Standalone PRIVATE Source/Standalone/TitleBar_mac.mm)
+elseif(WIN32)
+	target_sources(VGMToybox_Standalone PRIVATE Source/Standalone/TitleBar_windows.cpp)
+	target_link_libraries(VGMToybox_Standalone PRIVATE dwmapi)
+else()
+	target_sources(VGMToybox_Standalone PRIVATE Source/Standalone/TitleBar_linux.cpp)
 endif()
 
 target_compile_definitions(VGMToybox_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)

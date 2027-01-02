@@ -32,6 +32,7 @@
 class ToyboxAudioProcessorEditor : public juce::AudioProcessorEditor,
 									private juce::Timer,
 									private juce::ChangeListener,
+									private juce::DarkModeSettingListener,
 									public juce::FileDragAndDropTarget
 {
 public:
@@ -74,6 +75,10 @@ public:
 private:
 	void timerCallback (void) override;
 	void changeListenerCallback (juce::ChangeBroadcaster* source) override;
+
+	/** The desktop switched light/dark while the stored theme is "follow system": re-apply the
+		palette and refresh what caches colours, instead of waiting for the next setting change. */
+	void darkModeSettingChanged (void) override;
 
 	/** Re-reads the palette into the controls that carry a colour of their own.
 		setColour() stores a copy, so a theme change does not reach them by itself - this is the

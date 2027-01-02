@@ -6,6 +6,15 @@
 #include <juce_core/system/juce_TargetPlatform.h>
 #include <juce_audio_plugin_client/detail/juce_IncludeModuleHeaders.h>
 
+// That JUCE header defines `Component` (and on macOS `Point`) as macros for JUCE's own generated
+// wrapper code. Our headers spell the qualified names, and left in place the macro rewrites
+// `juce::Component` into `juce::juce::Component` (TitleBar.h is the first one to hit it).
+// Nothing below relies on the unqualified names.
+#undef Component
+#if JUCE_MAC
+ #undef Point
+#endif
+
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -14,13 +23,14 @@
 
 #include "PluginProcessor.h"
 #include "Standalone/StandaloneHooks.h"
+#include "Standalone/TitleBar.h"
 #include "Standalone/TrayController.h"
 #include "playback/WaveExport.h"
 #include "settings/SettingsStore.h"
 #include "Standalone/TrayIcon.h"
 #include "playback/BackendRegistry.h"
 #include "playback/StartupSong.h"
-#include "settings/SettingsStore.h"
+#include "ui/Theme.h"
 
 /**
 	The standalone application, with one question answered differently from JUCE's default one
@@ -268,6 +278,11 @@ public:
 			createTray();
 			mainWindow->setVisible (true);
 
+			// The peer exists now, so the native title bar can take the palette in force. The
+			// editor's construction called applyPalette() through the hook before mainWindow was
+			// assigned, where applyTitleBar() returned without doing anything.
+			applyTitleBar ();
+
 			if (pendingSong.existsAsFile())
 			{
 				handOver (pendingSong);
@@ -332,6 +347,34 @@ public:
 	}
 
 private:
+	/** Puts the main window's native title bar into the palette that is in force. Called after
+		the window is shown and whenever the editor applies a palette: a stored theme change, or
+		the system switching light/dark while following it (TitleBar.h, design doc §3.3).
+
+		The palette id is cached because every settings broadcast runs the editor's applyPalette()
+		and so reaches this method; without the cache a slider drag would call SetWindowPos
+		(SWP_FRAMECHANGED) on every movement. A missing peer leaves the cache untouched so the
+		next call (after the window is on the desktop) still applies. */
+	void applyTitleBar (void)
+	{
+		if (mainWindow == nullptr || mainWindow->getWindowHandle () == nullptr)
+		{
+			return;
+		}
+
+		const auto id = ui::theme::current ();
+
+		if (titleBarApplied && id == lastTitleBarTheme)
+		{
+			return;
+		}
+
+		lastTitleBarTheme = id;
+		titleBarApplied = true;
+		standalone::applyTitleBarStyle (*mainWindow,
+										standalone::titleBarStyleFor (ui::theme::palette (), id));
+	}
+
 	juce::StandaloneFilterWindow* createWindow (void)
 	{
 		if (juce::Desktop::getInstance().getDisplays().displays.isEmpty())
@@ -352,8 +395,9 @@ private:
 		// The system's window, not JUCE's frameless one. A native frame is what brings snapping to
 		// a screen half, maximising, the window menu, shadows and whatever else the desktop does
 		// with a title bar; JUCE's own title bar is drawn by the application and none of that
-		// reaches it. The cost is that the bar looks like the system's rather than like the
-		// application - it follows the OS light/dark setting, not the Theme setting.
+		// reaches it. The frame stays the system's; its caption colours are applied from the
+		// Theme once the peer exists (TitleBar.h), because the OS cannot know which palette the
+		// application chose.
 		//
 		// JUCE's Options button lived on that title bar and goes with it. Its one item that means
 		// anything here - Audio/MIDI settings - is on Settings > Audio now (StandaloneHooks.h);
@@ -443,6 +487,10 @@ private:
 		};
 
 		table.showAudioSettings = [&holder] { holder.showAudioSettingsDialog(); };
+
+		// The main window is not a child of the editor, so a palette change reaches its native
+		// title bar through this hook rather than through the component tree.
+		table.paletteApplied = [this] { applyTitleBar (); };
 	}
 
 	std::unique_ptr<juce::StandalonePluginHolder> createPluginHolder (void)
@@ -514,6 +562,8 @@ private:
 	std::unique_ptr<standalone::TrayController> trayController;
 	std::unique_ptr<juce::StandalonePluginHolder> pluginHolder;	// only when no window could be made
 	juce::File pendingSong;	// a document that arrived before the window did
+	ui::theme::Id lastTitleBarTheme = ui::theme::Id::light;
+	bool titleBarApplied = false;
 };
 
 } // namespace toybox
