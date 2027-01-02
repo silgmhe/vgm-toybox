@@ -179,9 +179,10 @@ PCM8、PCM9 既没有自身重绘，也不与任何整行脏区重叠 → 整行
 | 文件 | 改动 |
 |---|---|
 | `plugin/Source/ui/KeyboardLayout.{h,cpp}` | 窗口值、纯函数窗口计算、`canShift` 接口 |
-| `plugin/Source/ui/ContentSlot.cpp` | `KeyboardPanel` 单一窗口、失效出口、删 `lastSpan`、表头纯化、行裁剪与脏区半径 |
-| `plugin/Tests/KeyboardLayoutTest.cpp` | 窗口纯函数与失效判定单测 |
-| `plugin/Tests/scripts/`、`plugin/Tests/AppHarnessTest.cpp` | 极值音符窗口一致性脚本/查询（M2/M4） |
+| `plugin/Source/ui/ContentSlot.{h,cpp}` | `KeyboardPanel` 单一窗口、失效出口、删 `lastSpan`、表头纯化、行裁剪与脏区半径；`keyboardWindow()` harness 查询（非键盘视图返回 `-1` 哨兵） |
+| `plugin/Source/ui/SettingsOverlay.cpp` | 附带修复：固定起始音下拉项用非空占位（`ab4e6b5`），`refresh()` 仍写真实音名 |
+| `plugin/Tests/KeyboardLayoutTest.cpp` | 窗口纯函数与失效判定单测（含全八度边界不变量） |
+| `plugin/Tests/scripts/`、`plugin/Tests/AppHarnessTest.cpp` | 极值音符窗口一致性脚本 `keyboard-range.txt`、可复跑截图脚本 `keyboard-range-shot.txt` 与窗口查询（M2/M4） |
 | `docs/desgin/keyboard-labels-and-range-design.md`、`keyboard-low-range-design.md` | 窗口归属与失效方式的设计更新（M4） |
 
 ## 七、决策
@@ -197,4 +198,5 @@ PCM8、PCM9 既没有自身重绘，也不与任何整行脏区重叠 → 整行
 - `Tests/AppHarnessTest.cpp` + `Tests/scripts/keyboard-range.txt`：新增 `assert engine keyboardBase` / `keyboardWhiteKeys`，脚本覆盖初始 C2、播放后 C3 截断 40 键、Ctrl+滚轮平移（含顶部拒绝）、起始音设置覆盖与回到自动、重载歌曲复位。脚本可被 ctest 自动发现（只用仓库资产 `vrc7_song.nsf`）。
 - **附带修复**：`SettingsOverlay.cpp` 的 `settings.keyboard.startNote` 三个固定起始项此前用空字符串 `addItem`，JUCE `ComboBox::addItem` 拒收空文案，导致下拉框实际只有「自动」一项、固定起始音无法选择；改为非空占位文案，真实音名仍由 `refresh()` 按 Middle C 设置写入。
 - 验证：`vgm_keyboard_test` 全部断言通过；`keyboard-range.txt`、`keyboard-colours.txt` 通过；全量 `ctest` **67/67 通过**（含新增的 `app.keyboard-range`）；`keyboard-shot.txt` 与 `keyboard-range` 截图各行键盘/表头一致、阴影完整；颜色字面量自检与 `git diff --check` 为空。
+- **评审后续修复（2027-01-02，见 `docs/review/2027-01-02-keyboard-range-window-review.md` §七）**：固定起始音生效时平移入口不再可点/静默改写 `manualBase`（表头箭头禁用、离键箭头隐藏）；`refreshWindow()` 成为 `paintedWindow` 唯一写入点并负责窗口变化时的整面板重绘；删除白键循环中已被 `windowForBase()` 不变量取代的死 `continue`、补充全八度边界单测；统一 `span` 旧名；非键盘视图的 `keyboardWindow()` 返回 `-1` 哨兵；新增可复跑截图脚本 `plugin/Tests/scripts/keyboard-range-shot.txt`（输出 `build/shots/keyboard-range-before.png` / `-after.png`）；两份旧键盘设计文档标注 16 px / 3–7 八度等为 2026-10 决策记录并指向现行 `KeyboardLayout` 规则。
 - 未改：交互策略不变；实机（真实窗口）反复触发大跨度音符的验收已由用户确认通过。

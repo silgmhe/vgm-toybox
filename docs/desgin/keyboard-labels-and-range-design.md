@@ -1,7 +1,8 @@
 # 键盘视图：八度标记与自适应音域
 
-- **状态**：已实现（Q1 固定 C2、Q2 上限 7、Q3 是、Q4 箭头且可在「键盘」设置页关闭、Q5 只标 C）
+- **状态**：已实现（2026-10 原稿指标：Q1 固定 C2、Q2 上限 7、Q3 是、Q4 箭头且可在「键盘」设置页关闭、Q5 只标 C；现行算法见下）
 - **2027-01-02 窗口归属更新**：起始音与可见键数现在由 `KeyboardLayout` 的 `KeyboardWindow` 值统一描述（`windowFor`/`windowForBase`），每行与表头读同一个窗口；见 `docs/issue/2027-01-02-the-keyboard-that-tore-when-its-range-moved.md`。
+- **现行算法（取代旧稿）**：以下 §2、§3.2 的白键最小宽 20 px、八度上限 7 / 下限 3 与 16 px 抖动阈值是 2026-10 的决策记录；现行实现以 `KeyboardLayout.cpp` 的 `whiteKeysFor()` / `octavesFor()` / `windowForBase()` 为准（白键数 `max(14, round(width / 20))`，八度只用于居中估算，B8 截断，键宽下限 10 px），§2/§3.2 的旧公式不再使用。
 - **日期**：2026-10-24
 - **涉及**：`plugin/Source/ui/ContentSlot.cpp` → `ContentSlot::KeyboardPanel::paintKeyboard()`
 
