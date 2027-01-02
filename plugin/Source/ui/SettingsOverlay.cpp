@@ -37,9 +37,9 @@ namespace
 	constexpr int kSidebarGap = 14;
 	constexpr int kFooterGap = 12;
 	constexpr int kFooterHeight = 32;		// a button face is 28: the bounds are face + 2*inset
-	// ComboBox control height on the stacked pages, matching the Oscilloscope page's combos
-	// (26 = 22 px face + shadow room). The popup row height and the popup font JUCE derives from
-	// it follow the control, so a 32 px box made the Keyboard and Mixer menus outsize the rest.
+	// ComboBox control height on the settings pages, stacked and two-column alike (26 = 22 px
+	// face + shadow room). The popup row height and the popup font JUCE derives from it follow
+	// the control, so a 32 px box made the Keyboard and Mixer menus outsize the rest.
 	constexpr int kSettingsComboHeight = 26;
 	constexpr int kHeadingHeight = 46;
 	// The Language explanation is a full translated sentence and does not fit on one line at
@@ -1255,19 +1255,29 @@ namespace
 		return row;
 	}
 
-	SettingsRow sliderRow (juce::Label& caption, juce::Slider& control, const char* captionKey,
-						   int maxWidth = 320,
-						   juce::SettableTooltipClient* tooltipTarget = nullptr,
-						   const char* tooltipKey = nullptr)
+	/** A slider row whose caption and tooltip keys come from the numeric settings table, so the
+		page does not write the same i18n keys a second time. `tooltipTarget` is the control the
+		table's tooltip (when it has one) is attached to. */
+	SettingsRow numericSliderRow (const char* settingKey, juce::Label& caption, juce::Slider& control,
+								  int maxWidth = 320,
+								  juce::SettableTooltipClient* tooltipTarget = nullptr)
 	{
+		const auto* setting = toybox::settings::numericSetting (settingKey);
+		jassert (setting != nullptr);
+
 		SettingsRow row;
 		row.kind = SettingsRowKind::slider;
 		row.caption = &caption;
 		row.control = &control;
-		row.captionKey = captionKey;
+		row.captionKey = setting != nullptr ? setting->labelKey : nullptr;
 		row.controlMaxWidth = maxWidth;
-		row.tooltipTarget = tooltipTarget;
-		row.tooltipKey = tooltipKey;
+
+		if (setting != nullptr && setting->tooltipKey != nullptr && setting->tooltipKey[0] != '\0')
+		{
+			row.tooltipKey = setting->tooltipKey;
+			row.tooltipTarget = tooltipTarget;
+		}
+
 		return row;
 	}
 
@@ -1362,6 +1372,28 @@ namespace
 		}
 	}
 
+	/** The width a row's control asks for before the available column clamps it. One rule for
+		both layouts, so `controlMaxWidth` means the same thing everywhere and a kind's default
+		cannot drift between the stacked and two-column pages. */
+	int settingsRowWidth (const SettingsRow& row)
+	{
+		if (row.controlMaxWidth > 0)
+		{
+			return row.controlMaxWidth;
+		}
+
+		switch (row.kind)
+		{
+			case SettingsRowKind::combo:			return 200;
+			case SettingsRowKind::slider:			return 320;
+			case SettingsRowKind::toggle:			return 280;
+			case SettingsRowKind::comboWithHint:	return 200;
+			case SettingsRowKind::labelledToggle:	return 320;
+		}
+
+		return 200;
+	}
+
 	/** The caption-above-control layout (Keyboard, Mixer): the rows take turns down the page and
 		leave whatever is below them to the page's own trailing hint. */
 	void layoutStackedSettingsRows (const std::vector<SettingsRow>& rows, juce::Rectangle<int>& area)
@@ -1374,6 +1406,10 @@ namespace
 		{
 			const auto& row = rows[index];
 
+			// Stacked pages have one trailing explanation of their own; a per-row hint belongs to
+			// the two-column layout, where placeHint() gives it bounds under its control.
+			jassert (row.hint == nullptr);
+
 			if (row.caption != nullptr)
 			{
 				row.caption->setBounds (area.removeFromTop (kLabelHeight));
@@ -1381,9 +1417,7 @@ namespace
 			}
 
 			auto line = area.removeFromTop (kFooterHeight);
-			const int defaultWidth = row.kind == SettingsRowKind::combo ? 200 : 320;
-			const int maxWidth = row.controlMaxWidth > 0 ? row.controlMaxWidth : defaultWidth;
-			auto control = line.removeFromLeft (juce::jmin (maxWidth, line.getWidth()));
+			auto control = line.removeFromLeft (juce::jmin (settingsRowWidth (row), line.getWidth()));
 
 			if (row.kind == SettingsRowKind::combo)
 			{
@@ -1438,11 +1472,10 @@ namespace
 				{
 					auto line = area.removeFromTop (kRowHeight);
 					placeCaption (*row.caption, line, kLabelWidth);
-					const int defaultWidth = row.kind == SettingsRowKind::combo ? 200 : 320;
-					const int maxWidth = row.controlMaxWidth > 0 ? row.controlMaxWidth
-																 : defaultWidth;
-					auto control = line.removeFromLeft (juce::jmin (maxWidth, line.getWidth()));
-					row.control->setBounds (control.withSizeKeepingCentre (control.getWidth(), 26));
+					auto control = line.removeFromLeft (juce::jmin (settingsRowWidth (row),
+																 line.getWidth()));
+					row.control->setBounds (
+						control.withSizeKeepingCentre (control.getWidth(), kSettingsComboHeight));
 					area.removeFromTop (kRowGap);
 					break;
 				}
@@ -1451,7 +1484,8 @@ namespace
 				{
 					auto line = area.removeFromTop (22);
 					line.removeFromLeft (kLabelWidth);
-					auto control = line.removeFromLeft (juce::jmin (280, line.getWidth()));
+					auto control = line.removeFromLeft (juce::jmin (settingsRowWidth (row),
+																 line.getWidth()));
 					row.control->setBounds (control);
 					placeHint (*row.hint, area, kLabelWidth);
 					area.removeFromTop (kRowGap);
@@ -1462,8 +1496,10 @@ namespace
 				{
 					auto line = area.removeFromTop (kRowHeight);
 					placeCaption (*row.caption, line, kLabelWidth);
-					auto control = line.removeFromLeft (juce::jmin (200, line.getWidth()));
-					row.control->setBounds (control.withSizeKeepingCentre (control.getWidth(), 26));
+					auto control = line.removeFromLeft (juce::jmin (settingsRowWidth (row),
+																 line.getWidth()));
+					row.control->setBounds (
+						control.withSizeKeepingCentre (control.getWidth(), kSettingsComboHeight));
 					area.removeFromTop (2);
 					placeHint (*row.hint, area, kLabelWidth);
 					break;
@@ -1478,12 +1514,12 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 	rows = {
 		comboRow (startCaption, startNote, "settings.keyboard.startNote", 160),
 		labelledToggleRow (caption, rangeHints, "settings.keyboard.rangeHints", 320),
-		sliderRow (holdCaption, holdSlider, nullptr, 320),	// caption from NumericSettings in refreshLanguage
+		numericSliderRow ("keyboard.noteHoldMs", holdCaption, holdSlider),
 		comboRow (middleCaption, middleC, "settings.keyboard.middleC", 120),
 		comboRow (colorCaption, colorBox, "settings.keyboard.colorMode", 200, &colorBox,
 				  "settings.keyboard.colorModeTooltip"),
-		sliderRow (refreshCaption, refreshSlider, "settings.keyboard.refreshHz", 320,
-				   &refreshSlider, "settings.keyboard.refreshHzTooltip"),
+		numericSliderRow ("keyboard.refreshHz", refreshCaption, refreshSlider, 320,
+						  &refreshSlider),
 	};
 	setUpSettingsRows (*this, rows);
 
@@ -1609,10 +1645,6 @@ void KeyboardSettingsPage::refreshLanguage (void)
 {
 	relabelSettingsRows (rows);
 	startNote.changeItemText (1, i18n::tr ("settings.keyboard.startAuto"));
-	if (const auto* hold = toybox::settings::numericSetting ("keyboard.noteHoldMs"))
-	{
-		holdCaption.setText (i18n::tr (hold->labelKey), juce::dontSendNotification);
-	}
 	relabelEnumCombo (colorBox, kColorItems);
 	rangeHints.setButtonText (i18n::tr ("settings.keyboard.rangeHintsOn"));
 	hint.setText (i18n::tr ("settings.keyboard.rangeHintsHint"), juce::dontSendNotification);
@@ -1630,10 +1662,10 @@ MixerSettingsPage::MixerSettingsPage (void)
 	rows = {
 		comboRow (colorCaption, colorBox, "settings.mixer.colorMode", 200, &colorBox,
 				  "settings.mixer.colorModeTooltip"),
-		sliderRow (peakHoldCaption, peakHoldSlider, "settings.mixer.peakHold", 320,
-				   &peakHoldSlider, "settings.mixer.peakHoldTooltip"),
-		sliderRow (peakFallCaption, peakFallSlider, "settings.mixer.peakFall", 320,
-				   &peakFallSlider, "settings.mixer.peakFallTooltip"),
+		numericSliderRow ("mixer.peakHoldMs", peakHoldCaption, peakHoldSlider, 320,
+						  &peakHoldSlider),
+		numericSliderRow ("mixer.peakFallDbPerSec", peakFallCaption, peakFallSlider, 320,
+						  &peakFallSlider),
 	};
 	setUpSettingsRows (*this, rows);
 
@@ -1741,23 +1773,20 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 {
 	rows = {
 		comboRow (columnsCaption, columnsBox, "settings.oscilloscope.columns"),
-		sliderRow (windowCaption, windowSlider, "settings.oscilloscope.windowMs"),
-		sliderRow (windowWheelCaption, windowWheelSlider, "settings.oscilloscope.windowWheelStep",
-				   320, &windowWheelSlider, "settings.oscilloscope.windowWheelStepTooltip"),
+		numericSliderRow ("scope.windowMs", windowCaption, windowSlider),
+		numericSliderRow ("scope.windowWheelStep", windowWheelCaption, windowWheelSlider, 320,
+						  &windowWheelSlider),
 		comboRow (triggerCaption, triggerBox, "settings.oscilloscope.trigger"),
 		comboRow (colorCaption, colorBox, "settings.oscilloscope.colorMode"),
-		sliderRow (refreshCaption, refreshSlider, "settings.oscilloscope.refreshHz", 320,
-				   &refreshSlider, "settings.oscilloscope.refreshHzTooltip"),
+		numericSliderRow ("scope.refreshHz", refreshCaption, refreshSlider, 320, &refreshSlider),
 		inlineToggleRow (removeDcButton, removeDcHint, "settings.oscilloscope.removeDc",
 						 "settings.oscilloscope.removeDcHint"),
 		inlineToggleRow (normaliseButton, normaliseHint, "settings.oscilloscope.normalise",
 						 "settings.oscilloscope.normaliseHint"),
-		sliderRow (amplitudeWheelCaption, amplitudeWheelSlider,
-				   "settings.oscilloscope.amplitudeWheelStep", 320, &amplitudeWheelSlider,
-				   "settings.oscilloscope.amplitudeWheelStepTooltip"),
-		sliderRow (maxAmplitudeZoomCaption, maxAmplitudeZoomSlider,
-				   "settings.oscilloscope.maxAmplitudeZoom", 320, &maxAmplitudeZoomSlider,
-				   "settings.oscilloscope.maxAmplitudeZoomTooltip"),
+		numericSliderRow ("scope.amplitudeWheelStep", amplitudeWheelCaption, amplitudeWheelSlider,
+						  320, &amplitudeWheelSlider),
+		numericSliderRow ("scope.maxAmplitudeZoom", maxAmplitudeZoomCaption, maxAmplitudeZoomSlider,
+						  320, &maxAmplitudeZoomSlider),
 		comboWithHintRow (mutedDisplayCaption, mutedDisplayBox, mutedDisplayHint,
 						  "settings.oscilloscope.mutedDisplay",
 						  "settings.oscilloscope.mutedDisplayHint", &mutedDisplayBox,

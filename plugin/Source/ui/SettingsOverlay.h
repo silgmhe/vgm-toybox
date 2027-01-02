@@ -55,8 +55,10 @@ enum class SettingsRowKind
 /** **One row of a settings page**, described once. The table of rows drives `resized()` and
 	`refreshLanguage()`, so adding a row is one entry plus its control members instead of an item
 	in several lists that could fall out of step (code-quality.md §4). `resized()` chooses the
-	layout from the page (stacked or two-column); `controlMaxWidth` overrides the kind's default
-	width (combo 200, slider/toggle 320) when a row is narrower or wider. */
+	layout from the page (stacked or two-column); a positive `controlMaxWidth` overrides the
+	kind's default width, which lives beside the layout helpers in the .cpp with the other
+	metrics. Per-row hints belong to the two-column layout; stacked pages use their own trailing
+	hint. */
 struct SettingsRow
 {
 	SettingsRowKind kind = SettingsRowKind::combo;
