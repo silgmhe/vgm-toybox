@@ -1690,6 +1690,10 @@ MixerSettingsPage::MixerSettingsPage (void)
 
 	refreshLanguage ();
 	refresh ();
+
+	// The wrapped hint paints from findColour(); set that colour now as well as on LookAndFeel
+	// changes, because the window's LookAndFeel change ran before this page joined the tree.
+	lookAndFeelChanged ();
 }
 
 void MixerSettingsPage::refresh (void)
