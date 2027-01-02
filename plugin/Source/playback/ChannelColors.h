@@ -26,4 +26,14 @@ enum class ColorMode
 */
 int channelColorSlot (ColorMode mode, chips::ChannelFamily family, int chipIndex, int trackIndex);
 
+/** **The palette slot for a channel whose live kind may be unknown**, or -1 when neither kind
+	names a family (only possible in `family` mode). `liveKind` is the channel's own
+	`ChannelKind`; when it maps to `ChannelFamily::none` (a row that has not sounded yet, or a
+	decoder that does not know), `trackKind` - the track's `TrackInfo::channelKind` - stands
+	in. `chipIndex` is the track's chip card entry (negative when the track is unknown),
+	`trackIndex` the engine track. The keyboard resolves its rows through this rule; the
+	oscilloscope calls `channelColorSlot()` directly because it only has families. */
+int channelColorSlotForChannel (ColorMode mode, chips::ChannelKind liveKind,
+								chips::ChannelKind trackKind, int chipIndex, int trackIndex);
+
 } // namespace toybox::playback

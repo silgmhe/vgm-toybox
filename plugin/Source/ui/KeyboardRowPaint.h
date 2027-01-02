@@ -2,6 +2,7 @@
 
 #include "KeyboardRowLayout.h"
 #include "SoftShadow.h"
+#include "Theme.h"
 
 #include "playback/ChipState.h"
 
@@ -11,6 +12,21 @@
 
 namespace toybox::ui::keyboard
 {
+
+/** The keyboard's channel-colour alphas: an active trace, fill or off-range arrow; the dimmed
+	trace of a quiet channel; and the decorative halo or outer hover ring. Shared with the
+	contrast test so it measures what the painters actually draw (design doc D5). */
+inline constexpr float kActiveFillAlpha = 0.9f;
+inline constexpr float kInactiveWaveAlpha = 0.35f;
+inline constexpr float kHaloAlpha = 0.30f;
+
+/** The waveform window's fill: the surface every curve is contrasted against (D5). Defined
+	here rather than in the .cpp so the contrast test measures the same surface the painter
+	fills. */
+inline juce::Colour waveBackground (void)
+{
+	return theme::card ().darker (0.05f);
+}
 
 /** Draws the keys column for one row.
 

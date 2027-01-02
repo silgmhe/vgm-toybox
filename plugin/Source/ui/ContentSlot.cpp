@@ -85,27 +85,23 @@ namespace
 		juce::Colour colour;
 	};
 
-	/** Maps a channel to its shared palette slot. `family` prefers the live channel state and
-		falls back to the track's own kind for a row that has not sounded yet; `chipIndex` comes
-		from the same `TrackInfo` the oscilloscope reads, never from a name. The caller owns both
-		lists (message thread only, like `getTracks()`). */
+	/** Maps one keyboard row (one channel, one track in the snapshot) to its shared palette
+		slot and colour. The family fallback and the slot choice live in
+		`playback::channelColorSlotForChannel()`; `chipIndex` comes from the same `TrackInfo`
+		the oscilloscope reads, never from a name. The caller owns both lists (message thread
+		only, like `getTracks()`). */
 	ResolvedChannelColour resolveChannelColour (toybox::playback::ColorMode mode,
 												const toybox::playback::ChannelState& channel,
 												const std::vector<toybox::playback::TrackInfo>& tracks)
 	{
 		const bool hasTrack = channel.trackIndex >= 0
 						   && (std::size_t) channel.trackIndex < tracks.size ();
-
-		toybox::chips::ChannelFamily family = toybox::chips::familyOf (channel.channelKind);
-
-		if (family == toybox::chips::ChannelFamily::none && hasTrack)
-		{
-			family = toybox::chips::familyOf (tracks[(std::size_t) channel.trackIndex].channelKind);
-		}
-
+		const auto trackKind = hasTrack ? tracks[(std::size_t) channel.trackIndex].channelKind
+										: toybox::chips::ChannelKind::unknown;
 		const int chipIndex = hasTrack ? tracks[(std::size_t) channel.trackIndex].chipIndex : -1;
-		const int slot = toybox::playback::channelColorSlot (mode, family, chipIndex,
-															 channel.trackIndex);
+		const int slot = toybox::playback::channelColorSlotForChannel (
+			mode, channel.channelKind, trackKind, chipIndex, channel.trackIndex);
+
 		return { slot, slot >= 0 ? theme::channelColor (slot) : theme::secondaryText () };
 	}
 } // namespace
@@ -244,7 +240,10 @@ public:
 
 	/** **The palette slot the keyboard gives track `trackIndex`**, or -1 when that row has no
 		family colour, or -2 when no row carries that track. Read by the harness so a settings
-		change can be asserted against the panel's own resolution instead of a second copy. */
+		change can be asserted against the panel's own resolution instead of a second copy.
+
+		The snapshot holds one row per track (libvgm collapses per-track channels; NSF adds one
+		row per channel track), so a track index names exactly the row `paint()` resolves. */
 	int colourSlotForTrack (int trackIndex) const
 	{
 		const auto mode = toybox::settings::SettingsStore::getInstance ().getKeyboardColorMode ();
@@ -1095,8 +1094,10 @@ private:
 		// already say "black key, pressed", so the fill itself can stay the channel's colour.
 		const juce::Colour whiteKey = theme::keyWhite ();
 		const juce::Colour blackKey = theme::keyBlack ();
-		const juce::Colour litKey = theme::readableColor (channelColour, whiteKey, 3.0f);
-		const juce::Colour keyInk = theme::readableColor (channelColour, whiteKey, 4.5f);
+		const juce::Colour litKey = theme::readableColor (channelColour, whiteKey,
+														  theme::kGraphicContrastFloor);
+		const juce::Colour keyInk = theme::readableColor (channelColour, whiteKey,
+														  theme::kTextContrastFloor);
 
 		const auto drawKey = [&] (int keyNote, juce::Rectangle<float> key, bool black)
 		{
@@ -1303,13 +1304,14 @@ private:
 
 			// A blurred halo behind the arrow: it sits on top of the keys, and a hard triangle on a
 			// keyboard reads as a stray mark. The blur is the same helper the cards use.
-			const juce::Colour arrowColour
-				= theme::readableColor (channelColour, theme::keyWhite (), 3.0f, 0.9f);
+			const juce::Colour arrowColour = theme::readableColor (channelColour, theme::keyWhite (),
+																   theme::kGraphicContrastFloor,
+																   keyboard::kActiveFillAlpha);
 
 			drawSoftShadow (g, juce::Rectangle<float> (cx - 7.0f, cy - 7.0f, 14.0f, 14.0f), 7.0f,
-							arrowColour.withAlpha (0.30f), 6, juce::Point<int> (0, 0));
+							arrowColour.withAlpha (keyboard::kHaloAlpha), 6, juce::Point<int> (0, 0));
 
-			g.setColour (arrowColour.withAlpha (0.9f));
+			g.setColour (arrowColour.withAlpha (keyboard::kActiveFillAlpha));
 			g.fillPath (arrow);
 
 			// The note that is off the edge, named on a disc in the middle of the keyboard. It is
@@ -1324,8 +1326,8 @@ private:
 
 			// The same halo the arrows use: both sit on top of the keys, and a hard shape there
 			// reads as a stray mark rather than as something floating above them.
-			drawSoftShadow (g, disc.expanded (1.0f), 6.0f, arrowColour.withAlpha (0.30f), 6,
-							juce::Point<int> (0, 0));
+			drawSoftShadow (g, disc.expanded (1.0f), 6.0f, arrowColour.withAlpha (keyboard::kHaloAlpha),
+							6, juce::Point<int> (0, 0));
 
 			// White on the light palette, the white key's own colour, and a mid grey on the dark
 			// one. The on-accent colour this replaces is pure black there, which reads as a hole

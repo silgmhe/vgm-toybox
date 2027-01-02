@@ -41,4 +41,17 @@ int channelColorSlot (ColorMode mode, chips::ChannelFamily family, int chipIndex
 	return -1;
 }
 
+int channelColorSlotForChannel (ColorMode mode, chips::ChannelKind liveKind,
+								chips::ChannelKind trackKind, int chipIndex, int trackIndex)
+{
+	chips::ChannelFamily family = chips::familyOf (liveKind);
+
+	if (family == chips::ChannelFamily::none)
+	{
+		family = chips::familyOf (trackKind);
+	}
+
+	return channelColorSlot (mode, family, chipIndex, trackIndex);
+}
+
 } // namespace toybox::playback

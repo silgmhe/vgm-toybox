@@ -33,22 +33,18 @@ namespace
 	constexpr float kTileTintAlpha = 0.32f;
 	constexpr float kTileBorderAlpha = 0.6f;
 
-	/** The waveform window's fill: the surface every curve is contrasted against (D5). */
-	juce::Colour waveBackground (void)
-	{
-		return theme::card ().darker (0.05f);
-	}
-
 	/** A waveform's ink: the channel colour, dimmed when the channel is quiet, lifted to the
-		3:1 floor while active so a dark or pale palette slot still reads as a trace. */
+		graphic floor while active so a dark or pale palette slot still reads as a trace. */
 	juce::Colour waveColour (const playback::ChannelState& channel, juce::Colour channelColour)
 	{
 		if (! channel.active)
 		{
-			return channelColour.withAlpha (0.35f);
+			return channelColour.withAlpha (kInactiveWaveAlpha);
 		}
 
-		return theme::readableColor (channelColour, waveBackground (), 3.0, 0.9f).withAlpha (0.9f);
+		return theme::readableColor (channelColour, waveBackground (),
+									 theme::kGraphicContrastFloor, kActiveFillAlpha)
+			.withAlpha (kActiveFillAlpha);
 	}
 }
 
@@ -365,9 +361,10 @@ void paintWave (juce::Graphics& g, juce::Rectangle<int> area,
 	// a hover state.
 	if (hovered)
 	{
-		const auto ring = theme::readableColor (channelColour, theme::card (), 3.0f);
+		const auto ring = theme::readableColor (channelColour, theme::card (),
+												theme::kGraphicContrastFloor);
 
-		g.setColour (ring.withAlpha (0.30f));
+		g.setColour (ring.withAlpha (kHaloAlpha));
 		g.drawRoundedRectangle (window.expanded (1.5f), kWindowRadius + 1.5f, 2.5f);
 
 		g.setColour (ring);
@@ -522,8 +519,9 @@ void paintMeter (juce::Graphics& g, juce::Rectangle<int> area,
 
 	if (level > kSilenceLevel)
 	{
-		const auto fill = theme::readableColor (channelColour, theme::track (), 3.0f, 0.9f);
-		g.setColour (fill.withAlpha (0.9f));
+		const auto fill = theme::readableColor (channelColour, theme::track (),
+												theme::kGraphicContrastFloor, kActiveFillAlpha);
+		g.setColour (fill.withAlpha (kActiveFillAlpha));
 		g.fillRoundedRectangle (track.toFloat ().withWidth ((float) track.getWidth () * level), 2.0f);
 	}
 }

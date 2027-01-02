@@ -176,6 +176,13 @@ inline juce::Colour channelColor (int index)
 	window. */
 double contrastRatio (juce::Colour a, juce::Colour b);
 
+/** **The WCAG AA floors the keyboard holds its channel colours to**: 4.5:1 for small text
+	(the note names on the keys) and 3:1 for non-text graphics (fills, strokes, arrows). One
+	definition shared by the painters, the design table (D5) and the contrast test, so a floor
+	cannot drift between them. */
+inline constexpr double kTextContrastFloor = 4.5;
+inline constexpr double kGraphicContrastFloor = 3.0;
+
 /** `base` if drawing it at `alpha` over `background` already meets `minRatio`; otherwise the
 	minimal blend of `base` towards the palette ink (`primaryText` or `onAccent`, whichever
 	contrasts more with `background`) that does. The returned colour is opaque - the caller

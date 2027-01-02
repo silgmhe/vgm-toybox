@@ -619,6 +619,29 @@ namespace
 			   "track indices past 32 wrap around");
 		check (channelColorSlot (ColorMode::track, ChannelFamily::fm, 0, -1) == 0,
 			   "a negative track index falls back to slot 0");
+
+		// The keyboard row rule: a live kind wins over the track's; an unknown (not yet
+		// sounded) row falls back to the track's kind; both unknown has no family colour.
+		using chips::ChannelKind;
+		check (channelColorSlotForChannel (ColorMode::family, ChannelKind::nesPulse,
+										   ChannelKind::nesTriangle, 3, 7) == 0,
+			   "a known live kind picks its family slot over the track's kind");
+		check (channelColorSlotForChannel (ColorMode::family, ChannelKind::unknown,
+										   ChannelKind::nesTriangle, 3, 7) == 1,
+			   "an unknown live kind falls back to the track's kind");
+		check (channelColorSlotForChannel (ColorMode::family, ChannelKind::unknown,
+										   ChannelKind::unknown, 3, 7) == -1,
+			   "both kinds unknown leaves the row without a family colour");
+		check (channelColorSlotForChannel (ColorMode::chip, ChannelKind::unknown,
+										   ChannelKind::unknown, 5, 7) == 5
+				   && channelColorSlotForChannel (ColorMode::chip, ChannelKind::unknown,
+												  ChannelKind::unknown, -1, 7) == 0,
+			   "an unknown kind still takes the chip slot (or slot 0 when the chip is unknown)");
+		check (channelColorSlotForChannel (ColorMode::track, ChannelKind::unknown,
+										   ChannelKind::unknown, -1, 7) == 7
+				   && channelColorSlotForChannel (ColorMode::single, ChannelKind::unknown,
+												  ChannelKind::unknown, -1, 7) == 0,
+			   "track and single modes ignore the channel kind");
 	}
 
 	// --- engine integration through the fake tone backend ----------------------------------
