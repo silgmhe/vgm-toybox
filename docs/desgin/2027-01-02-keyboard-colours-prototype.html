@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VGMToybox · 键盘配色 UI/UE 原型</title>
+<style>
+	* { box-sizing: border-box; }
+	html, body {
+		margin: 0; height: 100%; background: #0d1015; color: #d6dce6;
+		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+		-webkit-font-smoothing: antialiased; overflow: hidden;
+	}
+	button, select, input { font-family: inherit; }
+	[hidden] { display: none !important; }
+
+	.prototype-layout { display: flex; width: 100%; height: 100%; }
+	.stage { flex: 1; min-width: 0; padding: 14px; display: flex; }
+
+	/* ============================== app shell ============================== */
+	.app-window {
+		flex: 1; min-width: 0; height: 100%;
+		display: flex; flex-direction: column; position: relative;
+		background: linear-gradient(180deg, var(--window-top), var(--window-bottom));
+		color: var(--primary-text);
+		border-radius: 12px; overflow: hidden;
+		box-shadow: 0 18px 50px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.35);
+	}
+	.app-window[data-theme="light"] {
+		--window-top: #f9f9fc; --window-bottom: #ecedf2;
+		--card: #ffffff; --card-border: #e6e6ec; --border: #d7d7dd;
+		--primary-text: #1d1d1f; --secondary-text: #74747a;
+		--accent: #0a84ff; --on-accent: #ffffff;
+		--track: #dcdce2; --mute: #e5484d; --solo: #f5c518; --error: #d70015;
+		--button: #ffffff; --button-hairline: #d0d0d8;
+		--button-shadow: 0 1px 2px rgba(17, 17, 26, 0.16);
+		--card-shadow: 0 1px 2px rgba(17, 17, 26, 0.05), 0 8px 20px rgba(17, 17, 26, 0.06);
+		--card-key-shadow: 0 1px 4px rgba(17, 17, 26, 0.12);
+		--key-bed: #d9d9e2; --key-white: #ffffff; --key-black: #4b4b54;
+		--wave-bg: #f2f2f2; --wave-shade: rgba(0, 0, 0, 0.07);
+		--scope-tile: #f3f4f8; --scope-grid: #dde0e8;
+		--select-bg: #ffffff; --select-border: #d0d0d8; --select-arrow: #74747a;
+		--slider-thumb: #ffffff; --slider-thumb-border: #c5c5cb; --slider-fill: #0a84ff;
+		--scroll-thumb: #0a84ff; --scroll-track: #e9e9ef;
+		--shadow-tint: rgba(0, 0, 0, 0.28);
+	}
+	.app-window[data-theme="dark"] {
+		--window-top: #262a32; --window-bottom: #1a1e24;
+		--card: #2c313a; --card-border: #3e4451; --border: #181a1f;
+		--primary-text: #abb2bf; --secondary-text: #7f848e;
+		--accent: #61afef; --on-accent: #1b1f26;
+		--track: #3e4451; --mute: #e06c75; --solo: #e5c07b; --error: #e06c75;
+		--button: #353b45; --button-hairline: #4b5263;
+		--button-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+		--card-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 10px 24px rgba(0, 0, 0, 0.22);
+		--card-key-shadow: 0 1px 4px rgba(0, 0, 0, 0.30);
+		--key-bed: #1f242c; --key-white: #39404b; --key-black: #737b89;
+		--wave-bg: #2a2f37; --wave-shade: rgba(0, 0, 0, 0.16);
+		--scope-tile: #252a33; --scope-grid: #161a21;
+		--select-bg: #232831; --select-border: #3e4451; --select-arrow: #7f848e;
+		--slider-thumb: #e8ecf2; --slider-thumb-border: #20242b; --slider-fill: #61afef;
+		--scroll-thumb: #61afef; --scroll-track: #343a44;
+		--shadow-tint: rgba(0, 0, 0, 0.35);
+	}
+
+	.topbar {
+		flex: none; height: 38px; display: flex; align-items: center; justify-content: space-between;
+		gap: 12px; padding: 0 12px 0 14px; border-bottom: 1px solid var(--card-border);
+		background: color-mix(in srgb, var(--card) 45%, transparent); user-select: none;
+	}
+	.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+	.brand-mark {
+		width: 18px; height: 18px; border-radius: 5px; display: inline-grid; place-items: center;
+		background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 800;
+	}
+	.brand-sep { color: var(--secondary-text); font-weight: 400; }
+	.brand-crumb { color: var(--secondary-text); font-weight: 500; font-size: 12px; }
+	.top-actions { display: flex; align-items: center; gap: 6px; }
+	.top-btn {
+		height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--button-hairline);
+		background: var(--button); color: var(--primary-text); font-size: 11.5px; cursor: pointer;
+		box-shadow: var(--button-shadow); white-space: nowrap;
+	}
+	.top-btn:hover { border-color: var(--accent); }
+	.top-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+	.workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 14px; }
+	.card {
+		background: var(--card); border: 1px solid var(--card-border);
+		border-radius: 10px; box-shadow: var(--card-shadow);
+	}
+	.song-info {
+		flex: none; padding: 9px 14px 8px; display: flex; flex-direction: column; gap: 2px; justify-content: center;
+	}
+	.song-title { font-size: 16px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+	.song-meta { font-size: 11px; color: var(--secondary-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+	.chips-card { flex: none; padding: 7px 14px 8px; display: flex; align-items: center; gap: 10px; }
+	.chips-head {
+		font-size: 9.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+		color: var(--secondary-text); flex: none;
+	}
+	.chips-list { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+	.chip-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--primary-text); user-select: none; }
+	.chip-check input {
+		appearance: none; -webkit-appearance: none; width: 13px; height: 13px; margin: 0; flex: none;
+		border-radius: 3px; border: 1px solid var(--button-hairline); background: var(--button);
+		display: inline-grid; place-content: center; pointer-events: none;
+	}
+	.chip-check input:checked { background: var(--accent); border-color: var(--accent); }
+	.chip-check input:checked::before {
+		content: ""; width: 7px; height: 4px;
+		border-left: 1.7px solid var(--on-accent); border-bottom: 1.7px solid var(--on-accent);
+		transform: rotate(-45deg) translate(0.5px, -1px);
+	}
+
+	.content-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 14px 12px; }
+	.kb-head { flex: none; height: 32px; margin-bottom: 4px; display: flex; align-items: center; gap: 10px; }
+	.kb-title { margin: 0; font-size: 14px; font-weight: 700; white-space: nowrap; }
+	.shift-strip { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
+	.shift-btn {
+		width: 26px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--button-hairline);
+		background: var(--button); color: var(--primary-text); font-size: 9px; cursor: pointer;
+		display: inline-grid; place-content: center; box-shadow: var(--button-shadow);
+	}
+	.shift-btn:hover { border-color: var(--accent); }
+	.shift-note { width: 54px; text-align: center; font-size: 11px; color: var(--secondary-text); font-variant-numeric: tabular-nums; }
+	.kb-head-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+	.btn {
+		height: 26px; padding: 0 11px; border-radius: 7px; border: 1px solid var(--button-hairline);
+		background: var(--button); color: var(--primary-text); font-size: 11.5px; cursor: pointer;
+		box-shadow: var(--button-shadow); white-space: nowrap;
+	}
+	.btn:hover { border-color: var(--accent); }
+	.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+	.kb-scroll {
+		flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 1px 3px 2px 1px;
+		scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+	}
+	.kb-scroll::-webkit-scrollbar { width: 8px; }
+	.kb-scroll::-webkit-scrollbar-track { background: var(--scroll-track); border-radius: 4px; }
+	.kb-scroll::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 4px; }
+
+	.group-head {
+		height: 26px; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between;
+		background: color-mix(in srgb, var(--secondary-text) 28%, transparent);
+		font-size: 12px; font-weight: 700; color: var(--primary-text); user-select: none;
+	}
+	.group-head:not(:first-child) { margin-top: 10px; }
+	.group-count { font-size: 11px; font-weight: 400; color: var(--secondary-text); }
+
+	.krow {
+		height: 46px; margin-top: 2px; padding: 0 14px;
+		display: flex; align-items: center; min-width: 0;
+		border-radius: 8px; border: 1px solid color-mix(in srgb, var(--card-border) 60%, transparent);
+		background: color-mix(in srgb, var(--track) 32%, transparent);
+		box-shadow: var(--card-key-shadow);
+	}
+	.row-name { flex: none; width: 80px; display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; color: var(--primary-text); }
+	.row-name.quiet { color: var(--secondary-text); }
+	.row-icon { flex: none; width: 14px; height: 14px; color: var(--primary-text); opacity: 0.75; display: inline-flex; }
+	.row-icon svg { width: 100%; height: 100%; display: block; }
+	.row-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+	.row-ms { flex: none; display: inline-flex; gap: 4px; margin-left: 4px; }
+	.ms-btn {
+		width: 24px; height: 24px; padding: 0; margin: 0; border-radius: 6px;
+		border: 1px solid var(--button-hairline); background: var(--button); color: var(--secondary-text);
+		font-size: 10px; font-weight: 700; line-height: 1; cursor: pointer;
+		box-shadow: var(--button-shadow);
+	}
+	.ms-btn:hover { border-color: var(--accent); color: var(--primary-text); }
+	.ms-btn.mute.on { background: var(--mute); border-color: var(--mute); color: var(--on-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mute) 42%, transparent); }
+	.ms-btn.solo.on { background: var(--solo); border-color: var(--solo); color: var(--primary-text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--solo) 42%, transparent); }
+
+	.row-note {
+		flex: none; width: 56px; margin-left: 10px; text-align: center;
+		font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+	}
+	.row-note.quiet { color: var(--secondary-text); font-weight: 400; }
+
+	.wave {
+		position: relative; flex: none; width: 88px; height: 26px; margin-left: 8px;
+		border-radius: 4px; border: 1px solid color-mix(in srgb, var(--card-border) 70%, transparent);
+		background: linear-gradient(180deg, var(--wave-shade) 0%, transparent 7px), var(--wave-bg);
+		transition: border-color 0.12s ease, box-shadow 0.12s ease;
+	}
+	.wave:hover {
+		border-color: var(--ring-color, var(--accent));
+		box-shadow: 0 0 0 1.5px var(--ring-color, var(--accent)), 0 0 0 3px var(--ring-soft, transparent);
+	}
+	.wave svg { position: relative; z-index: 1; display: block; width: 100%; height: 100%; }
+
+	.keys {
+		position: relative; flex: 1; min-width: 150px; height: 32px; margin-left: 10px; margin-right: 18px;
+		border-radius: 5px; border: 1px solid color-mix(in srgb, var(--card-border) 70%, transparent);
+		background: var(--key-bed); overflow: hidden;
+		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), inset 0 1px 4px var(--shadow-tint);
+	}
+	.key { position: absolute; border-radius: 1.5px; }
+	.key.white { top: 0; bottom: 0; background: var(--key-white); border-right: 1px solid var(--track); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+	.app-window[data-theme="dark"] .key.white { box-shadow: none; }
+	.key.white.lit { top: 1px; box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(0, 0, 0, 0.08); }
+	.key.black { top: 0; height: 62%; background: var(--key-black); z-index: 2; box-shadow: 0 1px 1px rgba(0, 0, 0, 0.25); }
+	.key.black.lit { top: 1px; box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.32); }
+	.key.lit::after {
+		content: ""; position: absolute; left: 1px; right: 1px; bottom: 1px; height: 1px;
+		background: var(--on-accent); opacity: 0.55; pointer-events: none;
+	}
+	.oct-label {
+		position: absolute; left: 50%; bottom: 1px; transform: translateX(-50%);
+		font-size: 7.5px; line-height: 1; color: var(--secondary-text); opacity: 0.78; pointer-events: none; z-index: 1;
+	}
+	.note-disc {
+		position: absolute; display: inline-flex; align-items: center; justify-content: center;
+		background: var(--key-white); border: 1px solid color-mix(in srgb, var(--card-border) 45%, transparent);
+		border-radius: 50%; font-weight: 700; line-height: 1; z-index: 4; white-space: nowrap; pointer-events: none;
+	}
+	.key.white .note-disc { left: 50%; bottom: 2px; width: 14px; height: 14px; transform: translateX(-50%); font-size: 8px; }
+	.key.black .note-disc { left: 50%; top: 50%; width: 11px; height: 11px; transform: translate(-50%, -50%); font-size: 6.5px; }
+	.range-arrow {
+		position: absolute; top: 50%; width: 0; height: 0; transform: translateY(-50%); z-index: 4; pointer-events: none;
+		border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+	}
+	.range-arrow.left { left: 3px; border-right: 6px solid var(--arrow-col); filter: drop-shadow(0 0 4px var(--arrow-glow)); }
+	.range-arrow.right { right: 3px; border-left: 6px solid var(--arrow-col); filter: drop-shadow(0 0 4px var(--arrow-glow)); }
+	.offrange-disc {
+		position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+		width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+		background: var(--key-white); border: 1px solid color-mix(in srgb, var(--card-border) 45%, transparent);
+		font-size: 9.5px; font-weight: 700; z-index: 4; pointer-events: none;
+		box-shadow: 0 0 8px var(--arrow-glow);
+	}
+
+	.meter { flex: none; width: 96px; height: 20px; display: flex; align-items: center; }
+	.meter-track { width: 100%; height: 16px; border-radius: 2px; background: var(--track); overflow: hidden; }
+	.meter-fill { height: 100%; border-radius: 2px; opacity: 0.9; }
+
+	/* ============================== settings overlay ============================== */
+	.settings-overlay {
+		position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+		padding: 16px; background: color-mix(in srgb, var(--border) 55%, transparent);
+	}
+	.settings-panel {
+		width: min(720px, 100%); height: min(660px, 100%);
+		background: var(--card); color: var(--primary-text);
+		border: 1px solid var(--card-border); border-radius: 10px;
+		box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+		display: flex; flex-direction: column; overflow: hidden;
+	}
+	.settings-titlebar {
+		flex: none; height: 38px; padding: 0 18px; display: flex; align-items: center; justify-content: center;
+		font-size: 13px; font-weight: 700; border-bottom: 1px solid var(--card-border);
+	}
+	.settings-body { flex: 1; min-height: 0; display: flex; }
+	.settings-sidebar {
+		flex: none; width: 150px; padding: 10px 8px; overflow-y: auto;
+		border-right: 1px solid var(--card-border);
+		display: flex; flex-direction: column; gap: 2px;
+	}
+	.settings-nav-item {
+		width: 100%; border: 0; background: transparent; color: var(--primary-text);
+		text-align: left; padding: 6px 9px; border-radius: 5px; font-size: 12px; cursor: pointer;
+	}
+	.settings-nav-item:hover { background: var(--scope-tile); }
+	.settings-nav-item.active { background: var(--scope-tile); color: var(--accent); font-weight: 600; }
+	.settings-content { flex: 1; min-width: 0; padding: 18px 22px 12px; overflow-y: auto; }
+	.settings-content h2 { margin: 0 0 5px; font-size: 16px; font-weight: 700; }
+	.settings-expl { margin: 0 0 12px; font-size: 12px; line-height: 1.5; color: var(--secondary-text); }
+
+	.kb-setting { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 11px; }
+	.kb-setting:first-of-type { margin-top: 0; }
+	.kb-setting > label.cap { font-size: 12.5px; color: var(--primary-text); line-height: 18px; }
+	.kb-setting .control-row { display: flex; align-items: center; gap: 10px; height: 32px; }
+	.select-wrap { position: relative; display: inline-flex; align-items: center; }
+	.select-wrap::after {
+		content: ""; position: absolute; right: 9px; top: 50%; width: 5px; height: 5px;
+		border-right: 1.5px solid var(--select-arrow); border-bottom: 1.5px solid var(--select-arrow);
+		transform: translateY(-70%) rotate(45deg); pointer-events: none;
+	}
+	.select {
+		appearance: none; -webkit-appearance: none; height: 28px; padding: 0 26px 0 9px;
+		border-radius: 7px; border: 1px solid var(--select-border); background: var(--select-bg);
+		color: var(--primary-text); font-size: 11.5px; cursor: pointer;
+	}
+	.select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.settings-select { min-width: 210px; width: 240px; }
+	.settings-select.wide { min-width: 260px; width: 300px; }
+	.toggle-line { display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--primary-text); cursor: pointer; user-select: none; }
+	.switch { position: relative; display: inline-flex; width: 34px; height: 18px; flex: none; cursor: pointer; }
+	.switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+	.switch-track {
+		width: 34px; height: 18px; border-radius: 9px; background: var(--track);
+		border: 1px solid var(--button-hairline); position: relative; display: block; transition: background 0.15s;
+	}
+	.switch-track::after {
+		content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+		background: var(--slider-thumb); border: 1px solid var(--slider-thumb-border); transition: transform 0.15s;
+	}
+	.switch input:checked + .switch-track { background: var(--accent); border-color: var(--accent); }
+	.switch input:checked + .switch-track::after { transform: translateX(16px); }
+	.switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+	.slider {
+		appearance: none; -webkit-appearance: none; height: 4px; border-radius: 2px; outline: none; margin: 0;
+		width: 220px; background: var(--track); cursor: pointer;
+	}
+	.slider.filled {
+		background: linear-gradient(to right, var(--slider-fill) 0%, var(--slider-fill) var(--pct, 0%), var(--track) var(--pct, 0%), var(--track) 100%);
+	}
+	.slider::-webkit-slider-thumb {
+		appearance: none; -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%;
+		background: var(--slider-thumb); border: 1px solid var(--slider-thumb-border);
+		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22); margin-top: -4.5px;
+	}
+	.slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: transparent; }
+	.value-box {
+		flex: none; min-width: 58px; height: 26px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: flex-end;
+		border: 1px solid var(--select-border); border-radius: 6px; background: var(--select-bg);
+		font-size: 11px; color: var(--primary-text); font-variant-numeric: tabular-nums;
+	}
+	.settings-hint { margin: 14px 0 0; font-size: 11px; line-height: 1.5; color: var(--secondary-text); max-width: 430px; }
+	.other-page { padding-top: 4px; }
+	.other-page p { font-size: 12px; line-height: 1.65; color: var(--secondary-text); max-width: 360px; }
+	.settings-footer {
+		flex: none; min-height: 48px; padding: 8px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+		border-top: 1px solid var(--card-border);
+	}
+	.settings-footer-note { font-size: 10.5px; color: var(--secondary-text); line-height: 1.4; }
+
+	.toast {
+		position: absolute; left: 50%; bottom: 18px; transform: translate(-50%, 8px);
+		background: var(--card); color: var(--primary-text); border: 1px solid var(--card-border);
+		border-radius: 8px; padding: 7px 13px; font-size: 11.5px;
+		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.30); opacity: 0; pointer-events: none;
+		transition: opacity 0.18s ease, transform 0.18s ease; z-index: 60; max-width: 80%; text-align: center;
+	}
+	.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+	/* ============================== inspector (prototype only) ============================== */
+	.inspector {
+		flex: 0 0 286px; width: 286px; background: #11141a; border-left: 1px solid #232934;
+		color: #aab3c2; font-size: 12px; overflow-y: auto; padding: 14px 14px 26px;
+	}
+	.inspector-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+	.inspector-title { font-size: 13px; font-weight: 700; color: #e7edf6; letter-spacing: 0.02em; }
+	.side-btn {
+		border: 1px solid #2b3340; background: #171c24; color: #9aa5b5;
+		border-radius: 6px; font-size: 10.5px; padding: 4px 8px; cursor: pointer;
+	}
+	.side-btn:hover { color: #e6eefb; border-color: #3d4a5e; }
+	.inspector-note { margin: 6px 0 10px; font-size: 10.5px; line-height: 1.55; color: #6c788a; }
+	.ctrl { margin-top: 12px; }
+	.ctrl-label {
+		font-size: 10px; font-weight: 700; letter-spacing: 0.07em; color: #7a8597;
+		margin-bottom: 5px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+	}
+	.ctrl-label small { font-weight: 400; letter-spacing: 0; color: #5d6879; font-size: 9.5px; }
+	.ctrl-seg { display: flex; background: #161a21; border: 1px solid #262d38; border-radius: 7px; padding: 2px; gap: 2px; flex-wrap: wrap; }
+	.ctrl-seg button {
+		flex: 1 1 46%; min-width: 0; border: 0; background: transparent; color: #8b96a8;
+		font: inherit; font-size: 10.5px; padding: 5px 3px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+	}
+	.ctrl-seg button:hover { color: #d7dfec; }
+	.ctrl-seg button.active { background: #253246; color: #e8f2ff; box-shadow: inset 0 0 0 1px #364862; }
+	.ctrl-row { display: flex; align-items: center; gap: 8px; }
+	.switch-dark { position: relative; display: inline-flex; width: 34px; height: 18px; flex: none; cursor: pointer; }
+	.switch-dark input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+	.switch-dark .switch-track { background: #1a1f27; border-color: #2b3340; }
+	.switch-dark .switch-track::after { background: #7c8799; border-color: #11141a; }
+	.switch-dark input:checked + .switch-track { background: #2d5c9c; border-color: #3e73bc; }
+	.switch-dark input:checked + .switch-track::after { background: #e8f2ff; transform: translateX(16px); }
+	.inspector .btn {
+		background: #171c24; color: #d6deec; border-color: #2b3340; box-shadow: none; width: 100%;
+		margin-top: 8px; height: 28px; font-size: 11px;
+	}
+	.inspector .btn:hover { border-color: #4a5b75; }
+	.palette-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 8px; }
+	.swatch {
+		position: relative; height: 22px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.18);
+		cursor: default; font-size: 7.5px; color: rgba(255, 255, 255, 0.82); display: flex; align-items: flex-end; justify-content: flex-end;
+		padding: 0 2px 1px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+	}
+	.swatch.used { outline: 1.5px solid #e8f2ff; outline-offset: 1px; }
+	.mapping-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+	.mapping-item { display: flex; align-items: center; gap: 6px; font-size: 10px; color: #9aa5b5; }
+	.mapping-dot { flex: none; width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.2); }
+	.mapping-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.mapping-slot { color: #6c788a; font-variant-numeric: tabular-nums; }
+	.inspector-foot { margin-top: 16px; padding-top: 11px; border-top: 1px solid #202733; font-size: 10px; line-height: 1.65; color: #5e6a7c; }
+	.inspector-foot code { color: #8f9cb0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.5px; }
+	.inspector.hidden { display: none; }
+	.inspector-show {
+		position: fixed; right: 18px; top: 18px; z-index: 80;
+		border: 1px solid #2b3340; background: #171c24; color: #dfe7f4;
+		border-radius: 8px; padding: 6px 11px; font-size: 11.5px; cursor: pointer;
+		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+	}
+	.inspector-show:hover { border-color: #4a5b75; }
+
+	@media (max-width: 1120px) {
+		.inspector { position: fixed; right: 0; top: 0; bottom: 0; z-index: 90; box-shadow: -16px 0 36px rgba(0, 0, 0, 0.48); }
+	}
+	@media (max-width: 760px) {
+		.stage { padding: 8px; }
+		.workspace { padding: 8px 9px 10px; gap: 8px; }
+		.settings-content { padding: 14px 14px 10px; }
+		.settings-sidebar { width: 118px; }
+		.settings-select, .settings-select.wide { min-width: 0; width: 100%; }
+		.kb-head .btn { display: none; }
+	}
+</style>
+</head>
+<body>
+<div class="prototype-layout">
+	<main class="stage">
+		<div class="app-window" id="appWindow" data-theme="dark" data-lang="zh" data-color-mode="track" data-contrast="on">
+			<header class="topbar">
+				<div class="brand">
+					<span class="brand-mark" aria-hidden="true">VV</span>
+					<span>VGMToybox</span>
+					<span class="brand-sep">·</span>
+					<span class="brand-crumb" id="crumb"></span>
+				</div>
+				<div class="top-actions">
+					<button class="top-btn" id="openSettings" type="button"></button>
+					<button class="top-btn" id="toggleTheme" type="button"></button>
+					<button class="top-btn" id="toggleLang" type="button"></button>
+				</div>
+			</header>
+
+			<div class="workspace">
+				<section class="card song-info" aria-label="Song info">
+					<div class="song-title" id="songTitle"></div>
+					<div class="song-meta" id="songMeta"></div>
+				</section>
+
+				<section class="card chips-card" aria-label="Sound chips">
+					<span class="chips-head" id="chipsTitle"></span>
+					<div class="chips-list" id="chipsList"></div>
+				</section>
+
+				<section class="card content-card" aria-label="Keyboard view">
+					<div class="kb-head">
+						<h1 class="kb-title" id="kbTitle"></h1>
+						<div class="shift-strip" aria-hidden="true">
+							<button class="shift-btn" type="button" title="◀">◀</button>
+							<button class="shift-btn" type="button" title="▶">▶</button>
+							<span class="shift-note" id="shiftNote">C2</span>
+						</div>
+						<div class="kb-head-actions">
+							<button class="btn" id="exportBtn" type="button"></button>
+						</div>
+					</div>
+					<div class="kb-scroll" id="kbScroll">
+						<div id="kbBody"></div>
+					</div>
+				</section>
+			</div>
+
+			<!-- Settings overlay mock: only the Keyboard page is functional. -->
+			<div class="settings-overlay" id="settingsOverlay" hidden>
+				<div class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+					<div class="settings-titlebar"><span id="settingsTitle"></span></div>
+					<div class="settings-body">
+						<nav class="settings-sidebar" id="settingsSidebar" aria-label="Settings pages"></nav>
+						<div class="settings-content">
+							<div id="pageKeyboard">
+								<h2 id="settingsKeyboardTitle"></h2>
+								<p class="settings-expl" id="settingsKeyboardExpl"></p>
+
+								<div class="kb-setting">
+									<label class="cap" for="setStartNote" id="lblStartNote"></label>
+									<div class="control-row">
+										<span class="select-wrap"><select class="select settings-select" id="setStartNote"></select></span>
+									</div>
+								</div>
+
+								<div class="kb-setting">
+									<span class="cap" id="lblRangeHints"></span>
+									<div class="control-row">
+										<label class="toggle-line">
+											<span class="switch"><input type="checkbox" id="setRangeHints" checked><span class="switch-track"></span></span>
+											<span id="lblRangeHintsOn"></span>
+										</label>
+									</div>
+								</div>
+
+								<div class="kb-setting">
+									<label class="cap" for="setNoteHold" id="lblNoteHold"></label>
+									<div class="control-row">
+										<input class="slider filled" type="range" id="setNoteHold" min="0" max="500" step="10" value="120">
+										<span class="value-box" id="setNoteHoldValue">120 ms</span>
+									</div>
+								</div>
+
+								<div class="kb-setting">
+									<label class="cap" for="setMiddleC" id="lblMiddleC"></label>
+									<div class="control-row">
+										<span class="select-wrap"><select class="select settings-select" id="setMiddleC"></select></span>
+									</div>
+								</div>
+
+								<div class="kb-setting" data-setting="keyboard.colorMode">
+									<label class="cap" for="setKeyboardColor" id="lblKeyboardColor"></label>
+									<div class="control-row">
+										<span class="select-wrap" id="keyboardColorWrap"><select class="select settings-select wide" id="setKeyboardColor" title=""></select></span>
+									</div>
+								</div>
+
+								<div class="kb-setting">
+									<label class="cap" for="setRefresh" id="lblRefresh"></label>
+									<div class="control-row">
+										<input class="slider filled" type="range" id="setRefresh" min="10" max="60" step="1" value="15">
+										<span class="value-box" id="setRefreshValue">15 Hz</span>
+									</div>
+								</div>
+
+								<p class="settings-hint" id="settingsKeyboardHint"></p>
+							</div>
+
+							<div id="pageOther" class="other-page" hidden>
+								<h2 id="otherPageTitle"></h2>
+								<p id="otherPageBody"></p>
+							</div>
+						</div>
+					</div>
+					<div class="settings-footer">
+						<span class="settings-footer-note" id="settingsFooterNote"></span>
+						<button class="btn" id="settingsClose" type="button"></button>
+					</div>
+				</div>
+			</div>
+
+			<div class="toast" id="toast" role="status" aria-live="polite"></div>
+			<pre id="protoState" hidden></pre>
+		</div>
+	</main>
+
+	<aside class="inspector" id="inspector" aria-label="原型控制面板">
+		<div class="inspector-head">
+			<span class="inspector-title" id="inspectorTitle"></span>
+			<button class="side-btn" id="inspectorHide" type="button"></button>
+		</div>
+		<div class="inspector-note" id="inspectorNote"></div>
+		<div id="inspectorBody"></div>
+		<div class="inspector-foot" id="inspectorFoot"></div>
+	</aside>
+	<button class="inspector-show" id="inspectorShow" type="button" hidden></button>
+</div>
+
+<script>
+(function () {
+	'use strict';
+
+	// ======================================================================
+	// Palettes: values match plugin/Source/ui/Theme.cpp (both themes).
+	// channelColors[32] is shared by the oscilloscope and the keyboard:
+	// 0..6 are ChannelFamily pulse/triangle/saw/noise/fm/wavetable/pcm;
+	// single uses 0; chip/track cycle index % 32.
+	// ======================================================================
+	const CHANNEL_LIGHT_32 = [
+		'#1d6fe8', '#1e9a62', '#9a7b00', '#d23f57', '#7a57e8', '#0e8a9e', '#c25b1a',
+		'#833e21', '#1d9a67', '#9529a3', '#76891a', '#255f93', '#ab2142', '#218326',
+		'#481d9a', '#a37629', '#1a8981', '#93257b', '#65ab21', '#213483', '#9a291d',
+		'#29a358', '#651a89', '#938f25', '#2187ab', '#83214c', '#319a1d', '#3929a3',
+		'#894a1a', '#259374', '#ab21aa', '#658321'
+	];
+	const CHANNEL_DARK_32 = [
+		'#61afef', '#98c379', '#e5c07b', '#e06c75', '#c678dd', '#56b6c2', '#d19a66',
+		'#de9e54', '#5fe7cf', '#e576d8', '#a7e44e', '#658ae2', '#ea7172', '#54de7b',
+		'#ae5fe7', '#e5d676', '#4ecce4', '#e265a9', '#90ea71', '#5854de', '#e78c5f',
+		'#76e5bb', '#d74ee4', '#c8e265', '#71aeea', '#de5471', '#5fe76a', '#9f76e5',
+		'#e4b14e', '#65e2dc', '#ea71cc', '#94de54'
+	];
+
+	const PALETTES = {
+		light: {
+			windowTop: '#f9f9fc', windowBottom: '#ecedf2',
+			card: '#ffffff', cardBorder: '#e6e6ec', primaryText: '#1d1d1f', secondaryText: '#74747a',
+			accent: '#0a84ff', onAccent: '#ffffff', track: '#dcdce2',
+			keyBed: '#d9d9e2', keyWhite: '#ffffff', keyBlack: '#4b4b54',
+			channelColors: CHANNEL_LIGHT_32
+		},
+		dark: {
+			windowTop: '#262a32', windowBottom: '#1a1e24',
+			card: '#2c313a', cardBorder: '#3e4451', primaryText: '#abb2bf', secondaryText: '#7f848e',
+			accent: '#61afef', onAccent: '#1b1f26', track: '#3e4451',
+			keyBed: '#1f242c', keyWhite: '#39404b', keyBlack: '#737b89',
+			channelColors: CHANNEL_DARK_32
+		}
+	};
+
+	// ======================================================================
+	// i18n — product text follows plugin/assets/i18n; prototype-only chrome
+	// lives in the inspector strings below.
+	// ======================================================================
+	const I18N = {
+		zh: {
+			crumb: '视图 / 键盘',
+			settings: '设置…', toLight: '浅色', toDark: '深色', langTo: 'English',
+			songTitle: '示例曲目：键盘配色演示',
+			songMeta: 'System: NES · 作者: Prototype · demo.nsf · 10 行 / 3 芯片',
+			chipsTitle: '声音芯片', chipsHint: '3 个芯片 · 10 个通道',
+			kbTitle: '键盘', exportBtn: '导出波表快照',
+			groupCount: 'ch',
+			settingsTitle: '设置', settingsClose: '关闭',
+			settingsFooter: '修改即时保存；关闭后返回键盘。',
+			pageAppearance: '外观', pageGeneral: '通用', pageLanguage: '语言', pageMidi: 'MIDI',
+			pageNes: 'NES', pageVgm: 'VGM', pageKeyboard: '键盘', pageOscilloscope: '示波器',
+			pageFm: 'FM', pageExport: '导出', pageAudio: '音频',
+			keyboardExpl: '键盘视图画什么。八度范围随窗口宽度自动调整；箭头则是一项选择。',
+			startNote: '起始音', startAuto: '跟随歌曲',
+			rangeHints: '超出音域的提示', rangeHintsOn: '音符超出可见键位时显示箭头',
+			noteHold: '音符熄灭延迟', middleC: '中央 C 记作',
+			keyboardColor: '键盘配色',
+			keyboardColorTooltip: '波形/采样窗口、按下的琴键与响度条使用的颜色（模式与示波器一致）。',
+			colorFamily: '按通道类型', colorChip: '按芯片', colorSingle: '单色', colorTrack: '每个通道独立颜色',
+			refreshHz: '键盘刷新率', refreshHzTooltip: '键盘与混音器视图每秒重绘的次数。越高越流畅，GPU 开销也越大；15 是默认值，对琴键和电平条已经够用。',
+			waveHintWave: '拖到波表合成器（如 Serum、Vital 等）导入；拖到文件夹则保存波表快照',
+			waveHintSample: '拖到采样器导入；拖到文件夹则保存采样快照',
+			rangeHintsHint: '窗口越窄，显示的八度越少。当某个通道演奏的音符落在可见范围之外时，键盘边缘会出现一个箭头。关掉它可以让那一行更干净。',
+			otherPageTitle: '其它设置页',
+			otherPageBody: '此原型只实现键盘设置页；其它页面在正式界面中保持不变。',
+			exportToast: '原型：导出未实现',
+			settingsToast: '打开键盘设置页',
+			proto: {
+				title: '原型控制',
+				hide: '收起',
+				show: '原型控制',
+				note: '仅用于演示外部状态，不属于正式界面。原型不发声，波形为确定性示意。点右上角「设置…」可打开键盘设置页并切换「键盘配色」；鼠标悬停波形窗可看通道色悬停环。',
+				theme: '界面主题', light: '浅色', dark: '深色',
+				lang: '界面语言', zh: '中文', en: 'English',
+				mode: '键盘配色（keyboard.colorMode）',
+				contrast: '对比度校正（仅演示）',
+				contrastNote: '关 = 直接使用 32 色原色；开 = 按底色的 WCAG 下限做最小混合（正式产品始终开启）。',
+				openSettings: '打开键盘设置页…',
+				palette: '主题 32 色（与示波器共用）',
+				mapping: '当前解析（颜色槽位）',
+				foot: '配色与示波器的槽位映射一致：family 0–6、chip 芯片条目、single 0、track 轨道号，均对 32 取模回绕。模式与对比度校正写入 <code>#protoState</code> 供自动化检查。URL 参数：<code>?theme=light|dark</code> · <code>?lang=zh|en</code> · <code>?color=family|chip|single|track</code> · <code>?settings=keyboard</code> · <code>?contrast=off</code> · <code>?hints=off</code>。'
+			}
+		},
+		en: {
+			crumb: 'View / Keyboard',
+			settings: 'Settings…', toLight: 'Light', toDark: 'Dark', langTo: '中文',
+			songTitle: 'Demo song: keyboard colours',
+			songMeta: 'System: NES · Author: Prototype · demo.nsf · 10 rows / 3 chips',
+			chipsTitle: 'Sound chips', chipsHint: '3 chips · 10 channels',
+			kbTitle: 'Keyboard', exportBtn: 'Export snapshot',
+			groupCount: 'ch',
+			settingsTitle: 'Settings', settingsClose: 'Close',
+			settingsFooter: 'Changes are saved as you go; close to return to the keyboard.',
+			pageAppearance: 'Appearance', pageGeneral: 'General', pageLanguage: 'Language', pageMidi: 'MIDI',
+			pageNes: 'NES', pageVgm: 'VGM', pageKeyboard: 'Keyboard', pageOscilloscope: 'Oscilloscope',
+			pageFm: 'FM', pageExport: 'Export', pageAudio: 'Audio',
+			keyboardExpl: 'What the keyboard draws. The octave range follows the window width; the arrow is a choice.',
+			startNote: 'Lowest key', startAuto: 'Follow the song',
+			rangeHints: 'Out-of-range notes', rangeHintsOn: 'Show an arrow when a note is outside the keys',
+			noteHold: 'Note-off delay', middleC: 'Middle C is',
+			keyboardColor: 'Keyboard colours',
+			keyboardColorTooltip: 'Colours for the waveform window, lit keys and level meter (same modes as the oscilloscope).',
+			colorFamily: 'By channel type', colorChip: 'By chip', colorSingle: 'Single colour', colorTrack: 'One colour per channel',
+			refreshHz: 'Keyboard refresh rate', refreshHzTooltip: 'How many times a second the keyboard and mixer views redraw. Higher is smoother and costs more GPU; 15 is the default and enough for the keys and the meters.',
+			waveHintWave: 'Drag into a wavetable synth (Serum, Vital, ...) to load it; drop it on a folder to save the snapshot',
+			waveHintSample: 'Drag into a sampler to load it; drop it on a folder to save the sample',
+			rangeHintsHint: 'A narrow window shows fewer octaves. When a channel plays a note outside them, the edge of its keyboard carries an arrow saying so. Turn this off for a quieter row.',
+			otherPageTitle: 'Other settings pages',
+			otherPageBody: 'This prototype only implements the Keyboard settings page; the other pages stay as they are in the product.',
+			exportToast: 'Prototype: export is not wired up',
+			settingsToast: 'Opened the Keyboard settings page',
+			proto: {
+				title: 'Prototype controls',
+				hide: 'Hide',
+				show: 'Prototype controls',
+				note: 'Demo-only controls, not part of the product. The prototype makes no sound; waveforms are deterministic shapes. Open Settings to switch “Keyboard colours”; hover a waveform window to see the channel-coloured hover ring.',
+				theme: 'Theme', light: 'Light', dark: 'Dark',
+				lang: 'Language', zh: '中文', en: 'English',
+				mode: 'Keyboard colours (keyboard.colorMode)',
+				contrast: 'Contrast correction (demo only)',
+				contrastNote: 'Off = raw 32 palette colours; On = minimal blend to the WCAG floor for the surface (the product always applies it).',
+				openSettings: 'Open Keyboard settings…',
+				palette: 'Theme 32 colours (shared with oscilloscope)',
+				mapping: 'Resolved slots (colour index)',
+				foot: 'Slot logic matches the oscilloscope: family 0–6, chip card entry, single 0, track index, all wrapping modulo 32. Mode and contrast state are mirrored in <code>#protoState</code> for automated checks. URL params: <code>?theme=light|dark</code> · <code>?lang=zh|en</code> · <code>?color=family|chip|single|track</code> · <code>?settings=keyboard</code> · <code>?contrast=off</code> · <code>?hints=off</code>.'
+			}
+		}
+	};
+
+	const SETTINGS_PAGES = [
+		'appearance', 'general', 'language', 'midi', 'nes', 'vgm', 'keyboard',
+		'oscilloscope', 'fm', 'export', 'audio'
+	];
+	const SETTINGS_LABEL_KEY = {
+		appearance: 'pageAppearance', general: 'pageGeneral', language: 'pageLanguage', midi: 'pageMidi',
+		nes: 'pageNes', vgm: 'pageVgm', keyboard: 'pageKeyboard', oscilloscope: 'pageOscilloscope',
+		fm: 'pageFm', export: 'pageExport', audio: 'pageAudio'
+	};
+
+	const ICONS = {
+		pulse: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 43 H14 V19 H29 V43 H43 V19 H58"/></svg>',
+		triangle: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 43 L19 19 L32 43 L45 19 L58 43"/></svg>',
+		saw: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 43 L6 19 L23 43 L23 19 L40 43 L40 19 L57 43"/></svg>',
+		noise: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 34 L10 25 L14 39 L18 18 L22 30 L26 22 L30 45 L34 27 L38 36 L42 16 L46 31 L50 23 L54 40 L58 28"/></svg>',
+		fm: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22 C9 8 13 30 17 20 C21 11 25 27 29 20 C33 13 37 25 41 19 C45 13 48 25 52 16 C54 12 56 11 58 14"/><path d="M6 46 C14 39 22 52 31 45 C39 38 47 52 58 42" opacity="0.72"/></svg>',
+		pcm: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 43 H13 V34 H20 V22 H27 V28 H34 V42 H41 V31 H48 V18 H57"/><g fill="currentColor"><circle cx="13" cy="43" r="2.2"/><circle cx="20" cy="34" r="2.2"/><circle cx="27" cy="22" r="2.2"/><circle cx="34" cy="28" r="2.2"/><circle cx="41" cy="42" r="2.2"/><circle cx="48" cy="31" r="2.2"/><circle cx="57" cy="18" r="2.2"/></g></svg>',
+		wavetable: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15 H49 M7 31 H49 M7 47 H49" opacity="0.28" stroke-width="1.7"/><path d="M7 15 C13 15 13 7 20 7 S27 23 34 15 S42 8 49 15"/><path d="M7 31 L15 24 L23 38 L31 27 L39 35 L49 31"/><path d="M7 47 C13 38 19 56 25 47 S37 38 43 47 S47 51 49 47"/></svg>'
+	};
+	const FAMILY_SLOT = { pulse: 0, triangle: 1, saw: 2, noise: 3, fm: 4, wavetable: 5, pcm: 6 };
+
+	// 10 representative rows: three chips, six channel families, active + quiet + off-range.
+	const ROWS = [
+		{ group: '2A03', chipIndex: 0, name: 'Pulse 1', family: 'pulse', waveKind: 'pulse', duty: 0.25, note: 60, trackIndex: 0, active: true, volume: 0.86 },
+		{ group: '2A03', chipIndex: 0, name: 'Pulse 2', family: 'pulse', waveKind: 'pulse', duty: 0.5, note: 64, trackIndex: 1, active: true, volume: 0.64 },
+		{ group: '2A03', chipIndex: 0, name: 'Triangle', family: 'triangle', waveKind: 'triangle', note: 67, trackIndex: 2, active: true, volume: 0.78 },
+		{ group: '2A03', chipIndex: 0, name: 'Noise', family: 'noise', waveKind: 'noise', note: -1, trackIndex: 3, active: false, volume: 0 },
+		{ group: '2A03', chipIndex: 0, name: 'DMC', family: 'pcm', waveKind: 'sample', note: 62, trackIndex: 4, active: true, volume: 0.55 },
+		{ group: 'VRC6', chipIndex: 1, name: 'Pulse 1', family: 'pulse', waveKind: 'pulse', duty: 0.125, note: 72, trackIndex: 5, active: true, volume: 0.92 },
+		{ group: 'VRC6', chipIndex: 1, name: 'Pulse 2', family: 'pulse', waveKind: 'pulse', duty: 0.5, note: 76, trackIndex: 6, active: true, volume: 0.5 },
+		{ group: 'VRC6', chipIndex: 1, name: 'Saw', family: 'saw', waveKind: 'saw', note: 96, trackIndex: 7, active: true, volume: 0.7 },
+		{ group: 'VRC7', chipIndex: 2, name: 'FM 1', family: 'fm', waveKind: 'fm', note: 67, trackIndex: 8, active: true, volume: 0.6 },
+		{ group: 'VRC7', chipIndex: 2, name: 'FM 2', family: 'fm', waveKind: 'fm', note: 71, trackIndex: 9, active: true, volume: 0.45 }
+	];
+
+	const BASE_NOTE = 48;		// C2 in the default "middle C = C3" naming
+	const WHITE_KEYS = 28;
+	const LAST_NOTE = BASE_NOTE + 47;	// B5
+	const WHITE_OFFSETS = [0, 2, 4, 5, 7, 9, 11];
+	const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+	const state = {
+		theme: 'dark',
+		lang: 'zh',
+		colorMode: 'track',
+		contrast: true,
+		rangeHints: true,
+		settingsOpen: false,
+		settingsPage: 'keyboard',
+		startNote: -1,
+		noteHold: 120,
+		middleC: 3,
+		refreshHz: 15,
+		muted: new Set(),
+		soloed: new Set()
+	};
+
+	function t(key) { return I18N[state.lang][key]; }
+	function p(key) { return I18N[state.lang].proto[key]; }
+	function palette() { return PALETTES[state.theme]; }
+
+	// ======================================================================
+	// Colour maths (mirrors theme::contrastRatio / theme::readableColor).
+	// ======================================================================
+	function parseHex(hex) {
+		const v = parseInt(hex.replace('#', ''), 16);
+		return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+	}
+	function toHex(rgb) {
+		return '#' + rgb.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+	}
+	function rgbString(hex, alpha) {
+		const [r, g, b] = parseHex(hex);
+		return alpha === undefined ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
+	}
+	function channel(value) {
+		const s = value / 255;
+		return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+	}
+	function luminance(hex) {
+		const [r, g, b] = parseHex(hex);
+		return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+	}
+	function contrast(a, b) {
+		const la = luminance(a), lb = luminance(b);
+		return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+	}
+	function mixRgb(baseHex, targetHex, amount) {
+		const a = parseHex(baseHex), b = parseHex(targetHex);
+		return toHex(a.map((v, i) => v + (b[i] - v) * amount));
+	}
+	function composite(baseHex, backgroundHex, alpha) {
+		return mixRgb(backgroundHex, baseHex, alpha);
+	}
+	function darker(hex, amount) {
+		// The prototype's approximation of juce::Colour::darker(amount).
+		const rgb = parseHex(hex).map((v) => v * (1 - amount));
+		return toHex(rgb);
+	}
+	function readableColor(base, background, minRatio, alpha) {
+		if (!state.contrast) { return base; }
+		alpha = alpha === undefined ? 1.0 : alpha;
+		const effective = (c) => composite(c, background, alpha);
+		if (contrast(effective(base), background) >= minRatio) { return base; }
+		const candidates = [palette().primaryText, palette().onAccent];
+		let target = candidates[0];
+		let best = contrast(effective(target), background);
+		for (let i = 1; i < candidates.length; i++) {
+			const ratio = contrast(effective(candidates[i]), background);
+			if (ratio > best) { best = ratio; target = candidates[i]; }
+		}
+		let lo = 0, hi = 1;
+		for (let i = 0; i < 24; i++) {
+			const mid = (lo + hi) / 2;
+			if (contrast(effective(mixRgb(base, target, mid)), background) >= minRatio) { hi = mid; }
+			else { lo = mid; }
+		}
+		return mixRgb(base, target, hi);
+	}
+
+	// ======================================================================
+	// Slot resolution (mirrors playback::channelColorSlot).
+	// ======================================================================
+	function wrapSlot(value) {
+		const slot = value % 32;
+		return slot < 0 ? slot + 32 : slot;
+	}
+	function slotForRow(row) {
+		switch (state.colorMode) {
+			case 'family': return FAMILY_SLOT[row.family];
+			case 'chip': return wrapSlot(row.chipIndex);
+			case 'single': return 0;
+			case 'track': return wrapSlot(row.trackIndex);
+		}
+		return 0;
+	}
+	function noteName(note) {
+		if (note < 0) { return '-'; }
+		const shift = 5 - state.middleC;
+		return NOTE_NAMES[note % 12] + (Math.floor(note / 12) - shift);
+	}
+
+	// Deterministic pseudo random for waveform shapes.
+	function seeded(seed) {
+		let s = seed >>> 0;
+		return function () {
+			s = (s * 1664525 + 1013904223) >>> 0;
+			return s / 4294967296;
+		};
+	}
+
+	// ======================================================================
+	// Waveform shapes for the 88x26 window.
+	// ======================================================================
+	function waveShape(row) {
+		const x0 = 4, x1 = 84, yTop = 5, yBot = 21;
+		const width = x1 - x0;
+		const pts = [];
+		if (row.waveKind === 'pulse') {
+			const highEnd = x0 + width * row.duty;
+			return { type: 'stroke', d: `M${x0} ${yTop} H${highEnd.toFixed(1)} V${yBot} H${x1}` };
+		}
+		if (row.waveKind === 'triangle') {
+			const n = 24;
+			for (let i = 0; i <= n; i++) {
+				const t01 = i / n;
+				const level = t01 < 0.5 ? t01 * 2 : (1 - t01) * 2;
+				const y = yBot - level * (yBot - yTop);
+				const x = x0 + width * t01;
+				pts.push([x, y]);
+			}
+		} else if (row.waveKind === 'saw') {
+			const n = 16;
+			for (let i = 0; i <= n; i++) {
+				const t01 = i / n;
+				const y = yBot - t01 * (yBot - yTop);
+				const x = x0 + width * t01;
+				pts.push([x, y]);
+			}
+		} else if (row.waveKind === 'noise') {
+			const rnd = seeded(1337);
+			const n = 26;
+			for (let i = 0; i <= n; i++) {
+				const level = rnd();
+				const y = yBot - level * (yBot - yTop);
+				const x = x0 + width * (i / n);
+				pts.push([x, y]);
+			}
+		} else if (row.waveKind === 'fm') {
+			const n = 48;
+			for (let i = 0; i <= n; i++) {
+				const t01 = i / n;
+				const env = Math.exp(-t01 * (row.name.endsWith('1') ? 3.2 : 4.2));
+				const y = (yBot + yTop) / 2 + Math.sin(t01 * Math.PI * 2 * 4 + row.trackIndex) * (yBot - yTop) * 0.46 * env;
+				pts.push([x0 + width * t01, y]);
+			}
+		} else {
+			// Sample ribbon: a column per slice between its quietest and loudest point.
+			const rnd = seeded(99 + row.trackIndex);
+			const cols = 26;
+			const top = [], bottom = [];
+			for (let i = 0; i < cols; i++) {
+				const t01 = i / (cols - 1);
+				const env = Math.pow(1 - t01, 1.35) * 0.9 + 0.08;
+				const centre = 13 + (rnd() - 0.5) * 3.0;
+				const half = (2 + rnd() * 7.5) * env;
+				const x = x0 + (width * i) / (cols - 1);
+				top.push([x, Math.max(yTop - 1, centre - half)]);
+				bottom.push([x, Math.min(yBot + 1, centre + half)]);
+			}
+			let d = 'M' + top.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L');
+			d += ' L' + bottom.slice().reverse().map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L') + ' Z';
+			return { type: 'fill', d };
+		}
+		return { type: 'stroke', d: 'M' + pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L') };
+	}
+
+	function buildWaveSvg(row, raw) {
+		const P = palette();
+		const waveBg = darker(P.card, 0.05);
+		const activeColor = readableColor(raw, waveBg, 3.0, 0.9);
+		const color = row.active ? activeColor : raw;
+		const opacity = row.active ? 0.9 : 0.35;
+		const shape = waveShape(row);
+		const attrs = shape.type === 'fill'
+			? `d="${shape.d}" fill="${color}" fill-opacity="${opacity}"`
+			: `d="${shape.d}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"`;
+		return `<svg viewBox="0 0 88 26" aria-hidden="true"><path ${attrs}/></svg>`;
+	}
+
+	// ======================================================================
+	// Keyboard strip (4 octaves, C2..B5 with the default middle C = C3).
+	// ======================================================================
+	function isBlackNote(note) {
+		return [1, 3, 6, 8, 10].includes(((note % 12) + 12) % 12);
+	}
+	function noteToKeyInfo(note) {
+		// Returns the white-key index used for layout and whether the key is a black key.
+		const semis = note - BASE_NOTE;
+		const octave = Math.floor(semis / 12);
+		const pc = ((semis % 12) + 12) % 12;
+		if (pc === 0) { return { black: false, whiteIndex: octave * 7 }; }
+		if (pc === 2) { return { black: false, whiteIndex: octave * 7 + 1 }; }
+		if (pc === 4) { return { black: false, whiteIndex: octave * 7 + 2 }; }
+		if (pc === 5) { return { black: false, whiteIndex: octave * 7 + 3 }; }
+		if (pc === 7) { return { black: false, whiteIndex: octave * 7 + 4 }; }
+		if (pc === 9) { return { black: false, whiteIndex: octave * 7 + 5 }; }
+		if (pc === 11) { return { black: false, whiteIndex: octave * 7 + 6 }; }
+		const previousWhite = { 1: 0, 3: 1, 6: 3, 8: 4, 10: 5 }[pc];
+		return { black: true, whiteIndex: octave * 7 + previousWhite };
+	}
+
+	function buildKeyboardHtml(row, raw) {
+		const P = palette();
+		const litWhite = readableColor(raw, P.keyWhite, 3.0, 1.0);
+		const litBlack = readableColor(darker(raw, 0.22), P.keyBlack, 3.0, 1.0);
+		const noteText = readableColor(raw, P.keyWhite, 4.5, 1.0);
+		const arrow = readableColor(raw, P.keyWhite, 3.0, 0.9);
+		const arrowSoft = rgbString(arrow, 0.30);
+		const whiteW = 100 / WHITE_KEYS;
+		const blackW = whiteW * 0.62;
+		const note = row.active ? row.note : -1;
+		const inRange = note >= BASE_NOTE && note <= LAST_NOTE;
+		const offRange = note >= 0 && !inRange;
+		let html = '<div class="keys" style="--arrow-col:' + rgbString(arrow, 0.9) + ';--arrow-glow:' + arrowSoft + '">';
+
+		// White keys.
+		for (let k = 0; k < WHITE_KEYS; k++) {
+			const keyNote = BASE_NOTE + Math.floor(k / 7) * 12 + WHITE_OFFSETS[k % 7];
+			const isLit = inRange && note === keyNote;
+			const left = (k * whiteW).toFixed(3);
+			const width = whiteW.toFixed(3);
+			let content = '';
+			if (isLit) {
+				content += `<span class="note-disc" style="color:${noteText}">${noteName(keyNote)}</span>`;
+			} else if (keyNote % 12 === 0 && !(inRange && note === keyNote)) {
+				content += `<span class="oct-label">${noteName(keyNote)}</span>`;
+			}
+			html += `<div class="key white${isLit ? ' lit' : ''}" data-note="${keyNote}" style="left:${left}%;width:${width}%;${isLit ? 'background:' + litWhite + ';' : ''}">${content}</div>`;
+		}
+		// Black keys.
+		for (let k = 0; k < WHITE_KEYS; k++) {
+			const pc = k % 7;
+			if (pc === 2 || pc === 6) { continue; }
+			const keyNote = BASE_NOTE + Math.floor(k / 7) * 12 + WHITE_OFFSETS[pc] + 1;
+			const isLit = inRange && note === keyNote;
+			const left = ((k + 1) * whiteW - blackW / 2).toFixed(3);
+			const width = blackW.toFixed(3);
+			let content = '';
+			if (isLit) {
+				content += `<span class="note-disc" style="color:${noteText}">${noteName(keyNote)}</span>`;
+			}
+			html += `<div class="key black${isLit ? ' lit' : ''}" data-note="${keyNote}" style="left:${left}%;width:${width}%;${isLit ? 'background:' + litBlack + ';' : ''}">${content}</div>`;
+		}
+		// Off-range arrow + central note disc (only with the range-hint setting on).
+		if (offRange && state.rangeHints) {
+			html += '<span class="range-arrow left" aria-hidden="true"></span>';
+			html += '<span class="range-arrow right" aria-hidden="true"></span>';
+			html += `<span class="offrange-disc" style="color:${noteText}">${noteName(note)}</span>`;
+		}
+		html += '</div>';
+		return { html, litWhite, litBlack, noteText, arrow };
+	}
+
+	// ======================================================================
+	// Rendering the keyboard view.
+	// ======================================================================
+	const el = {};
+	let lastMeta = [];
+
+	function writeProtoState() {
+		if (!el.protoState) { return; }
+		el.protoState.textContent = JSON.stringify({
+			theme: state.theme, lang: state.lang, colorMode: state.colorMode,
+			contrast: state.contrast, settingsOpen: state.settingsOpen,
+			settingsPage: state.settingsPage, rangeHints: state.rangeHints,
+			rows: lastMeta
+		});
+	}
+
+	function renderRows() {
+		const P = palette();
+		const kbody = el.kbBody;
+		if (!kbody) { return; }
+		let html = '';
+		let currentGroup = null;
+		const meta = [];
+		ROWS.forEach((row, index) => {
+			if (row.group !== currentGroup) {
+				if (currentGroup !== null) { html += '</div>'; }
+				const count = ROWS.filter((r) => r.group === row.group).length;
+				html += `<div class="kb-group" data-group="${row.group}"><div class="group-head" data-group="${row.group}"><span>${row.group}</span><span class="group-count">${count} ${t('groupCount')}</span></div>`;
+				currentGroup = row.group;
+			}
+			const slot = slotForRow(row);
+			const raw = P.channelColors[slot];
+			const quiet = !row.active && row.note < 0;
+			const waveBg = darker(P.card, 0.05);
+			const ring = readableColor(raw, P.card, 3.0, 1.0);
+			const ringSoft = rgbString(ring, 0.30);
+			const meterColor = readableColor(raw, P.track, 3.0, 0.9);
+			const keys = buildKeyboardHtml(row, raw);
+			const muted = state.muted.has(index), soloed = state.soloed.has(index);
+			const waveSvg = buildWaveSvg(row, raw);
+			const waveTitle = row.waveKind === 'sample' ? t('waveHintSample') : t('waveHintWave');
+			const meterWidth = Math.max(0, Math.min(100, row.volume * 100));
+			html += `
+			<div class="krow" data-row="${index}" data-chip="${row.group}" data-chip-index="${row.chipIndex}" data-family="${row.family}" data-track="${row.trackIndex}" data-slot="${slot}" data-raw="${raw}" data-note="${row.note}" data-active="${row.active}">
+				<div class="row-name${quiet ? ' quiet' : ''}">
+					<span class="row-icon" aria-hidden="true">${ICONS[row.family] || ''}</span>
+					<span class="row-name-text">${row.name}</span>
+				</div>
+				<div class="row-ms">
+					<button class="ms-btn mute${muted ? ' on' : ''}" type="button" data-ms="mute" data-index="${index}" aria-pressed="${muted}" title="${state.lang === 'zh' ? '静音此轨道' : 'Mute this track'}">M</button>
+					<button class="ms-btn solo${soloed ? ' on' : ''}" type="button" data-ms="solo" data-index="${index}" aria-pressed="${soloed}" title="${state.lang === 'zh' ? '独奏此轨道（未独奏的轨道全部静音）' : 'Solo this track (silences every row that is not soloed)'}">S</button>
+				</div>
+				<div class="row-note${row.note < 0 ? ' quiet' : ''}">${row.note < 0 ? '-' : noteName(row.note)}</div>
+				<div class="wave" title="${waveTitle}" style="--ring-color:${rgbString(ring)};--ring-soft:${ringSoft}">${waveSvg}</div>
+				${keys.html}
+				<div class="meter"><div class="meter-track"><div class="meter-fill" style="width:${meterWidth}%;background:${meterColor};${row.active ? '' : 'display:none;'}"></div></div></div>
+			</div>`;
+			meta.push({
+				index, name: row.name, group: row.group, family: row.family,
+				slot, raw, waveColor: row.active ? readableColor(raw, waveBg, 3.0, 0.9) : raw,
+				litWhite: keys.litWhite, litBlack: keys.litBlack, noteText: keys.noteText,
+				meterColor: row.active ? meterColor : null
+			});
+		});
+		if (currentGroup !== null) { html += '</div>'; }
+		kbody.innerHTML = html;
+		lastMeta = meta;
+		renderInspectorPalette();
+		renderInspectorMapping(meta);
+		writeProtoState();
+	}
+
+	function renderInspectorPalette() {
+		if (!el.paletteGrid) { return; }
+		const colors = palette().channelColors;
+		const used = new Set(ROWS.map((r) => slotForRow(r)));
+		el.paletteGrid.innerHTML = colors.map((c, i) =>
+			`<div class="swatch${used.has(i) ? ' used' : ''}" style="background:${c}" title="slot ${i} · ${c}">${i}</div>`
+		).join('');
+	}
+
+	function renderInspectorMapping(meta) {
+		if (!el.mappingList) { return; }
+		el.mappingList.innerHTML = meta.map((m) =>
+			`<div class="mapping-item" data-map-row="${m.index}" data-slot="${m.slot}">
+				<span class="mapping-dot" style="background:${m.raw}"></span>
+				<span class="mapping-name">${m.group} · ${m.name}</span>
+				<span class="mapping-slot">#${m.slot}</span>
+			</div>`
+		).join('');
+	}
+
+	function applyChrome() {
+		el.appWindow.dataset.theme = state.theme;
+		el.appWindow.dataset.lang = state.lang;
+		el.appWindow.dataset.colorMode = state.colorMode;
+		el.appWindow.dataset.contrast = state.contrast ? 'on' : 'off';
+		document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+
+		el.crumb.textContent = t('crumb');
+		el.openSettings.textContent = t('settings');
+		el.toggleTheme.textContent = state.theme === 'dark' ? t('toLight') : t('toDark');
+		el.toggleLang.textContent = state.lang === 'zh' ? 'English' : '中文';
+		el.songTitle.textContent = t('songTitle');
+		el.songMeta.textContent = t('songMeta');
+		el.chipsTitle.textContent = t('chipsTitle');
+		el.kbTitle.textContent = t('kbTitle');
+		el.exportBtn.textContent = t('exportBtn');
+		el.shiftNote.textContent = 'C2';
+
+		el.chipsList.innerHTML = ['2A03', 'VRC6', 'VRC7'].map((name) =>
+			`<label class="chip-check"><input type="checkbox" checked disabled>${name}</label>`).join('');
+
+		// Settings overlay chrome.
+		el.settingsTitle.textContent = t('settingsTitle');
+		el.settingsClose.textContent = t('settingsClose');
+		el.settingsFooterNote.textContent = t('settingsFooter');
+		el.settingsKeyboardTitle.textContent = t('pageKeyboard');
+		el.settingsKeyboardExpl.textContent = t('keyboardExpl');
+		el.lblStartNote.textContent = t('startNote');
+		el.lblRangeHints.textContent = t('rangeHints');
+		el.lblRangeHintsOn.textContent = t('rangeHintsOn');
+		el.lblNoteHold.textContent = t('noteHold');
+		el.lblMiddleC.textContent = t('middleC');
+		el.lblKeyboardColor.textContent = t('keyboardColor');
+		el.lblRefresh.textContent = t('refreshHz');
+		el.lblRefresh.title = t('refreshHzTooltip');
+		el.keyboardColorWrap.title = t('keyboardColorTooltip');
+		el.settingsKeyboardHint.textContent = t('rangeHintsHint');
+		el.otherPageTitle.textContent = t('otherPageTitle');
+		el.otherPageBody.textContent = t('otherPageBody');
+
+		// Start note select (labels follow the middle-C naming setting).
+		const startValue = String(state.startNote);
+		const starts = [
+			['-1', t('startAuto')],
+			['24', noteName(24)], ['36', noteName(36)], ['48', noteName(48)]
+		];
+		el.setStartNote.innerHTML = starts.map(([v, label]) =>
+			`<option value="${v}"${startValue === v ? ' selected' : ''}>${label}</option>`).join('');
+
+		// Middle C select.
+		const middleOptions = [2, 3, 4, 5].map((v) =>
+			`<option value="${v}"${state.middleC === v ? ' selected' : ''}>C${v}</option>`).join('');
+		el.setMiddleC.innerHTML = middleOptions;
+
+		// Shared colour-mode options (same text as the oscilloscope page).
+		const colorOptions = [['family', t('colorFamily')], ['chip', t('colorChip')], ['single', t('colorSingle')], ['track', t('colorTrack')]];
+		el.setKeyboardColor.innerHTML = colorOptions.map(([v, label]) =>
+			`<option value="${v}"${state.colorMode === v ? ' selected' : ''}>${label}</option>`).join('');
+		el.setKeyboardColor.title = t('keyboardColorTooltip');
+
+		// Sidebar.
+		el.settingsSidebar.innerHTML = SETTINGS_PAGES.map((page) =>
+			`<button class="settings-nav-item${state.settingsPage === page ? ' active' : ''}" type="button" data-page="${page}">${t(SETTINGS_LABEL_KEY[page])}</button>`).join('');
+
+		// Controls state.
+		el.setRangeHints.checked = state.rangeHints;
+		el.setNoteHold.value = String(state.noteHold);
+		el.setNoteHoldValue.textContent = state.noteHold + ' ms';
+		el.setRefresh.value = String(state.refreshHz);
+		el.setRefreshValue.textContent = state.refreshHz + ' Hz';
+		syncSliderFill(el.setNoteHold);
+		syncSliderFill(el.setRefresh);
+
+		// Inspector strings.
+		el.inspectorTitle.textContent = p('title');
+		el.inspectorHide.textContent = p('hide');
+		el.inspectorNote.textContent = p('note');
+		el.inspectorFoot.innerHTML = p('foot');
+		el.inspectorShow.textContent = p('show');
+		renderInspectorControls();
+		updateSettingsVisibility();
+	}
+
+	function syncSliderFill(input) {
+		const min = Number(input.min), max = Number(input.max), value = Number(input.value);
+		const pct = ((value - min) / (max - min)) * 100;
+		input.style.setProperty('--pct', pct + '%');
+	}
+
+	function renderInspectorControls() {
+		const themeButtons = [['light', p('light')], ['dark', p('dark')]].map(([v, label]) =>
+			`<button type="button" data-theme-opt="${v}" class="${state.theme === v ? 'active' : ''}">${label}</button>`).join('');
+		const langButtons = [['zh', p('zh')], ['en', p('en')]].map(([v, label]) =>
+			`<button type="button" data-lang-opt="${v}" class="${state.lang === v ? 'active' : ''}">${label}</button>`).join('');
+		const modeButtons = [['family', t('colorFamily')], ['chip', t('colorChip')], ['single', t('colorSingle')], ['track', t('colorTrack')]].map(([v, label]) =>
+			`<button type="button" data-mode-opt="${v}" class="${state.colorMode === v ? 'active' : ''}">${label}</button>`).join('');
+		el.inspectorBody.innerHTML = `
+			<div class="ctrl">
+				<div class="ctrl-label">${p('theme')}</div>
+				<div class="ctrl-seg" data-seg="theme">${themeButtons}</div>
+			</div>
+			<div class="ctrl">
+				<div class="ctrl-label">${p('lang')}</div>
+				<div class="ctrl-seg" data-seg="lang">${langButtons}</div>
+			</div>
+			<div class="ctrl">
+				<div class="ctrl-label">${p('mode')}</div>
+				<div class="ctrl-seg" data-seg="mode">${modeButtons}</div>
+			</div>
+			<div class="ctrl">
+				<div class="ctrl-label">${p('contrast')}</div>
+				<div class="ctrl-row">
+					<label class="switch-dark"><input type="checkbox" id="inspContrast"${state.contrast ? ' checked' : ''}><span class="switch-track"></span></label>
+					<span style="font-size:10.5px;color:#7c8799">${state.contrast ? 'On' : 'Off'}</span>
+				</div>
+				<div class="inspector-note" style="margin:5px 0 0">${p('contrastNote')}</div>
+			</div>
+			<button class="btn" id="inspOpenSettings" type="button">${p('openSettings')}</button>
+			<div class="ctrl">
+				<div class="ctrl-label">${p('palette')}</div>
+				<div class="palette-grid" id="paletteGrid"></div>
+			</div>
+			<div class="ctrl">
+				<div class="ctrl-label">${p('mapping')}</div>
+				<div class="mapping-list" id="mappingList"></div>
+			</div>`;
+		el.paletteGrid = document.getElementById('paletteGrid');
+		el.mappingList = document.getElementById('mappingList');
+		el.inspContrast = document.getElementById('inspContrast');
+		el.inspOpenSettings = document.getElementById('inspOpenSettings');
+		if (el.inspContrast) {
+			el.inspContrast.addEventListener('change', () => {
+				state.contrast = el.inspContrast.checked;
+				applyAll();
+			});
+		}
+		if (el.inspOpenSettings) {
+			el.inspOpenSettings.addEventListener('click', () => openSettings('keyboard'));
+		}
+	}
+
+	function applyAll() {
+		applyChrome();
+		renderRows();
+	}
+
+	function openSettings(page) {
+		state.settingsOpen = true;
+		state.settingsPage = page || 'keyboard';
+		// Reset controls from state.
+		el.setRangeHints.checked = state.rangeHints;
+		el.setNoteHold.value = String(state.noteHold);
+		el.setRefresh.value = String(state.refreshHz);
+		applyChrome();
+		updateSettingsVisibility();
+	}
+
+	function closeSettings() {
+		state.settingsOpen = false;
+		updateSettingsVisibility();
+	}
+
+	function updateSettingsVisibility() {
+		el.settingsOverlay.hidden = !state.settingsOpen;
+		const showKeyboard = state.settingsPage === 'keyboard';
+		el.pageKeyboard.hidden = !showKeyboard;
+		el.pageOther.hidden = showKeyboard;
+		writeProtoState();
+	}
+
+	function toast(message) {
+		el.toast.textContent = message;
+		el.toast.classList.add('show');
+		clearTimeout(toast._timer);
+		toast._timer = setTimeout(() => el.toast.classList.remove('show'), 1500);
+	}
+
+	function cacheElements() {
+		const ids = [
+			'appWindow', 'crumb', 'openSettings', 'toggleTheme', 'toggleLang',
+			'songTitle', 'songMeta', 'chipsTitle', 'chipsList', 'kbTitle', 'exportBtn', 'shiftNote',
+			'kbScroll', 'kbBody', 'settingsOverlay', 'settingsTitle', 'settingsSidebar',
+			'settingsKeyboardTitle', 'settingsKeyboardExpl', 'settingsFooterNote', 'settingsClose',
+			'pageKeyboard', 'pageOther', 'otherPageTitle', 'otherPageBody', 'lblStartNote', 'setStartNote',
+			'lblRangeHints', 'setRangeHints', 'lblRangeHintsOn', 'lblNoteHold', 'setNoteHold', 'setNoteHoldValue',
+			'lblMiddleC', 'setMiddleC', 'lblKeyboardColor', 'setKeyboardColor', 'keyboardColorWrap',
+			'lblRefresh', 'setRefresh', 'setRefreshValue', 'settingsKeyboardHint', 'toast', 'protoState',
+			'inspector', 'inspectorTitle', 'inspectorNote', 'inspectorBody', 'inspectorFoot',
+			'inspectorHide', 'inspectorShow'
+		];
+		ids.forEach((id) => { el[id] = document.getElementById(id); });
+		el.paletteGrid = null;
+		el.mappingList = null;
+	}
+
+	function applyUrlParams() {
+		const params = new URLSearchParams(location.search);
+		const get = (key) => params.get(key);
+		if (get('theme') === 'light' || get('theme') === 'dark') { state.theme = get('theme'); }
+		if (get('lang') === 'zh' || get('lang') === 'en') { state.lang = get('lang'); }
+		if (['family', 'chip', 'single', 'track'].includes(get('color'))) { state.colorMode = get('color'); }
+		if (get('contrast') === 'off') { state.contrast = false; }
+		if (get('hints') === 'off') { state.rangeHints = false; }
+		if (get('settings') === 'keyboard') { state.settingsOpen = true; state.settingsPage = 'keyboard'; }
+	}
+
+	function bindEvents() {
+		el.openSettings.addEventListener('click', () => openSettings('keyboard'));
+		el.toggleTheme.addEventListener('click', () => {
+			state.theme = state.theme === 'dark' ? 'light' : 'dark';
+			applyAll();
+		});
+		el.toggleLang.addEventListener('click', () => {
+			state.lang = state.lang === 'zh' ? 'en' : 'zh';
+			applyAll();
+		});
+		el.exportBtn.addEventListener('click', () => toast(t('exportToast')));
+
+		el.settingsClose.addEventListener('click', closeSettings);
+		el.settingsOverlay.addEventListener('click', (event) => {
+			if (event.target === el.settingsOverlay) { closeSettings(); }
+		});
+		el.settingsSidebar.addEventListener('click', (event) => {
+			const btn = event.target.closest('[data-page]');
+			if (!btn) { return; }
+			state.settingsPage = btn.dataset.page;
+			applyChrome();
+			updateSettingsVisibility();
+		});
+		el.setStartNote.addEventListener('change', () => {
+			state.startNote = Number(el.setStartNote.value);
+		});
+		el.setRangeHints.addEventListener('change', () => {
+			state.rangeHints = el.setRangeHints.checked;
+			applyAll();
+		});
+		el.setNoteHold.addEventListener('input', () => {
+			state.noteHold = Number(el.setNoteHold.value);
+			el.setNoteHoldValue.textContent = state.noteHold + ' ms';
+			syncSliderFill(el.setNoteHold);
+		});
+		el.setMiddleC.addEventListener('change', () => {
+			state.middleC = Number(el.setMiddleC.value);
+			applyAll();
+		});
+		el.setKeyboardColor.addEventListener('change', () => {
+			state.colorMode = el.setKeyboardColor.value;
+			applyAll();
+		});
+		el.setRefresh.addEventListener('input', () => {
+			state.refreshHz = Number(el.setRefresh.value);
+			el.setRefreshValue.textContent = state.refreshHz + ' Hz';
+			syncSliderFill(el.setRefresh);
+		});
+
+		// Delegated inspector controls.
+		el.inspectorBody.addEventListener('click', (event) => {
+			const btn = event.target.closest('button[data-theme-opt], button[data-lang-opt], button[data-mode-opt]');
+			if (!btn) { return; }
+			if (btn.dataset.themeOpt) { state.theme = btn.dataset.themeOpt; applyAll(); }
+			else if (btn.dataset.langOpt) { state.lang = btn.dataset.langOpt; applyAll(); }
+			else if (btn.dataset.modeOpt) { state.colorMode = btn.dataset.modeOpt; applyAll(); }
+		});
+
+		// M/S buttons (visual only; the engine owns the real state in the product).
+		el.kbBody.addEventListener('click', (event) => {
+			const btn = event.target.closest('.ms-btn');
+			if (!btn) { return; }
+			const index = Number(btn.dataset.index);
+			if (btn.dataset.ms === 'mute') {
+				if (state.muted.has(index)) { state.muted.delete(index); } else { state.muted.add(index); }
+			} else {
+				if (state.soloed.has(index)) { state.soloed.delete(index); } else { state.soloed.add(index); }
+			}
+			renderRows();
+		});
+
+		el.inspectorHide.addEventListener('click', () => {
+			el.inspector.classList.add('hidden');
+			el.inspectorShow.hidden = false;
+		});
+		el.inspectorShow.addEventListener('click', () => {
+			el.inspector.classList.remove('hidden');
+			el.inspectorShow.hidden = true;
+		});
+		document.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape' && state.settingsOpen) { closeSettings(); }
+		});
+	}
+
+	function init() {
+		cacheElements();
+		applyUrlParams();
+		bindEvents();
+		applyChrome();
+		renderRows();
+		updateSettingsVisibility();
+	}
+
+	init();
+})();
+</script>
+</body>
+</html>
