@@ -222,14 +222,6 @@ language: English
 "view.oscilloscope" = "Oscilloscope";
 "view.play" = "Play";
 
-"visualiser.footer" = "View > Play takes you back to the player.";
-"visualiser.item.chip" = "inside a chip: FM operators, algorithms and their parameters";
-"visualiser.item.midi" = "the song's MIDI activity - piano roll and keyboard";
-"visualiser.item.spectrum" = "a spectrum analyser of the mix";
-"visualiser.item.waveform" = "the waveform of what you are hearing";
-"visualiser.subtitle" = "Not built yet - this page is where these will live:";
-"visualiser.title" = "Visualiser";
-"visualiser.scopeHint" = "The mix you are hearing, after the mixer and the output volume.";
 "visualiser.scopeNoSong" = "No song is loaded.";
 "visualiser.scopeNoTracks" = "This song has no tracks to display.";
 "visualiser.scopeMixerOff" = "Mixer is off — showing the combined waveform only. Turn the mixer on to see one trace per track.";
@@ -241,7 +233,6 @@ language: English
 "visualiser.keyboardUnavailable" = "This format does not report per-channel state yet.";
 "visualiser.keyboardUnsupported" = "The channels of this chip cannot be shown yet.";
 "visualiser.export" = "Export snapshot";
-"visualiser.exportEmpty" = "Nothing to export yet.";
 "visualiser.dragHint.wave" = "Drag into a wavetable synth (Serum, Vital, ...) to load it; drop it on a folder to save the snapshot";
 "visualiser.dragHint.sample" = "Drag into a sampler to load it; drop it on a folder to save the sample";
 "visualiser.dragFailed.title" = "Could not write the wavetable";
@@ -274,7 +265,6 @@ language: English
 "export.options.hint" = "A single cycle is what a wavetable synth reads: it plays the shape at whatever note you press. A loop is what a sampler reads: it has a pitch, and these are written at A4 whatever the channel was playing.";
 "export.close" = "Close";
 
-"visualiser.scope" = "Waveform";
 "settings.nes" = "NSF";
 "settings.nes.duration" = "Song length";
 "settings.nes.seconds" = "s";
