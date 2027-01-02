@@ -35,8 +35,9 @@ void drawSyncGlyph (juce::Graphics& g, juce::Rectangle<float> iconArea, juce::Co
 /** The "cue marker" glyph: a flag on a pole - the cue point the song starts at. */
 void drawCueGlyph (juce::Graphics& g, juce::Rectangle<float> iconArea, juce::Colour colour);
 
-/** The "settings" glyph: a cog (a ring with eight teeth and a hub) - the oscilloscope card's
-	only header button, which opens the settings panel on the oscilloscope page. */
+/** The "settings" glyph: a gear with eight rounded teeth and a central ring, following the
+	reference silhouette in `assets/icon/settings-svgrepo-com.svg`. Drawn for the oscilloscope
+	card's only header button, which opens the settings panel on the oscilloscope page. */
 void drawSettingsGlyph (juce::Graphics& g, juce::Rectangle<float> iconArea, juce::Colour colour);
 
 /** The "melodic channel" glyph: a small piano keyboard (four white keys, two black ones).

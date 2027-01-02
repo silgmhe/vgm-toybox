@@ -510,33 +510,124 @@ void drawDcBlockGlyph (juce::Graphics& g, juce::Rectangle<float> iconArea, juce:
 										iconArea.getWidth (), 0.8f));
 }
 
+namespace
+{
+	/** **The reference gear silhouette**, from `assets/icon/settings-svgrepo-com.svg`: an
+		eight-tooth band around a central ring, filled rather than drawn as strokes.
+
+		The SVG's viewBox is 478.703 units wide. Each contour is stored as half a tooth in viewBox
+		units relative to the centre: from the tooth's centre on the +x axis to the adjacent valley
+		centre at 22.5 degrees. `addSettingsGearContour()` mirrors and rotates that half eight
+		times, so the profile stays symmetric at every size and the table repeats no points.
+	*/
+	constexpr float kSettingsViewBox = 478.703f;
+	constexpr float kSettingsGearBand = 26.8f;
+	constexpr float kSettingsRingOuter = 103.3f;
+	constexpr float kSettingsRingInner = 76.3f;
+
+	struct SettingsGearPoint
+	{
+		float x;
+		float y;
+	};
+
+	constexpr SettingsGearPoint kSettingsGearOuter[]
+	{
+		{ 239.35f, 0.00f }, { 239.35f, 21.05f }, { 238.61f, 27.66f }, { 236.50f, 33.76f },
+		{ 233.16f, 39.20f }, { 228.25f, 44.18f }, { 222.83f, 47.63f }, { 216.63f, 49.85f },
+		{ 181.05f, 55.85f }, { 175.09f, 72.41f },
+	};
+
+	constexpr SettingsGearPoint kSettingsGearInner[]
+	{
+		{ 212.60f, 0.00f }, { 212.55f, 21.05f }, { 211.97f, 22.72f }, { 210.53f, 23.62f },
+		{ 168.10f, 30.69f }, { 163.14f, 32.70f }, { 160.29f, 35.23f }, { 158.26f, 38.47f },
+		{ 154.32f, 51.46f }, { 150.35f, 62.10f },
+	};
+
+	/** One closed gear contour: for each tooth the half-profile out to the valley, then its
+		mirror about the next tooth's axis back to that tooth's centre. */
+	template <size_t N>
+	void addSettingsGearContour (juce::Path& path, const SettingsGearPoint (&half)[N],
+								 juce::Point<float> centre, float scale)
+	{
+		constexpr float toothStep = juce::MathConstants<float>::twoPi / 8.0f;
+		bool started = false;
+
+		const auto addPoint = [&path, centre, scale, &started] (float angle,
+																const SettingsGearPoint& point,
+																bool mirror)
+		{
+			const float x = point.x;
+			const float y = mirror ? -point.y : point.y;
+			const float cos = std::cos (angle);
+			const float sin = std::sin (angle);
+			const juce::Point<float> placed (centre.x + (x * cos - y * sin) * scale,
+											 centre.y + (x * sin + y * cos) * scale);
+
+			if (! started)
+			{
+				path.startNewSubPath (placed);
+				started = true;
+			}
+			else
+			{
+				path.lineTo (placed);
+			}
+		};
+
+		for (int tooth = 0; tooth < 8; ++tooth)
+		{
+			const float base = (float) tooth * toothStep;
+
+			for (size_t i = 0; i < N; ++i)
+			{
+				addPoint (base, half[i], false);
+			}
+
+			for (size_t i = N - 1; i > 1; --i)
+			{
+				addPoint (base + toothStep, half[i - 1], true);
+			}
+		}
+
+		path.closeSubPath();
+	}
+}
+
 void drawSettingsGlyph (juce::Graphics& g, juce::Rectangle<float> iconArea, juce::Colour colour)
 {
-	// A cog drawn as strokes rather than a filled polygon: a solid gear turns into a blob at the
-	// 16-20 px an icon button gives it. The ring, the eight teeth and the hub are the fewest
-	// shapes that still read as "settings" at that size.
+	// **Filled, not stroked like the old ring-and-spokes mark**: the reference gear is a solid
+	// silhouette whose eight rounded teeth and central ring read at the button's ~13 px glyph.
+	// Filling even-odd lets the inner gear contour cut the band's hole and the two ring circles
+	// form the annulus in one path.
+	const float side = juce::jmin (iconArea.getWidth(), iconArea.getHeight());
+	const float scale = side / kSettingsViewBox;
+	const juce::Point<float> centre (iconArea.getCentreX(), iconArea.getCentreY());
+
+	juce::Path gear;
+	addSettingsGearContour (gear, kSettingsGearOuter, centre, scale);
+	addSettingsGearContour (gear, kSettingsGearInner, centre, scale);
+
+	const float ringOuter = kSettingsRingOuter * scale;
+	const float ringInner = kSettingsRingInner * scale;
+	gear.addEllipse (centre.x - ringOuter, centre.y - ringOuter, ringOuter * 2.0f, ringOuter * 2.0f);
+	gear.addEllipse (centre.x - ringInner, centre.y - ringInner, ringInner * 2.0f, ringInner * 2.0f);
+	gear.setUsingNonZeroWinding (false);
+
 	g.setColour (colour);
+	g.fillPath (gear);
 
-	const float side = juce::jmin (iconArea.getWidth (), iconArea.getHeight ());
-	const float cx = iconArea.getCentreX ();
-	const float cy = iconArea.getCentreY ();
-	const float thickness = juce::jmax (1.1f, side * 0.085f);
-	const float ringRadius = side * 0.28f;
-	const float toothOuter = side * 0.48f;
-	const float hubRadius = side * 0.11f;
+	// The SVG's band is 26.8/478.7 of the icon - under 1 px at a ~13 px glyph. A hairline stroke
+	// brings it back to the 1 px floor the channel glyphs use without changing the outline above
+	// roughly 20 px.
+	const float extra = juce::jmax (0.0f, 1.0f - kSettingsGearBand * scale);
 
-	g.drawEllipse (cx - ringRadius, cy - ringRadius, ringRadius * 2.0f, ringRadius * 2.0f, thickness);
-
-	for (int i = 0; i < 8; ++i)
+	if (extra > 0.0f)
 	{
-		const float angle = (float) i * juce::MathConstants<float>::twoPi / 8.0f;
-		const float dx = std::cos (angle);
-		const float dy = std::sin (angle);
-		g.drawLine (cx + dx * ringRadius, cy + dy * ringRadius,
-					cx + dx * toothOuter, cy + dy * toothOuter, thickness);
+		g.strokePath (gear, juce::PathStrokeType (extra, juce::PathStrokeType::curved,
+												  juce::PathStrokeType::rounded));
 	}
-
-	g.drawEllipse (cx - hubRadius, cy - hubRadius, hubRadius * 2.0f, hubRadius * 2.0f, thickness * 0.9f);
 }
 
 } // namespace toybox::ui
