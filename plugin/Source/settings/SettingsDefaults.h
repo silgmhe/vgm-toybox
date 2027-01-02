@@ -119,6 +119,14 @@ constexpr int maxWheelStepPercent = 100;
 constexpr int wheelStepPercentStep = 5;
 constexpr int defaultWheelStepPercent = 25;
 
+/** Bounds and default of `scope.maxAmplitudeZoom` (D18): the ceiling of a tile's visual
+	amplitude zoom as a whole multiple. 32x lets a quiet track be enlarged far beyond the old
+	fixed 4x; 1x means no zoom-in past unity (attenuation to 0.25x still works). */
+constexpr int minMaxAmplitudeZoom = 1;
+constexpr int maxMaxAmplitudeZoom = 64;
+constexpr int maxAmplitudeZoomStep = 1;
+constexpr int defaultMaxAmplitudeZoom = 32;
+
 } // namespace scope
 
 namespace view

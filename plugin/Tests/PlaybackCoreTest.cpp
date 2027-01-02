@@ -1142,10 +1142,13 @@ int main (int /*argc*/, char* /*argv*/[])
 			   "scope.windowWheelStep defaults to 25 percent");
 		check (settings.getScopeAmplitudeWheelStep() == scope::defaultWheelStepPercent,
 			   "scope.amplitudeWheelStep defaults to 25 percent");
+		check (settings.getScopeMaxAmplitudeZoom() == scope::defaultMaxAmplitudeZoom,
+			   "scope.maxAmplitudeZoom defaults to 32x");
 
 		const auto* windowSetting = numericSetting ("scope.windowMs");
 		const auto* windowStepSetting = numericSetting ("scope.windowWheelStep");
 		const auto* amplitudeStepSetting = numericSetting ("scope.amplitudeWheelStep");
+		const auto* maxAmplitudeSetting = numericSetting ("scope.maxAmplitudeZoom");
 		const auto* scopeRateSetting = numericSetting ("scope.refreshHz");
 		const auto* keyboardRateSetting = numericSetting ("keyboard.refreshHz");
 		check (windowSetting != nullptr && juce::String (windowSetting->suffix) == " ms",
@@ -1160,6 +1163,14 @@ int main (int /*argc*/, char* /*argv*/[])
 				   && amplitudeStepSetting->maximum == scope::maxWheelStepPercent
 				   && amplitudeStepSetting->step == scope::wheelStepPercentStep,
 			   "scope.amplitudeWheelStep is a 5..100 percent slider with step 5 and a % suffix");
+		const juce::String timesSuffix = juce::String::charToString ((juce::juce_wchar) 0x00D7);
+		check (maxAmplitudeSetting != nullptr
+				   && juce::String::fromUTF8 (maxAmplitudeSetting->suffix) == timesSuffix
+				   && maxAmplitudeSetting->minimum == scope::minMaxAmplitudeZoom
+				   && maxAmplitudeSetting->maximum == scope::maxMaxAmplitudeZoom
+				   && maxAmplitudeSetting->step == scope::maxAmplitudeZoomStep
+				   && maxAmplitudeSetting->defaultValue == scope::defaultMaxAmplitudeZoom,
+			   "scope.maxAmplitudeZoom is a 1..64 slider with step 1, default 32 and a multiplication suffix");
 		check (scopeRateSetting != nullptr && juce::String (scopeRateSetting->suffix) == " Hz",
 			   "scope.refreshHz carries the Hz suffix");
 		check (keyboardRateSetting != nullptr && juce::String (keyboardRateSetting->suffix) == " Hz",
@@ -1237,6 +1248,17 @@ int main (int /*argc*/, char* /*argv*/[])
 		settings.setScopeAmplitudeWheelStep (1);
 		check (settings.getScopeAmplitudeWheelStep() == scope::minWheelStepPercent,
 			   "and to 5 percent below");
+
+		settings.setScopeMaxAmplitudeZoom (12);
+		check (settings.getScopeMaxAmplitudeZoom() == 12, "scope.maxAmplitudeZoom round-trips");
+		check (toybox::settings::SettingsStore::settingsFile().loadFileAsString().contains ("scope.maxAmplitudeZoom"),
+			   "scope.maxAmplitudeZoom reaches the file");
+		settings.setScopeMaxAmplitudeZoom (500);
+		check (settings.getScopeMaxAmplitudeZoom() == scope::maxMaxAmplitudeZoom,
+			   "scope.maxAmplitudeZoom clamps to 64x");
+		settings.setScopeMaxAmplitudeZoom (0);
+		check (settings.getScopeMaxAmplitudeZoom() == scope::minMaxAmplitudeZoom,
+			   "and to 1x below");
 	}
 
 	{
@@ -1298,6 +1320,7 @@ int main (int /*argc*/, char* /*argv*/[])
 				   "  <VALUE name=\"scope.mutedDisplay\" val=\"bogus\"/>\n"
 				   "  <VALUE name=\"scope.windowWheelStep\" val=\"999\"/>\n"
 				   "  <VALUE name=\"scope.amplitudeWheelStep\" val=\"1\"/>\n"
+				   "  <VALUE name=\"scope.maxAmplitudeZoom\" val=\"999\"/>\n"
 				   "  <VALUE name=\"keyboard.refreshHz\" val=\"1\"/>\n"
 				   "  <VALUE name=\"ui.refreshHz\" val=\"55\"/>\n"
 				   "</PROPERTIES>\n"),
@@ -1312,7 +1335,8 @@ int main (int /*argc*/, char* /*argv*/[])
 				   && settings.getScopeWindowMs() == toybox::settings::scope::maxWindowMs
 				   && settings.getScopeRefreshHz() == toybox::settings::scope::minRefreshHz
 				   && settings.getScopeWindowWheelStep() == toybox::settings::scope::maxWheelStepPercent
-				   && settings.getScopeAmplitudeWheelStep() == toybox::settings::scope::minWheelStepPercent,
+				   && settings.getScopeAmplitudeWheelStep() == toybox::settings::scope::minWheelStepPercent
+				   && settings.getScopeMaxAmplitudeZoom() == toybox::settings::scope::maxMaxAmplitudeZoom,
 			   "out-of-range stored oscilloscope numbers clamp on read");
 		check (settings.getKeyboardRefreshHz() == toybox::settings::keyboard::minRefreshHz,
 			   "the old ui.refreshHz key is ignored; the keyboard rate comes from keyboard.refreshHz");
@@ -1345,6 +1369,7 @@ int main (int /*argc*/, char* /*argv*/[])
 			"settings.oscilloscope.normaliseHint",
 			"settings.oscilloscope.windowWheelStep", "settings.oscilloscope.windowWheelStepTooltip",
 			"settings.oscilloscope.amplitudeWheelStep", "settings.oscilloscope.amplitudeWheelStepTooltip",
+			"settings.oscilloscope.maxAmplitudeZoom", "settings.oscilloscope.maxAmplitudeZoomTooltip",
 			"settings.oscilloscope.mutedDisplay", "settings.oscilloscope.mutedDisplay.zero",
 			"settings.oscilloscope.mutedDisplay.freeze", "settings.oscilloscope.mutedDisplayHint",
 			"visualiser.scopeNormalised", "visualiser.scopeReadoutHint"

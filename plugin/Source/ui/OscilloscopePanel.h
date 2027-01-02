@@ -183,6 +183,7 @@ private:
 	bool appliedRemoveDc = true;
 	bool appliedNormalise = false;
 	int appliedWindowMs = settings::scope::defaultWindowMs;
+	double appliedMaxAmplitudeZoom = (double) settings::scope::defaultMaxAmplitudeZoom;
 	playback::scope::MutedDisplayMode appliedMutedDisplay = playback::scope::MutedDisplayMode::zero;
 
 	std::vector<Tile> tiles;

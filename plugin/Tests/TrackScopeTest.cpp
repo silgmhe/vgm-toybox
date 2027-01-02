@@ -243,7 +243,9 @@ namespace
 		TraceOptions options;
 
 		check (TraceOptions {}.normalise == settings::scope::normalise
-				   && TraceOptions {}.removeDc == settings::scope::removeDc,
+				   && TraceOptions {}.removeDc == settings::scope::removeDc
+				   && near (TraceOptions {}.maxAmplitudeZoom,
+							(double) settings::scope::defaultMaxAmplitudeZoom, 1e-12),
 			   "a default TraceOptions matches the shipped display defaults");
 
 		// 1. Not enough history for one window: flat line, no division by a window of zero.
@@ -517,11 +519,18 @@ namespace
 		check (near (wheeledAmplitudeZoom (1.0, 1, 10), 1.10, 1e-9)
 				   && near (wheeledAmplitudeZoom (1.0, -1, 100), 0.50, 1e-9),
 			   "other step percentages scale the amplitude proportionally");
-		check (near (wheeledAmplitudeZoom (3.9, 1, 25), kMaxAmplitudeZoom, 1e-9)
+		check (near (wheeledAmplitudeZoom (31.0, 1, 25), 32.0, 1e-9),
+			   "the default 32x ceiling clamps a wheel-up step from 31x");
+		check (near (wheeledAmplitudeZoom (32.0, 1, 25), 32.0, 1e-9),
+			   "a wheel-up at the 32x default ceiling stays there");
+		check (near (wheeledAmplitudeZoom (2.0, 1, 25, 2.0), 2.0, 1e-9)
 				   && near (wheeledAmplitudeZoom (0.26, -1, 25), kMinAmplitudeZoom, 1e-9),
-			   "amplitude zoom clamps at 0.25x and 4.0x");
-		check (near (wheeledAmplitudeZoom (10.0, 0, 25), kMaxAmplitudeZoom, 1e-9)
-				   && near (wheeledAmplitudeZoom (1.0, 0, 25), 1.0, 1e-9),
+			   "a configured maxAmplitudeZoom sets the ceiling and 0.25x stays the floor");
+		check (near (wheeledAmplitudeZoom (1.0, -1, 25, 0.1), kMinAmplitudeZoom, 1e-9),
+			   "a ceiling below the floor is treated as the floor");
+		check (near (wheeledAmplitudeZoom (40.0, 0, 25), 32.0, 1e-9)
+				   && near (wheeledAmplitudeZoom (1.0, 0, 25), 1.0, 1e-9)
+				   && near (wheeledAmplitudeZoom (10.0, 0, 25), 10.0, 1e-9),
 			   "a zero-direction amplitude step keeps the clamped value");
 
 		const std::vector<float> history = makeAlternating (300, 0.25, 0.2, 5);
@@ -537,11 +546,19 @@ namespace
 		check (near (traceValue (zoomed, 0.45f, true), 0.4, 1e-5),
 			   "a 2x zoom doubles the drawn sample and still clamps to the tile");
 
-		options.amplitudeZoom = 10.0;
+		options.amplitudeZoom = 100.0;
 		state = TraceState {};
 		const Trace capped = computeTrace (history.data(), 300, 300, 100, 0.0, state, options);
-		check (near (capped.scale, kMaxAmplitudeZoom, 1e-9),
-			   "computeTrace clamps an oversized amplitude zoom to 4x");
+		check (near (capped.scale, (double) settings::scope::defaultMaxAmplitudeZoom, 1e-9),
+			   "computeTrace clamps an oversized amplitude zoom to the 32x default ceiling");
+
+		options.maxAmplitudeZoom = 8.0;
+		options.amplitudeZoom = 10.0;
+		state = TraceState {};
+		const Trace customCapped = computeTrace (history.data(), 300, 300, 100, 0.0, state, options);
+		check (near (customCapped.scale, 8.0, 1e-9),
+			   "and honours a smaller maxAmplitudeZoom from the setting");
+		options.maxAmplitudeZoom = (double) settings::scope::defaultMaxAmplitudeZoom;
 
 		options.amplitudeZoom = 0.01;
 		state = TraceState {};

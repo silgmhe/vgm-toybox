@@ -472,6 +472,8 @@ private:
 	juce::Label normaliseHint;
 	juce::Label amplitudeWheelCaption;
 	juce::Slider amplitudeWheelSlider;
+	juce::Label maxAmplitudeZoomCaption;
+	juce::Slider maxAmplitudeZoomSlider;
 	juce::Label mutedDisplayCaption;
 	juce::ComboBox mutedDisplayBox;
 	juce::Label mutedDisplayHint;

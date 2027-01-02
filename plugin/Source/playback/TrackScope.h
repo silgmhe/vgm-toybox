@@ -31,9 +31,10 @@ constexpr double kMinFullScalePeak = 0.010;
 constexpr double kFixedScale = 1.0;
 constexpr double kMinHistorySeconds = 0.3;
 
-/** Per-tile visual amplitude zoom bounds (D15): fixed-scale multiplier from Alt+wheel. */
+/** Per-tile visual amplitude zoom bounds (D15/D18): the fixed-scale multiplier from Alt+wheel.
+	The lower bound is a track constant; the upper bound is the user's `scope.maxAmplitudeZoom`
+	(default `settings::scope::defaultMaxAmplitudeZoom`). */
 constexpr double kMinAmplitudeZoom = 0.25;
-constexpr double kMaxAmplitudeZoom = 4.0;
 
 /** How many theme colours the oscilloscope palette has (Theme::scopeColor wraps modulo this). */
 constexpr int kScopeColorCount = 32;
@@ -82,6 +83,8 @@ struct TraceOptions
 	bool normalise = false;
 	/** Fixed-scale visual multiplier from Alt+wheel; ignored while `normalise` is on (D15). */
 	double amplitudeZoom = 1.0;
+	/** Upper clamp for `amplitudeZoom`, from `scope.maxAmplitudeZoom` (D18). */
+	double maxAmplitudeZoom = (double) settings::scope::defaultMaxAmplitudeZoom;
 };
 
 /** What one frame's trace looks like: which slice of `history` to draw and how to map it to -1..1. */
@@ -107,11 +110,14 @@ int windowSamplesFor (double sampleRate, int windowMs);
 */
 int wheeledWindowMs (int currentMs, int direction, int stepPercent);
 
-/** One Alt+wheel notch on a tile's visual amplitude (D15/D17): `direction > 0` (up) scales the
+/** One Alt+wheel notch on a tile's visual amplitude (D15/D18): `direction > 0` (up) scales the
 	trace up by `1 + stepPercent/100`, `direction < 0` scales it down, clamped to
-	`kMinAmplitudeZoom..kMaxAmplitudeZoom`. Direction 0 returns the clamped input.
+	`kMinAmplitudeZoom..maxAmplitudeZoom`. `maxAmplitudeZoom` is `scope.maxAmplitudeZoom`;
+	below `kMinAmplitudeZoom` it is treated as `kMinAmplitudeZoom`. Direction 0 returns the
+	clamped input.
 */
-double wheeledAmplitudeZoom (double currentZoom, int direction, int stepPercent);
+double wheeledAmplitudeZoom (double currentZoom, int direction, int stepPercent,
+							 double maxAmplitudeZoom = (double) settings::scope::defaultMaxAmplitudeZoom);
 
 /** The number of samples one track's ring holds. Derived from the largest window the settings
 	allow, not from an observed song: the ring has to hold three maximum windows for the trigger
@@ -197,7 +203,7 @@ int detectRisingEdgeTrigger (const float* samples, int begin, int end);
 	- the mean is always the window mean; with `normalise` on, `scale = kAmplitudeFill /
 	  max(smoothedPeak, kMinFullScalePeak)` and `smoothedPeak` decays with `kTriggerDecaySeconds`
 	  every frame (even while flat, so switching normalisation does not jump); off -> `kFixedScale`
-	  times the clamped `options.amplitudeZoom`.
+	  times `options.amplitudeZoom`, clamped to `kMinAmplitudeZoom..options.maxAmplitudeZoom`.
 */
 Trace computeTrace (const float* history, int historyCount, uint64_t historyEndSample,
 					int windowSamples, double dtSeconds, TraceState& state,

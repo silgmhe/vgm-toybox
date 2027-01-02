@@ -26,9 +26,10 @@ namespace
 	// Grown from 640 by 500 when both pages gained a row: General has five switches and the path
 	// block, and Keyboard carries five settings of its own. At the smaller height the footer
 	// buttons were pushed into each other. Grown again to 620 when the oscilloscope page reached
-	// ten rows (two wheel-step sliders and the muted-display choice).
+	// ten rows (two wheel-step sliders and the muted-display choice), and to 660 when the
+	// maximum amplitude zoom became the eleventh row.
 	constexpr int kPanelWidth = 720;
-	constexpr int kPanelHeight = 620;
+	constexpr int kPanelHeight = 660;
 	constexpr int kPanelPadding = 18;
 	constexpr int kTitleHeight = 22;
 	constexpr int kTitleGap = 12;
@@ -1194,8 +1195,9 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 								(double) refreshSetting->step);
 	}
 
-	const juce::String refreshSuffix = refreshSetting != nullptr ? juce::String (refreshSetting->suffix)
-																 : juce::String (" Hz");
+	const juce::String refreshSuffix = refreshSetting != nullptr
+										  ? juce::String::fromUTF8 (refreshSetting->suffix)
+										  : juce::String (" Hz");
 	refreshSlider.textFromValueFunction = [refreshSuffix] (double value)
 	{
 		return juce::String ((int) std::lround (value)) + refreshSuffix;
@@ -1447,6 +1449,9 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 		Row { RowKind::slider, &amplitudeWheelCaption, &amplitudeWheelSlider, nullptr, nullptr,
 			  &amplitudeWheelSlider, "settings.oscilloscope.amplitudeWheelStep", nullptr,
 			  "settings.oscilloscope.amplitudeWheelStepTooltip" },
+		Row { RowKind::slider, &maxAmplitudeZoomCaption, &maxAmplitudeZoomSlider, nullptr, nullptr,
+			  &maxAmplitudeZoomSlider, "settings.oscilloscope.maxAmplitudeZoom", nullptr,
+			  "settings.oscilloscope.maxAmplitudeZoomTooltip" },
 		Row { RowKind::comboWithHint, &mutedDisplayCaption, &mutedDisplayBox, &mutedDisplayHint,
 			  nullptr, &mutedDisplayBox, "settings.oscilloscope.mutedDisplay",
 			  "settings.oscilloscope.mutedDisplayHint", "settings.oscilloscope.mutedDisplayHint" },
@@ -1497,13 +1502,13 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 
 		int minimum = fallbackMin;
 		int maximum = fallbackMax;
-		juce::String suffix (fallbackSuffix);
+		juce::String suffix = juce::String::fromUTF8 (fallbackSuffix);
 
 		if (const auto* setting = toybox::settings::numericSetting (settingKey))
 		{
 			minimum = setting->minimum;
 			maximum = setting->maximum;
-			suffix = setting->suffix;
+			suffix = juce::String::fromUTF8 (setting->suffix);
 			slider.setRange ((double) setting->minimum, (double) setting->maximum, (double) setting->step);
 		}
 		else
@@ -1593,6 +1598,18 @@ OscilloscopeSettingsPage::OscilloscopeSettingsPage (void)
 			.setScopeAmplitudeWheelStep ((int) std::lround (amplitudeWheelSlider.getValue()));
 	};
 
+	// The fallback suffix is UTF-8 U+00D7 (matching the tile readout's "1.25×"); the table above
+	// supplies it in practice, this only covers a missing table entry.
+	setUpSlider (maxAmplitudeZoomSlider, "settings.oscilloscope.maxAmplitudeZoom",
+				 "scope.maxAmplitudeZoom",
+				 toybox::settings::scope::minMaxAmplitudeZoom,
+				 toybox::settings::scope::maxMaxAmplitudeZoom, "\xC3\x97");
+	maxAmplitudeZoomSlider.onValueChange = [this]
+	{
+		toybox::settings::SettingsStore::getInstance ()
+			.setScopeMaxAmplitudeZoom ((int) std::lround (maxAmplitudeZoomSlider.getValue ()));
+	};
+
 	setUpEnumCombo<MutedDisplayItem, toybox::playback::scope::MutedDisplayMode> (mutedDisplayBox,
 		"settings.oscilloscope.mutedDisplay", kMutedDisplayItems,
 		[this] (toybox::playback::scope::MutedDisplayMode mode)
@@ -1619,6 +1636,7 @@ void OscilloscopeSettingsPage::refresh (void)
 	removeDcButton.setToggleState (store.getScopeRemoveDc(), juce::dontSendNotification);
 	normaliseButton.setToggleState (store.getScopeNormalise(), juce::dontSendNotification);
 	amplitudeWheelSlider.setValue ((double) store.getScopeAmplitudeWheelStep(), juce::dontSendNotification);
+	maxAmplitudeZoomSlider.setValue ((double) store.getScopeMaxAmplitudeZoom(), juce::dontSendNotification);
 	selectEnumCombo (mutedDisplayBox, kMutedDisplayItems, store.getScopeMutedDisplay());
 }
 
@@ -1630,9 +1648,9 @@ void OscilloscopeSettingsPage::paint (juce::Graphics& g)
 
 void OscilloscopeSettingsPage::resized (void)
 {
-	// Two columns: the caption on the left, the control on the right. Ten rows fit one page this
-	// way (the panel grew to 620 px with them) where the keyword-above layout of the other pages
-	// would overflow the panel.
+	// Two columns: the caption on the left, the control on the right. Eleven rows fit one page
+	// this way (the panel grew to 660 px with them) where the keyword-above layout of the other
+	// pages would overflow the panel.
 	constexpr int kLabelWidth = 190;
 	constexpr int kRowHeight = 30;
 	constexpr int kRowGap = 6;

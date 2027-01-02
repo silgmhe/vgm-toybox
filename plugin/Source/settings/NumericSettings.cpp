@@ -69,6 +69,13 @@ const std::vector<NumericSetting>& numericSettings (void)
 		  "settings.oscilloscope.amplitudeWheelStep", "settings.oscilloscope.amplitudeWheelStepTooltip",
 		  scope::minWheelStepPercent, scope::maxWheelStepPercent, scope::wheelStepPercentStep,
 		  scope::defaultWheelStepPercent, " %" },
+
+		// The highest multiplier Alt+wheel can reach on one tile (D18). The suffix is UTF-8
+		// U+00D7, matching the "1.25×" in the tile readout.
+		{ "scope.maxAmplitudeZoom",
+		  "settings.oscilloscope.maxAmplitudeZoom", "settings.oscilloscope.maxAmplitudeZoomTooltip",
+		  scope::minMaxAmplitudeZoom, scope::maxMaxAmplitudeZoom, scope::maxAmplitudeZoomStep,
+		  scope::defaultMaxAmplitudeZoom, "\xC3\x97" },
 	};
 
 	return table;

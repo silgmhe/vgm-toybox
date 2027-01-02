@@ -332,6 +332,8 @@ language: English
 "settings.oscilloscope.windowWheelStepTooltip" = "Percentage each wheel notch changes a tile's display window (up shortens, down lengthens).";
 "settings.oscilloscope.amplitudeWheelStep" = "Amplitude wheel step";
 "settings.oscilloscope.amplitudeWheelStepTooltip" = "Percentage each wheel notch changes a tile's visual amplitude (up larger, down smaller; inactive while amplitude normalisation is on).";
+"settings.oscilloscope.maxAmplitudeZoom" = "Maximum amplitude zoom";
+"settings.oscilloscope.maxAmplitudeZoomTooltip" = "How far Alt+wheel can enlarge a tile's waveform, as a multiple of its normal height (default 32×; 1× means no zoom-in). Inactive while amplitude normalisation is on.";
 "settings.oscilloscope.mutedDisplay" = "Muted or solo-excluded tracks";
 "settings.oscilloscope.mutedDisplay.zero" = "Flat line (zero)";
 "settings.oscilloscope.mutedDisplay.freeze" = "Freeze last frame";

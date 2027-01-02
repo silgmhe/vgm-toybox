@@ -34,6 +34,8 @@ assert settings.oscilloscope.normalise text == 幅度归一化
 assert settings.oscilloscope.mutedDisplay text == "归零（平直线）"
 assert settings.oscilloscope.windowWheelStep value ~= 25
 assert settings.oscilloscope.amplitudeWheelStep value ~= 25
+assert settings.oscilloscope.maxAmplitudeZoom value ~= 32
+assert settings.oscilloscope.maxAmplitudeZoom text == "32×"
 
 # 2 = 简体中文 (my-chinese) - the external file wins for the keys it has ...
 set settings.language.select 2
@@ -55,6 +57,7 @@ assert settings.oscilloscope.trigger text == "Peak speed"
 assert settings.oscilloscope.removeDc text == "Remove DC offset (display)"
 assert settings.oscilloscope.colorMode text == "One colour per channel"
 assert settings.oscilloscope.mutedDisplay text == "Flat line (zero)"
+assert settings.oscilloscope.maxAmplitudeZoom text == "32×"
 
 # **The View menu keeps its entries across a language switch.** It is built from the content-view
 # registry; a switch used to refill it from the window's page names instead - one page - so it collapsed

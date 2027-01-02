@@ -328,6 +328,8 @@ language: 简体中文
 "settings.oscilloscope.windowWheelStepTooltip" = "每个滚轮刻度改变单格窗口长度的百分比（向上变短，向下变长）。";
 "settings.oscilloscope.amplitudeWheelStep" = "振幅滚轮步进";
 "settings.oscilloscope.amplitudeWheelStepTooltip" = "每个滚轮刻度改变单格可视化振幅的百分比（向上变大，向下变小；归一化开启时不生效）。";
+"settings.oscilloscope.maxAmplitudeZoom" = "最大振幅放大倍数";
+"settings.oscilloscope.maxAmplitudeZoomTooltip" = "Alt+滚轮可将单格波形放大的最大倍数（默认 32×，1× 表示不放大）；开启幅度归一化时不生效。";
 "settings.oscilloscope.mutedDisplay" = "静音/独奏时的显示";
 "settings.oscilloscope.mutedDisplay.zero" = "归零（平直线）";
 "settings.oscilloscope.mutedDisplay.freeze" = "冻结最后一帧";

@@ -40,13 +40,16 @@ assert settings.oscilloscope.refreshHz visible == true
 assert settings.oscilloscope.removeDc visible == true
 assert settings.oscilloscope.normalise visible == true
 assert settings.oscilloscope.amplitudeWheelStep visible == true
+assert settings.oscilloscope.maxAmplitudeZoom visible == true
 assert settings.oscilloscope.mutedDisplay visible == true
 assert settings.oscilloscope.colorMode text == "One colour per channel"
 assert settings.oscilloscope.windowWheelStep value ~= 25
 assert settings.oscilloscope.amplitudeWheelStep value ~= 25
+assert settings.oscilloscope.maxAmplitudeZoom value ~= 32
+assert settings.oscilloscope.maxAmplitudeZoom text == "32×"
 assert settings.oscilloscope.mutedDisplay text == "Flat line (zero)"
 
-# Change all ten controls. Combo values are item indices: columns 2 = "2 columns",
+# Change all eleven controls. Combo values are item indices: columns 2 = "2 columns",
 # trigger 1 = rising edge, colour 1 = by chip, muted display 1 = freeze.
 set settings.oscilloscope.columns 2
 assert settings.oscilloscope.columns text == "2"
@@ -66,6 +69,8 @@ assert settings.oscilloscope.removeDc checked == false
 assert settings.oscilloscope.normalise checked == true
 set settings.oscilloscope.amplitudeWheelStep 15
 assert settings.oscilloscope.amplitudeWheelStep text == "15 %"
+set settings.oscilloscope.maxAmplitudeZoom 8
+assert settings.oscilloscope.maxAmplitudeZoom text == "8×"
 set settings.oscilloscope.mutedDisplay 1
 assert settings.oscilloscope.mutedDisplay text == "Freeze last frame"
 
@@ -96,6 +101,8 @@ assert settings.oscilloscope.refreshHz value ~= 45
 assert settings.oscilloscope.removeDc checked == false
 assert settings.oscilloscope.normalise checked == true
 assert settings.oscilloscope.amplitudeWheelStep value ~= 15
+assert settings.oscilloscope.maxAmplitudeZoom value ~= 8
+assert settings.oscilloscope.maxAmplitudeZoom text == "8×"
 assert settings.oscilloscope.mutedDisplay text == "Freeze last frame"
 click settings.close
 tick

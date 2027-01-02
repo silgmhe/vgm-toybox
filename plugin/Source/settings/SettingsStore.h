@@ -293,6 +293,8 @@ public:
 	void setScopeWindowWheelStep (int percent);
 	int getScopeAmplitudeWheelStep (void) const;	// 5..100 %
 	void setScopeAmplitudeWheelStep (int percent);
+	int getScopeMaxAmplitudeZoom (void) const;		// 1..64 x
+	void setScopeMaxAmplitudeZoom (int times);
 	playback::scope::MutedDisplayMode getScopeMutedDisplay (void) const;
 	void setScopeMutedDisplay (playback::scope::MutedDisplayMode mode);
 

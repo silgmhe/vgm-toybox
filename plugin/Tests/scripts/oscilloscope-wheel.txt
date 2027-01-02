@@ -138,3 +138,38 @@ tick
 assert engine scopeTileWindow.0 == 33
 assert engine scopeTileZoom.0 == 1.00
 assert engine scopeReadout.0 contains "33 ms"
+
+# The maximum amplitude zoom is a setting (default 32x): with a 100% step, five wheel-up
+# notches take a fresh tile from 1x to 32x and a sixth stays there; lowering the ceiling
+# clamps the displayed zoom at once.
+click oscilloscope.settings
+tick
+set settings.oscilloscope.amplitudeWheelStep 100
+set settings.oscilloscope.maxAmplitudeZoom 32
+assert settings.oscilloscope.maxAmplitudeZoom value ~= 32
+click settings.close
+tick
+wheel oscilloscope.canvas 50 60 0.5 alt
+assert engine scopeTileZoom.0 ~= 2.00
+wheel oscilloscope.canvas 50 60 0.5 alt
+assert engine scopeTileZoom.0 ~= 4.00
+wheel oscilloscope.canvas 50 60 0.5 alt
+assert engine scopeTileZoom.0 ~= 8.00
+wheel oscilloscope.canvas 50 60 0.5 alt
+assert engine scopeTileZoom.0 ~= 16.00
+wheel oscilloscope.canvas 50 60 0.5 alt
+assert engine scopeTileZoom.0 ~= 32.00
+assert engine scopeReadout.0 contains "32.00"
+wheel oscilloscope.canvas 50 60 0.5 alt
+assert engine scopeTileZoom.0 ~= 32.00
+
+click oscilloscope.settings
+tick
+set settings.oscilloscope.maxAmplitudeZoom 8
+assert settings.oscilloscope.maxAmplitudeZoom text == "8×"
+click settings.close
+tick
+assert engine scopeTileZoom.0 ~= 8.00
+assert engine scopeReadout.0 contains "8.00"
+wheel oscilloscope.canvas 50 60 0.5 alt
+assert engine scopeTileZoom.0 ~= 8.00

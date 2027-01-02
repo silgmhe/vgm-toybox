@@ -22,7 +22,7 @@ struct NumericSetting
 	int maximum = 100;
 	int step = 1;
 	int defaultValue = 0;
-	const char* suffix = "";	// " ms", " dB", ...
+	const char* suffix = "";	// UTF-8: " ms", " dB", "\xC3\x97" (multiplication sign)
 };
 
 /** Every numeric preference, in the order the pages show them. */

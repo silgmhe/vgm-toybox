@@ -568,6 +568,20 @@ void SettingsStore::setScopeAmplitudeWheelStep (int percent)
 	}
 }
 
+int SettingsStore::getScopeMaxAmplitudeZoom (void) const
+{
+	const auto* setting = numericSetting ("scope.maxAmplitudeZoom");
+	return setting != nullptr ? getNumericSetting (*setting) : scope::defaultMaxAmplitudeZoom;
+}
+
+void SettingsStore::setScopeMaxAmplitudeZoom (int times)
+{
+	if (const auto* setting = numericSetting ("scope.maxAmplitudeZoom"))
+	{
+		storeNumericPreference (*setting, times);
+	}
+}
+
 playback::scope::MutedDisplayMode SettingsStore::getScopeMutedDisplay (void) const
 {
 	return mutedDisplayFromString (file != nullptr ? file->getValue (kScopeMutedDisplayKey) : juce::String());

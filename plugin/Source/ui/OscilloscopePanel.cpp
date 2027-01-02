@@ -293,6 +293,7 @@ void OscilloscopePanel::applySettings (void)
 	appliedRemoveDc = store.getScopeRemoveDc();
 	appliedNormalise = store.getScopeNormalise();
 	appliedMutedDisplay = store.getScopeMutedDisplay();
+	appliedMaxAmplitudeZoom = (double) store.getScopeMaxAmplitudeZoom();
 }
 
 void OscilloscopePanel::syncTilesWithEngine (const std::vector<playback::TrackInfo>& tracks,
@@ -509,6 +510,7 @@ void OscilloscopePanel::refresh (void)
 	options.trigger = appliedTrigger;
 	options.removeDc = appliedRemoveDc;
 	options.normalise = appliedNormalise;
+	options.maxAmplitudeZoom = appliedMaxAmplitudeZoom;
 
 	if (mode == Mode::fallback)
 	{
@@ -696,7 +698,7 @@ double OscilloscopePanel::effectiveAmplitudeZoom (int trackIndex) const
 	if (trackIndex >= 0 && trackIndex < (int) trackViews.size())
 	{
 		return juce::jlimit (playback::scope::kMinAmplitudeZoom,
-							 playback::scope::kMaxAmplitudeZoom,
+							 juce::jmax (playback::scope::kMinAmplitudeZoom, appliedMaxAmplitudeZoom),
 							 trackViews[(size_t) trackIndex].amplitudeZoom);
 	}
 
@@ -969,8 +971,9 @@ bool OscilloscopePanel::handleWheel (juce::Point<int> canvasPosition, const juce
 		return true;
 	}
 
-	view.amplitudeZoom = playback::scope::wheeledAmplitudeZoom (view.amplitudeZoom, direction,
-																store.getScopeAmplitudeWheelStep());
+	view.amplitudeZoom = playback::scope::wheeledAmplitudeZoom (
+		view.amplitudeZoom, direction, store.getScopeAmplitudeWheelStep(),
+		(double) store.getScopeMaxAmplitudeZoom());
 	refresh();
 	return true;
 }
