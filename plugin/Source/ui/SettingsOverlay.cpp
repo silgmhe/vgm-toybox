@@ -37,6 +37,10 @@ namespace
 	constexpr int kSidebarGap = 14;
 	constexpr int kFooterGap = 12;
 	constexpr int kFooterHeight = 32;		// a button face is 28: the bounds are face + 2*inset
+	// ComboBox control height on the stacked pages, matching the Oscilloscope page's combos
+	// (26 = 22 px face + shadow room). The popup row height and the popup font JUCE derives from
+	// it follow the control, so a 32 px box made the Keyboard and Mixer menus outsize the rest.
+	constexpr int kSettingsComboHeight = 26;
 	constexpr int kHeadingHeight = 46;
 	// The Language explanation is a full translated sentence and does not fit on one line at
 	// the page width. Its heading reserves a second line instead of letting JUCE squash the
@@ -1379,7 +1383,16 @@ namespace
 			auto line = area.removeFromTop (kFooterHeight);
 			const int defaultWidth = row.kind == SettingsRowKind::combo ? 200 : 320;
 			const int maxWidth = row.controlMaxWidth > 0 ? row.controlMaxWidth : defaultWidth;
-			row.control->setBounds (line.removeFromLeft (juce::jmin (maxWidth, line.getWidth())));
+			auto control = line.removeFromLeft (juce::jmin (maxWidth, line.getWidth()));
+
+			if (row.kind == SettingsRowKind::combo)
+			{
+				// Keep the 32 px row but centre the combo at the compact height, so its closed box
+				// and its popup rows match the other settings pages.
+				control = control.withSizeKeepingCentre (control.getWidth(), kSettingsComboHeight);
+			}
+
+			row.control->setBounds (control);
 
 			if (index + 1 < rows.size())
 			{

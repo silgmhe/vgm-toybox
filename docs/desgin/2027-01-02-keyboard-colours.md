@@ -322,7 +322,7 @@ ContentSlot::KeyboardPanel::paint()
   键盘配色 / Keyboard colours
   [ 每个通道独立颜色 / One colour per channel        ▾ ]
   ```
-  下拉框宽度与其它下拉框一致（`jmin(200, rowWidth)`，高 32 行内居中），组件 id `settings.keyboard.colorMode`；选项顺序：按通道类型、按芯片、单色、每个通道独立颜色（默认选中最后一项）。
+  下拉框宽度与其它下拉框一致（`jmin(200, rowWidth)`），控件高 26 px（与示波器页下拉框一致，在 32 px 行内居中；弹出菜单行高由统一规则 `ui/ComboPopup.h` 决定），组件 id `settings.keyboard.colorMode`；选项顺序：按通道类型、按芯片、单色、每个通道独立颜色（默认选中最后一项）。
 - 不新增提示段落；鼠标悬停标题/下拉框显示 `settings.keyboard.colorModeTooltip`。
 - 面板尺寸：不增高，保持 `kPanelWidth=720`、`kPanelHeight=660`；新行占用约 66 px，现有布局余约 20 px。实现后用 `settings-shot` 与中/英、深/浅四张截图确认所有控件无裁切、文字无横向压扁。
 - 示波器页的「波形配色」下拉框位置与排版不变，仅选项文案键改为共享键，文本保持中英文原值。
