@@ -177,7 +177,7 @@ juce::Colour readableColor (juce::Colour base, juce::Colour background,
 | 波形窗悬停外环 | 同内环的结果 | `theme::card()` | 装饰（沿用现有 0.30） | 0.30 |
 | 响度条填充 | 通道色 | 条槽 `theme::track()` | 3.0（含 0.9 合成） | 0.9 |
 | 按下白键填充 | 通道色 | 未按下白键 `theme::keyWhite()` | 3.0 | 1.0 |
-| 按下黑键填充 | 通道色 `.darker (0.22f)`（沿用现有压暗） | 未按下黑键 `theme::keyBlack()` | 3.0 | 1.0 |
+| 按下黑键填充 | 通道色（与白键同一基础色，不再压暗 `.darker(0.22f)`） | 未按下白键 `theme::keyWhite()`（黑键位于白键之上；不再以 `keyBlack()` 为底色） | 3.0 | 1.0 |
 | 键上音名文字 / 离键圆盘文字 | 通道色 | 圆盘底 `theme::keyWhite()` | 4.5 | 1.0 |
 | 离键箭头 | 通道色 | 琴床/键区 `theme::keyWhite()` | 3.0 | 0.9 |
 | 离键箭头光晕、圆盘光晕 | 箭头/圆盘的达标色 | `theme::keyBed()`/键区 | 装饰（通道色 0.30 alpha 替代原 `accentGlow`） | 0.30 |
@@ -204,7 +204,7 @@ juce::Colour readableColor (juce::Colour base, juce::Colour background,
 3. `paintMeter(g, area, channel, channelColour)`：
    - 条槽仍 `theme::track()`；填充改为 `readableColor(channelColour, theme::track(), 3.0f, 0.9f).withAlpha(0.9f)`，仍只在 `level > kSilenceLevel` 时绘制，仍不设阈值分段。
 4. 键盘回调：`paintChannelRow` 把 `channelColour` 交给 `paintKeys` 回调；`KeyboardPanel::paint()` 的 lambda 捕获每行颜色传给 `paintKeyboard(g, area, note, bedShadow, channelColour)`。`paintKeyboard` 内：
-   - `litWhite = readableColor(channelColour, theme::keyWhite(), 3.0f)`；`litBlack = readableColor(channelColour.darker(0.22f), theme::keyBlack(), 3.0f)`；
+   - 按下白键与按下黑键共用 `litKey = readableColor(channelColour, theme::keyWhite(), 3.0f)`：黑键不再先 `.darker(0.22f)` 再对 `theme::keyBlack()` 求对比度。原因是暗色主题里 `keyBlack` 是较亮的键面（`#737b89`，比 `keyWhite` 的 `#39404b` 亮），旧规则会把鲜亮的通道色压向 `onAccent`，按下黑键变成接近背景的暗块（如红色 `#e06c75` → `#412c33`）；黑键的形态、1 px 下沉、顶部内阴影、底部亮线与音名圆盘已足以表达「黑键按下」，填色保留通道色本身。回归断言见 `UiButtonTest::checkChannelContrast()`；
    - 按下键填充用上述两色；未按键、琴床、键缝不变；
    - 按下键圆盘底 `keyWhite`、边框 `cardBorder`、顶部内阴影与底部 `onAccent` 亮线保持；圆盘内音名用 `readableColor(channelColour, theme::keyWhite(), 4.5f)`；
    - 离键箭头：`arrowColour = readableColor(channelColour, theme::keyWhite(), 3.0f, 0.9f)`；箭头填充 `arrowColour.withAlpha(0.9f)`；原 `theme::accentGlow()` 光晕改为 `arrowColour.withAlpha(0.30f)`（箭头与圆盘同色）；离键圆盘底/边框保持 `keyWhite`/`cardBorder`，圆盘内文字与键上音名同一 4.5:1 公式；

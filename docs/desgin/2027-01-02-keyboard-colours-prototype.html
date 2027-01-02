@@ -941,7 +941,9 @@
 	function buildKeyboardHtml(row, raw) {
 		const P = palette();
 		const litWhite = readableColor(raw, P.keyWhite, 3.0, 1.0);
-		const litBlack = readableColor(darker(raw, 0.22), P.keyBlack, 3.0, 1.0);
+		// Pressed black keys keep the same channel colour as white keys; the old darker()/keyBlack
+		// rule buried bright dark-theme colours against the lighter black-key face.
+		const litBlack = litWhite;
 		const noteText = readableColor(raw, P.keyWhite, 4.5, 1.0);
 		const arrow = readableColor(raw, P.keyWhite, 3.0, 0.9);
 		const arrowSoft = rgbString(arrow, 0.30);

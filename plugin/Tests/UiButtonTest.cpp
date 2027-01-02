@@ -827,7 +827,6 @@ void checkChannelContrast (void)
 		theme::setTheme (id);
 
 		const juce::Colour keyWhite = theme::keyWhite();
-		const juce::Colour keyBlack = theme::keyBlack();
 		const juce::Colour track = theme::track();
 		const juce::Colour card = theme::card();
 		const juce::Colour waveBg = card.darker (0.05f);
@@ -855,9 +854,7 @@ void checkChannelContrast (void)
 			};
 
 			checkFloor (base, keyWhite, 4.5, 1.0f, "key label text reaches 4.5:1 on keyWhite");
-			checkFloor (base, keyWhite, 3.0, 1.0f, "lit white key reaches 3:1 against keyWhite");
-			checkFloor (base.darker (0.22f), keyBlack, 3.0, 1.0f,
-						"lit black key reaches 3:1 against keyBlack");
+			checkFloor (base, keyWhite, 3.0, 1.0f, "lit white and black keys reach 3:1 against keyWhite");
 			checkFloor (base, track, 3.0, 0.9f, "meter fill reaches 3:1 on the track slot");
 			checkFloor (base, card, 3.0, 1.0f, "wave hover ring reaches 3:1 on the card");
 			checkFloor (base, waveBg, 3.0, 0.9f, "active waveform reaches 3:1 in its window");
@@ -869,6 +866,16 @@ void checkChannelContrast (void)
 	}
 
 	check (keptOriginal, "readableColor does not recolour already-readable channels");
+
+	// Regression: pressed black keys used to darken the channel colour and contrast it against
+	// keyBlack (the lighter face in dark). Mid-bright palette colours became near-background
+	// blocks; on the keyWhite backdrop the same colours stay themselves.
+	theme::setTheme (theme::Id::dark);
+	check (theme::readableColor (theme::channelColor (3), theme::keyWhite(), 3.0)
+			   == theme::channelColor (3)
+			   && theme::readableColor (theme::channelColor (4), theme::keyWhite(), 3.0)
+					  == theme::channelColor (4),
+		   "dark-theme pressed black keys keep their bright channel colours");
 	theme::setTheme (theme::Id::light);
 }
 

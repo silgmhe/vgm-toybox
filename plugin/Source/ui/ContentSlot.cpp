@@ -1084,14 +1084,18 @@ private:
 		g.drawRoundedRectangle (bed.reduced (0.5f), 5.0f, 1.0f);
 
 		// The keys take their colours from the palette; nothing here mixes card and text, because a
-		// ratio that reads well on the light card is mud on the dark one. The lit keys carry the
-		// row's channel colour, lifted to a 3:1 floor against the key they are pressed over
-		// (D5); the note ink on the keyWhite disc needs 4.5:1 because it is small text.
+		// ratio that reads well on the light card is mud on the dark one. Pressed white and black
+		// keys both carry the row's channel colour, lifted to a 3:1 floor against the white key
+		// bed (D5); the note ink on the keyWhite disc needs 4.5:1 because it is small text.
+		//
+		// The black key used to use a darkened channel colour contrasted against keyBlack. In the
+		// dark theme keyBlack is the *lighter* key face, so that rule pushed bright palette
+		// colours towards onAccent and turned pressed black keys into near-background blocks.
+		// Shape, the 1 px press offset, the top inner shadow, the bottom line and the note disc
+		// already say "black key, pressed", so the fill itself can stay the channel's colour.
 		const juce::Colour whiteKey = theme::keyWhite ();
 		const juce::Colour blackKey = theme::keyBlack ();
 		const juce::Colour litKey = theme::readableColor (channelColour, whiteKey, 3.0f);
-		const juce::Colour litBlack
-			= theme::readableColor (channelColour.darker (0.22f), blackKey, 3.0f);
 		const juce::Colour keyInk = theme::readableColor (channelColour, whiteKey, 4.5f);
 
 		const auto drawKey = [&] (int keyNote, juce::Rectangle<float> key, bool black)
@@ -1102,7 +1106,7 @@ private:
 			// have gone. The key is drawn one pixel taller to keep its top edge where it was.
 			const juce::Rectangle<float> face = lit ? key.translated (0.0f, 1.0f) : key;
 
-			g.setColour (lit ? (black ? litBlack : litKey) : (black ? blackKey : whiteKey));
+			g.setColour (lit ? litKey : (black ? blackKey : whiteKey));
 			g.fillRoundedRectangle (face, 1.5f);
 
 			if (lit)
