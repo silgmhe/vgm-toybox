@@ -1199,11 +1199,12 @@ KeyboardSettingsPage::KeyboardSettingsPage (void)
 	// 1 is "follow the song"; the rest are the notes a player is likely to want fixed.
 	startNote.setComponentID ("settings.keyboard.startNote");
 	startNote.addItem (i18n::tr ("settings.keyboard.startAuto"), 1);
-	// The three fixed starts are MIDI notes 24, 36 and 48; what they are called follows the
-	// middle-C setting, so the labels are filled in by refresh() rather than written here.
-	startNote.addItem (juce::String (), 2);
-	startNote.addItem (juce::String (), 3);
-	startNote.addItem (juce::String (), 4);
+	// Non-empty placeholders on purpose: JUCE's ComboBox::addItem drops empty strings, so adding
+	// them blank left the combo with only "Auto" and no way to pick a fixed start. The real names
+	// follow the middle-C setting and are written by refresh() before this page is shown.
+	startNote.addItem ("C", 2);
+	startNote.addItem ("C", 3);
+	startNote.addItem ("C", 4);
 	startNote.onChange = [this]
 	{
 		static const int notes[] = { -1, 24, 36, 48 };
