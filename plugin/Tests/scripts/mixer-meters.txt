@@ -116,11 +116,27 @@ host 0.3 playing
 tick
 assert engine mixerLine.2 == 1
 
-# Clicking the meter strip clears the hold to zero at once: the line is gone and the held level
-# drops to the current bar (a fresh peak starts from here, not the old high).
+# Clicking the meter strip clears the hold to zero at once, and the decaying bar must not be
+# taken for a new peak: the line stays hidden over the following ticks until a fresh peak.
 clickat mixer.track.2 10 100
 assert engine mixerLine.2 == 0
-assert engine mixerHold.2 != 0.1290
+assert engine mixerHold.2 == 0
+tick
+assert engine mixerLine.2 == 0
+assert engine mixerHold.2 == 0
+tick
+assert engine mixerLine.2 == 0
+assert engine mixerHold.2 == 0
+
+# A new peak after the reset arms the line again.
+click mixer.track.2.mute
+host 0.4 playing
+tick
+assert engine mixerHold.2 != 0
+click mixer.track.2.mute
+host 0.5 playing
+tick
+assert engine mixerLine.2 == 1
 
 # Pausing clears every hold to exactly zero: the line disappears and stays gone.
 engine pause

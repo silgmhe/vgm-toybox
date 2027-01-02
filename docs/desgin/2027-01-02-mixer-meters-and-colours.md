@@ -12,7 +12,7 @@
 
 1. **电平表峰值保持线（peak hold）**：每根左右声道柱上方各有一条 **1.5 px** 短横线（`peakLineThickness = 1.5f`，`peakLineAlpha = 0.68f`，略透明，避免在柱顶过于抢眼），记录该声道自上次重置以来到达过的最高电平。新峰值到达立刻上移；保持 `mixer.peakHoldMs` 后，以 `mixer.peakFallDbPerSec` 的速率在 dB 域匀速回落；线只画在柱顶之上，低于/等于柱顶时隐藏。时间用真实经过毫秒计算，不按刷新 tick 计数（`keyboard.refreshHz` 是 10–60 Hz 可调）。
 2. **超过 0 dB 的警示色——建议做，且不新增颜色、不新增开关**：正常峰值线用 `theme::primaryText()`；保持峰值线性电平 > 1.0（高于 0 dBFS）时改用 `theme::readableColor(theme::meterHigh(), theme::track(), 3.0)`（复用现有"0 dB 及以上"的红色，浅色主题原红色只有 2.6:1，经既有可读性函数压深到 ≥ 3:1；深色 3.06:1 已达标）。阈值固定 0 dBFS，与刻度 `0`、削波定义一致；峰值回落到 0 dB 以下后自动恢复普通颜色。若想先不做，只需去掉这一个分支与对应断言。
-3. **重置直接归零**：`停播 / 换歌 / 点击某通道的电平表` 时，该通道的左右保持峰值立即设为 0（不做回坠动画，柱体保留既有衰减规则）；重置后横线随即消失，直到下一次新峰值。
+3. **重置直接归零**：`停播 / 换歌 / 点击某通道的电平表` 时，该通道的左右保持峰值立即设为 0（不做回坠动画，柱体保留既有衰减规则）；重置后横线随即消失，并且**衰减中的旧柱体不会把线重新顶出来**——只有柱体回升超过重置时刻的电平（新的峰值/瞬态）才重新开始累积。
 4. **混音台 32 色配色**：新增独立设置 `mixer.colorMode`，四种模式（`family`/`chip`/`single`/`track`）完全复用 `playback::channelColorSlot()` 与 `theme::channelColor()`，默认同为 `settings::color::defaultMode = track`；设置页新增 **Mixer / 混音器** 子面板（放在 Oscilloscope 之后），包含配色下拉、峰值保持时间与回落速度三项。着色范围为**轨道条的声相弧线、推子填充**；电平柱（槽底与绿/黄/红电平梯度填充）、峰值线、M/S、旋钮面、推子帽、选择器、名称均不跟通道色。**Master 条保持 `theme::accent()`**（母带不是轨道，没有 32 色槽位；原型中可见）。
 5. **声像旋钮弧线**：参照 FL Studio，中心（pan = 0）**不画弧**；向左右拧动时，弧线从中心（正上方）向目标方向延伸，左负右正；颜色即该轨道配色。只对声相旋钮生效，`SyncGroup` 的偏移旋钮保持原"从起止点画弧"的行为。纯几何函数 `rotaryArcSpan()` 可单测。
 6. **可读性统一**：每条轨道只算一个 `stripColour = theme::readableColor(rawChannelColour, theme::track(), theme::kGraphicContrastFloor)`（3:1），声相弧线与推子填充共用它。`track()` 是两套主题中比轨道条底色更严格（更接近文字色亮度方向）的底面，对 3:1 的校准同时保证弧线在轨道条底色上也达标，且整条轨道的两种零件不会出现两种色值。
@@ -53,9 +53,9 @@
 | # | 决策 | 内容与理由 |
 |---|---|---|
 | **D1** | 峰值线语义 | 每根柱（左/右）独立持有自己的峰值保持线；只显示在柱顶上方严格高于当前柱顶时（同高不画，避免与柱顶/边框混成一条）；峰值线表示电平而非通道身份，**不使用通道色** |
-| **D2** | 时间模型 | 以真实毫秒计时（`juce::Time::getMillisecondCounterHiRes()`），不按 tick 计数；播放中柱体包络沿用现有 `decayPeak()`（不改既有柱体衰减），保持线以**当前柱体包络**为输入；新峰值（`current > held`）刷新保持线并重置保持计时；保持结束后在 dB 域按 `fallDbPerSec` 匀速下降；下限到 `meter::minDb`（-60 dB）归 0；始终钳制 `held >= current`。纯函数放进新头文件 `ui/MeterPeak.h`（与 `MeterScale.h` 同风格，header-only），可直接单测 |
+| **D2** | 时间模型 | 以真实毫秒计时（`juce::Time::getMillisecondCounterHiRes()`），不按 tick 计数；播放中柱体包络沿用现有 `decayPeak()`（不改既有柱体衰减），保持线以**当前柱体包络**为输入；新峰值（`current > held`）刷新保持线并重置保持计时；保持结束后在 dB 域按 `fallDbPerSec` 匀速下降；下限到 `meter::minDb`（-60 dB）归 0；始终钳制 `held >= current`。点击/重置后的状态用 `cleared` 标记：只有在柱体回升超过重置时刻的电平时才重新武装（避免衰减中的旧柱体被当成新峰值）；`lastBarLevel` 记录上一次柱体电平用于判定。纯函数放进新头文件 `ui/MeterPeak.h`（与 `MeterScale.h` 同风格，header-only），可直接单测 |
 | **D3** | 两个设置项 | 新增 `mixer.peakHoldMs`（0–3000 ms，步长 100，默认 1000 ms，后缀 `" ms"`）与 `mixer.peakFallDbPerSec`（6–120 dB/s，步长 6，默认 24 dB/s，后缀 `" dB/s"`），都进 `SettingsDefaults.h::mixer`、`NumericSettings.cpp` 表与 `SettingsStore`。拆成两个而不是一个，因为"停多久"与"落多快"是两种独立调节；默认 1 s + 24 dB/s（满量程 66 dB 约 2.75 s 落完）。0 ms 表示立即开始回落，不是关闭线 |
-| **D4** | 超 0 dB 警示色与重置 | **建议实施警示**：基色在普通情况为 `theme::primaryText()`，保持值线性 > 1.0 时为 `theme::meterPeakColour(true)`（`readableColor(meterHigh(), track(), kGraphicContrastFloor)`）；绘制时统一叠加 `peakLineAlpha = 0.68f`（线高 `peakLineThickness = 1.5f`）——基色按 ≥3:1 选取，半透明合成后的对比度作为辅助标记有意降低，使横线不抢电平柱的视觉重量（警示仍由红色基色、柱体 0 dB 以上红色区与 0 刻度共同表达）。不新增调色板色值、不加开关；0 dBFS 阈值与刻度 0 一致。重置策略按用户决定"直接归零"：点击某通道电平表区域把该通道 L/R 保持值立即清 0；停播/暂停（`!engine.isPlaying()`）与换歌/重建条带同样清 0；柱体保留原有快速下落 |
+| **D4** | 超 0 dB 警示色与重置 | **建议实施警示**：基色在普通情况为 `theme::primaryText()`，保持值线性 > 1.0 时为 `theme::meterPeakColour(true)`（`readableColor(meterHigh(), track(), kGraphicContrastFloor)`）；绘制时统一叠加 `peakLineAlpha = 0.68f`（线高 `peakLineThickness = 1.5f`）——基色按 ≥3:1 选取，半透明合成后的对比度作为辅助标记有意降低，使横线不抢电平柱的视觉重量（警示仍由红色基色、柱体 0 dB 以上红色区与 0 刻度共同表达）。不新增调色板色值、不加开关；0 dBFS 阈值与刻度 0 一致。重置策略按用户决定"直接归零"：点击某通道电平表区域把该通道 L/R 保持值立即清 0，并进入 `cleared` 状态（衰减中的旧柱体不算新峰值，线保持隐藏，直到柱体回升超过重置时刻电平）；停播/暂停（`!engine.isPlaying()`）与换歌/重建条带同样清 0；柱体保留原有快速下落 |
 | **D5** | 混音台配色设置 | 新增独立设置 `mixer.colorMode`（默认 `settings::color::defaultMode`，即 `track`），与 `scope.colorMode`/`keyboard.colorMode` 互不影响；四个值的序列化拼写走同一个 `kColorModeNames` 与 `modeFromSpelling()`；混音器设置页下拉复用共享 `kColorItems` 与 `colorMode.*` 选项文案 |
 | **D6** | 着色范围 | 仅**轨道条的声相旋钮弧线**与**推子槽填充**使用轨道色；不跟通道色：电平柱槽底与**填充**（电平梯度）、峰值线（中性/警示）、声相旋钮刻线与指针、旋钮面、推子帽、推子槽底、M/S、输出与 MIDI 选择器、名称/类型图标、轨道条背景。理由：电平/削波是通用电平语义，混进通道色会混淆读数；旋钮帽/推子帽是金属材质角色。**原型评审否决过两项扩展**：电平柱整体改用 32 色、以及电平柱槽底淡染 16% 轨道色——前者破坏电平/削波读数并放大小红绿冲突，后者观感偏花、与整条混音台不协调，均不采用 |
 | **D7** | 取色来源 | 每条轨道直接调用已有的 `playback::channelColorSlot(mode, chips::familyOf(track.channelKind), track.chipIndex, trackIndex)`；`slot < 0`（`family` 模式下未知 family）回退 `theme::secondaryText()`（与示波器/键盘一致）。`chipIndex`、`trackIndex` 均来自 `engine.getTracks()`，与示波器、键盘同一份 `TrackInfo`。`track` 模式下同一轨恰与键盘/示波器的该轨同色；不新增色表或第二次槽位算法 |
@@ -77,7 +77,12 @@ struct PeakHold
 {
 	float heldLinear = 0.0f;		// 当前保持的线性峰值（0 = 无）
 	float holdRemainingMs = 0.0f;	// 保持计时剩余；0 = 可以开始回落
+	float lastBarLevel = 0.0f;		// 上一次推进（或重置）时的柱体电平
+	bool cleared = false;			// 重置等待态：保持为 0，直到柱体回升超过 lastBarLevel
 };
+
+/** 点击/重置后的状态：保持值归零，lastBarLevel 记下当时的柱体电平。 */
+PeakHold clearPeakHold (float barLevel);
 
 /** 推进一根柱的峰值保持。currentLevel 是这一步显示的柱体电平（已衰减包络）；
 	elapsedMs 是距上次调用的真实毫秒；holdMs/fallDbPerSec 来自 mixer 设置。 */
@@ -93,12 +98,13 @@ bool isOverZeroDb (float linearLevel);
 
 行为顺序（每个声道独立）：
 
-1. `currentLevel = max(0, currentLevel)`，`elapsedMs = max(0, elapsedMs)`。
-2. 若 `currentLevel > state.heldLinear`：`held = currentLevel`，`holdRemainingMs = holdMs`，返回。
-3. 否则先消耗保持时间：若 `holdRemainingMs > 0`，用 `elapsedMs` 抵掉剩余；**跨过保持到期点的那部分时间**才用于回落（保证 15 Hz 与 60 Hz 刷新下同一时刻的线高一致）。
-4. 回落：`heldDb = 20*log10(held)`，`heldDb -= fallDbPerSec * fallMs / 1000`；`heldDb <= meter::minDb (-60)` 时 `held = 0`，否则 `held = 10^(heldDb/20)`。
-5. 最后 `held = max(held, currentLevel)`（柱体回升时线不低于柱；保持线不会出现在柱内部）。
-6. 保持计时为 0 且 `held == 0` 时状态自然停在零（不产生额外重绘）。
+1. `currentLevel = max(0, currentLevel)`，`elapsedMs = max(0, elapsedMs)`；记录 `previousBar = lastBarLevel`，再把 `lastBarLevel = currentLevel`。
+2. 若 `cleared`：只有在 `currentLevel > previousBar`（且 > 0）时才把 `cleared` 清掉、`held = currentLevel`、`holdRemainingMs = holdMs` 当作新峰值；否则 `held = 0`、`holdRemainingMs = 0` 返回（衰减中的旧柱体不会重新顶出横线）。
+3. 否则若 `currentLevel > state.heldLinear`：`held = currentLevel`，`holdRemainingMs = holdMs`，返回。
+4. 否则先消耗保持时间：若 `holdRemainingMs > 0`，用 `elapsedMs` 抵掉剩余；**跨过保持到期点的那部分时间**才用于回落（保证 15 Hz 与 60 Hz 刷新下同一时刻的线高一致）。
+5. 回落：`heldDb = 20*log10(held)`，`heldDb -= fallDbPerSec * fallMs / 1000`；`heldDb <= meter::minDb (-60)` 时 `held = 0`，否则 `held = 10^(heldDb/20)`。
+6. 最后 `held = max(held, currentLevel)`（柱体回升时线不低于柱；保持线不会出现在柱内部）。
+7. 保持计时为 0 且 `held == 0` 时状态自然停在零（不产生额外重绘）。
 
 时间步长无关性作为断言：一次 `advance(…, 200ms)` 与连续 10 次 `advance(…, 20ms)` 的结果在容差内相等。
 
@@ -116,10 +122,10 @@ bool isOverZeroDb (float linearLevel);
 
 | 触发 | 行为 |
 |---|---|
-| 点击某通道电平表区域（`meterBounds`） | 该通道左/右 `PeakHold` 立刻置 `{0, 0}`，下一次绘制横线消失；Master 同理 |
+| 点击某通道电平表区域（`meterBounds`） | 该通道左/右 `PeakHold` 立即置为 `clearPeakHold(bar)`（`held = 0`、`cleared = true`，记下当时柱高），下一次绘制横线消失；后续衰减中的柱体不会重新顶出横线，只有柱体回升超过重置时刻电平（新的峰值）才重新武装；Master 同理 |
 | 停播/暂停（`!engine.isPlaying()`） | 所有通道保持值每 tick 保持为 0；柱体保留既有 `kMeterStopDecay` 快速下落 |
 | 换歌 / 条带重建（`rebuildStrips()`） | 重置全部状态数组（与现有 `meterLeft/Right.assign` 同处） |
-| 播放中点击后继续有声 | 点击清零后，新峰值（下一 tick 柱体/峰值）重新开始累积；不再回显点击前的旧峰值 |
+| 播放中点击后出现新的峰值 | 点击清零后，柱体回升超过重置时刻电平才重新开始累积；不再回显点击前的旧峰值，也不会因为旧柱体仍在衰减而立刻恢复横线 |
 
 不改变引擎峰值计算、音频路径、导出与通知。拖动进度条/跳转后引擎开始产生新块峰值；如需要把"跳转"也作为显式清零事件，可在实现时接 `PlaybackEngine` 的 seek 入口（见 §11 待确认）。
 
@@ -300,14 +306,14 @@ constexpr int defaultPeakFallDbPerSec = 24;
    - 回落到 `minDb` 后归 0；`held >= current` 始终成立；
    - `isOverZeroDb(1.0f) == false`、`isOverZeroDb(1.0001f) == true`；
    - 绘制常量 `peakLineThickness == 1.5f`、`peakLineAlpha == 0.68f`（具名单源，绘制与文档一致）；
-   - 停止/重置不是此函数职责，调用方直接把状态设回 `{0, 0}`（`MixerPanel` 的调用点有断言或 harness）。
+   - 停止/重置不是此函数职责，调用方直接把状态设回 `{0, 0}` 或用 `clearPeakHold(bar)`（`MixerPanel` 的调用点有断言或 harness）；`clearPeakHold` 后的 `advancePeakHold` 断言：衰减/不变的柱体保持 `held == 0`、`cleared == true`、`peakLineShown` 为假，柱体回升超过重置电平才产生新峰值并重新武装。
 2. `rotaryArcSpan`：居中返回空；左/右方向；端点；`fromCentre=false` 保持原行为。
 3. `theme::meterPeakColour` 与 `stripColour` 对比度：两主题 × 32 色 `stripColour` vs `track()` >= 3:1；峰值线**基色**（未叠加透明度）对 `track()`：普通为 `primaryText`（≥3:1）、警示线浅色经校正/深色原值达标均 ≥3:1；半透明叠加后的合成对比度不作为 3:1 断言（D4 的视觉取舍），由截图人工复核。`stripColour` 不达标配色被调整、达标颜色保持原值。
 4. 设置：`mixer.colorMode` 默认 `track`、与 `scope`/`keyboard` 独立、四值 round-trip、非法值回退；`mixer.peakHoldMs` / `mixer.peakFallDbPerSec` 默认与边界、写入文件、无关设置不串改。
 
 ### 9.2 Harness 与截图（界面用眼睛）
 
-- `mixer-meters.txt`：打开设置 → Mixer 页可见三项（text/值：`One colour per channel`、`1000 ms`、`24 dB/s`）→ 设置配色模式后 `assert engine mixerSlot.<track>`（`track` 模式与键盘同轨一致，非混音器视图为 -2）→ 设置保持时间/回落速度读回 → 播放后静音轨道使柱衰减、`engine mixerLine.<track>` 变为 1 → `clickat` 点击电平表后 `mixerLine` 立即为 0 且 `mixerHold` 落到当前柱 → 暂停/停止后 `mixerHold`/`mixerLine` 归 0。
+- `mixer-meters.txt`：打开设置 → Mixer 页可见三项（text/值：`One colour per channel`、`1000 ms`、`24 dB/s`）→ 设置配色模式后 `assert engine mixerSlot.<track>`（`track` 模式与键盘同轨一致，非混音器视图为 -2）→ 设置保持时间/回落速度读回 → 播放后静音轨道使柱衰减、`engine mixerLine.<track>` 变为 1 → `clickat` 点击电平表后 `mixerLine`/`mixerHold` 立即为 0，随后多个 tick 仍为 0（衰减中的旧柱体不算新峰值），取消静音出现新峰值后重新累积并再次出现横线 → 暂停/停止后 `mixerHold`/`mixerLine` 归 0。
 - `mixer-meters-shot.txt`：深/浅主题、四种配色模式、pan 左/中/右、增益差异、峰值保持线（含 Master 超过 0 dBFS 的警示色）与混音器设置页各一张（人工查看，不做像素断言）。基线本地全量 `ctest` 68/68（新增 `app.mixer-meters`）。
 
 ## 10. 里程碑

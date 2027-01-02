@@ -109,8 +109,8 @@ MixerPanel::MixerPanel (toybox::PlaybackEngine& engineToUse)
 	masterStrip.onMidiChannelChanged = [this] (int channel) { engine.setMasterMidiChannel (channel); };
 	masterStrip.onPeakHoldReset = [this]
 	{
-		masterHoldLeft = {};
-		masterHoldRight = {};
+		masterHoldLeft = meter::clearPeakHold (masterPeakL);
+		masterHoldRight = meter::clearPeakHold (masterPeakR);
 		refreshValues();
 	};
 	masterStrip.setMidiState (engine.getMasterMidiChannel(), playback::MidiCapability::melodic);
@@ -223,8 +223,8 @@ void MixerPanel::rebuildStrips (void)
 				return;
 			}
 
-			holdLeft[index] = {};
-			holdRight[index] = {};
+			holdLeft[index] = meter::clearPeakHold (meterLeft[index]);
+			holdRight[index] = meter::clearPeakHold (meterRight[index]);
 			refreshValues();
 		};
 		// A backend without a sequence offers no MIDI, whatever a track's voice could do: the

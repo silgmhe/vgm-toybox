@@ -970,6 +970,21 @@ void checkPeakHold (void)
 	const PeakHold cleared = advancePeakHold ({ 0.001f, 0.0f }, 0.0f, 1000.0f, 0, 24.0f);
 	check (cleared.heldLinear == 0.0f && cleared.holdRemainingMs == 0.0f,
 		   "the line settles at zero past the bottom of the scale");
+
+	// A click clears the line to zero; a decaying bar is not a new peak, and only a rise above
+	// the level at the reset arms the line again (design §4.3).
+	const PeakHold reset = clearPeakHold (0.4f);
+	const PeakHold decaying = advancePeakHold (reset, 0.35f, 40.0f, 1000, 24.0f);
+	check (decaying.heldLinear == 0.0f && decaying.holdRemainingMs == 0.0f && decaying.cleared
+			   && ! peakLineShown (decaying.heldLinear, 0.35f),
+		   "a cleared line stays hidden while the bar decays");
+	const PeakHold flat = advancePeakHold (decaying, 0.35f, 40.0f, 1000, 24.0f);
+	check (flat.heldLinear == 0.0f && flat.cleared,
+		   "a flat bar does not arm a cleared line");
+	const PeakHold rearmed = advancePeakHold (flat, 0.5f, 20.0f, 1000, 24.0f);
+	check (! rearmed.cleared && std::abs (rearmed.heldLinear - 0.5f) < 1e-6f
+			   && std::abs (rearmed.holdRemainingMs - 1000.0f) < 1e-3f,
+		   "a bar rising above the reset level starts a new peak");
 }
 
 /** **The pan knob's centre-start arc** (design doc §6): no arc at centre, growing from the top in
