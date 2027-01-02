@@ -1,6 +1,7 @@
 # 键盘视图：八度标记与自适应音域
 
 - **状态**：已实现（Q1 固定 C2、Q2 上限 7、Q3 是、Q4 箭头且可在「键盘」设置页关闭、Q5 只标 C）
+- **2027-01-02 窗口归属更新**：起始音与可见键数现在由 `KeyboardLayout` 的 `KeyboardWindow` 值统一描述（`windowFor`/`windowForBase`），每行与表头读同一个窗口；见 `docs/issue/2027-01-02-the-keyboard-that-tore-when-its-range-moved.md`。
 - **日期**：2026-10-24
 - **涉及**：`plugin/Source/ui/ContentSlot.cpp` → `ContentSlot::KeyboardPanel::paintKeyboard()`
 

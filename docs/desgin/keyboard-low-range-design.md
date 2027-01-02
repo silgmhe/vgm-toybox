@@ -1,6 +1,7 @@
 # 键盘视图：低于 C2 的音怎么办
 
 - **状态**：已实现（Q1 组合方案、Q2 只扩不缩、Q3 两种手势、Q4 默认自动、Q5 中位数；键宽固定 20 px、上限 B8、极窄时降到 16 px）
+- **2027-01-02 窗口归属更新**：可见窗口改为 `KeyboardLayout` 的纯函数 `windowFor(width, KeyboardRangeRequest)`（`baseNoteFor` + `windowForBase`）算出的单一 `KeyboardWindow`，由面板持有并统一失效；绘制不再重算或写回窗口。见 `docs/issue/2027-01-02-the-keyboard-that-tore-when-its-range-moved.md`。
 - **日期**：2026-10-24
 - **前提**：箭头已改为左右指向（`3b813ff`）；本稿只解决"音域窗口从哪开始"
 
