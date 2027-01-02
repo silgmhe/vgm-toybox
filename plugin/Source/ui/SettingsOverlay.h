@@ -431,6 +431,27 @@ public:
 	void refreshLanguage (void) override;
 
 private:
+	/** How `resized()` lays out one settings row; the order of `rows` is the on-screen order. */
+	enum class RowKind { combo, slider, toggle, comboWithHint };
+
+	/** One row of the page: caption (or toggle text) key, control, optional hint and the layout
+		kind. `resized()` and `refreshLanguage()` read this one table, so adding a row is one
+		entry plus its members instead of an item in four separate lists. */
+	struct Row
+	{
+		RowKind kind = RowKind::combo;
+		juce::Label* caption = nullptr;		// null for toggle rows (the button carries the label)
+		juce::Component* control = nullptr;
+		juce::Label* hint = nullptr;
+		juce::Button* button = nullptr;		// toggle rows only
+		juce::SettableTooltipClient* tooltipTarget = nullptr;
+		const char* captionKey = nullptr;
+		const char* hintKey = nullptr;
+		const char* tooltipKey = nullptr;
+	};
+
+	std::vector<Row> rows;
+
 	juce::Label columnsCaption;
 	juce::ComboBox columnsBox;
 	juce::Label windowCaption;
