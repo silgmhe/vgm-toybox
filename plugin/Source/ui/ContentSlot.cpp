@@ -1358,9 +1358,9 @@ private:
 		This is a different quantity from the mixer's meters, which show what is coming out of the
 		speakers and turn amber and red as it approaches full scale. A channel's velocity says how
 		hard the note is played, and a pulse played at full volume is the normal case rather than a
-		warning - so it gets the accent colour, the same one the lit key uses, and no threshold.
-		Painting it red at the top of the scale made every square-wave song look like it was about
-		to clip.
+		warning - so it gets the row's channel colour (readable against the track), the same one
+		the lit key uses, and no threshold. Painting it red at the top of the scale made every
+		square-wave song look like it was about to clip.
 	*/
 	toybox::PlaybackEngine& engine;
 	toybox::playback::ChipStateSnapshot snapshot;
