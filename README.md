@@ -172,10 +172,16 @@ The play page keeps the song information and chip mute card above, and the trans
 content area. **View** (Ctrl+1/2/3) switches the content area between:
 
 - **Mixer** - one strip per chip channel: level and pan, mute and solo, a channel glyph, output-bus
-  selector and MIDI channel selector. The master strip has master level, mute, output and merged
-  MIDI. The header switches the mixer on/off (off uses one plain player and less CPU), toggles the
-  mixer's audio DC blocker, and offers *Spread outputs* and *Merge to master* routing shortcuts.
-  The chip card above the mixer mutes a whole chip at a time.
+  selector and MIDI channel selector. Each L/R meter draws a thin peak-hold line above the bar
+  (held for 1 s then falling at 24 dB/s by default, turning to the warning colour above 0 dBFS);
+  clicking a meter, pausing or stopping and changing song clear it to zero. The pan arc and fader
+  fill take the strip's channel colour from the shared 32-colour palette; centred pan draws no
+  arc, and the master strip keeps the accent. The master strip has master level, mute, output and
+  merged MIDI. The header switches the mixer on/off (off uses one plain player and less CPU),
+  toggles the mixer's audio DC blocker, and offers *Spread outputs* and *Merge to master* routing
+  shortcuts. The chip card above the mixer mutes a whole chip at a time. **Settings → Mixer** picks
+  the strip colouring (channel type / chip / single / one per channel, default one per channel),
+  the peak-hold time (0-3000 ms) and the peak fall speed (6-120 dB/s).
 - **Keyboard** - one row per channel, grouped by chip: channel name, mute/solo, current note,
   waveform/table preview, a live piano keyboard with the sounding key lit, and a level meter. The
   waveform, lit keys, hover ring and level meter take the row's channel colour from the same
@@ -223,8 +229,9 @@ only - there is no MIDI file export, and incoming MIDI is not used.
 The **Settings** overlay gathers the preferences in one sidebar: **Appearance** (theme, interface
 font), **General** (startup behaviour, settings folder, paint diagnostics), **Language**, **MIDI**
 (pitch bend range, send pitch bend, sample-root transpose), **NSF**, **VGM**, **Keyboard**,
-**Oscilloscope**, **FM** (how FM notes are rendered for display and export), **Export**, and in the
-standalone **Audio** (the audio/MIDI device dialog). Most switches also appear in the **Options**
+**Oscilloscope**, **Mixer** (strip colouring, peak-hold time and fall speed), **FM** (how FM notes
+are rendered for display and export), **Export**, and in the standalone **Audio** (the audio/MIDI
+device dialog). Most switches also appear in the **Options**
 and **Theme** menus from the same stored values.
 
 In the standalone the window's native title bar and its Choose Font / Audio-MIDI Settings dialogs
