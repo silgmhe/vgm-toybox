@@ -2,7 +2,7 @@
 
 > 现象：设置（Settings）遮罩里，**Keyboard 与 Mixer 页**的下拉框弹出菜单比别的页面更“大”——菜单项更高、字也更大；其他设置页以及混音台/选曲/Transport 的下拉框看起来正常。问题早于本轮 feature 与 Review 修复，不是新引入的。
 >
-> 结论：逻辑链是「**ComboBox 控件高度 → Label 高度 → PopupMenu 标准行高 → 弹出字号（按行高自动缩放）**」。设置页的 9 个下拉框是普通 `juce::ComboBox`，走 JUCE 默认选项（行高 = 控件高 − 2）；其他面板全部是 `SyncedComboBox`，它在 `showPopup()` 里绕开默认选项，自己把行高压成 `max(18, 高 − 6)`。这个规则只写在子类里，于是设置页（尤其 32 px 高的 Keyboard / Mixer 页下拉框）一直用 30 px / 17 px 的大菜单。
+> 结论：逻辑链是「**ComboBox 控件高度 → Label 高度 → PopupMenu 标准行高 → 弹出字号（按行高自动缩放）**」。设置页的 10 个下拉框是普通 `juce::ComboBox`，走 JUCE 默认选项（行高 = 控件高 − 2）；其他面板全部是 `SyncedComboBox`，它在 `showPopup()` 里绕开默认选项，自己把行高压成 `max(18, 高 − 6)`。这个规则只写在子类里，于是设置页（尤其 32 px 高的 Keyboard / Mixer 页下拉框）一直用 30 px / 17 px 的大菜单。
 >
 > 状态：已修复（`7acd72e` 统一弹出菜单行高规则、`312c653` 收紧 Keyboard / Mixer 的下拉框控件高度；`ctest` 68/68，`dist/` 已更新，2027-01-02）。
 
@@ -23,7 +23,7 @@
 
 | 位置 | 类型 | 控件高度 |
 |---|---|---|
-| 设置页 9 个下拉框（Keyboard / Mixer / Oscilloscope / Language / Export） | 普通 `juce::ComboBox` | Keyboard/Mixer 32，Language 28，Oscilloscope 26，Export 24 |
+| 设置页 10 个下拉框（Keyboard / Mixer / Oscilloscope / Language / Export） | 普通 `juce::ComboBox` | Keyboard/Mixer 32，Language 28，Oscilloscope 26，Export 24 |
 | 混音台每轨输出 / MIDI 下拉框 | `SyncedComboBox` | 26 |
 | 歌曲选择下拉框 | `SyncedComboBox` | 22 |
 | Transport 循环 / 淡变下拉框 | `SyncedComboBox` | 30 |

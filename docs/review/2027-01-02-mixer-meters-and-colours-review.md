@@ -117,4 +117,3 @@ assert engine mixerLine.2 == 0        # FAIL: was 1
 - `uv run --project tools toybox-build --test --no-deploy`：R-1 修复后 **68/68 通过**（`vgm_ui_test` 的 `checkPeakHold` 新断言、`app.mixer-meters` 的跨 tick/新峰值/视图哨兵断言全过）；完成 R-2/R-3/R-4 结构改动后再次全量构建并 **68/68 通过**。
 - 截图回归（用当次构建的 `build/plugin/vgm_app_test.exe`）：重跑 `settings-shot.txt`、`mixer-meters-shot.txt`、`oscilloscope-shots.txt`、`keyboard-colours-shot.txt` 均 `all checks passed`；查看 `settings-mixer-dark.png`、`settings-keyboard-dark.png`、`settings-oscilloscope.png`，三页的行位置、控件宽度与重构前一致，无裁切；`mixer-meters-dark-lines.png` 中静音轨与 Master 的峰值线正常。
 - `tools/` 未改，未重跑 `pytest`；最终提交前重新执行颜色字面量自检、`git diff --check` 与工作树检查。
-

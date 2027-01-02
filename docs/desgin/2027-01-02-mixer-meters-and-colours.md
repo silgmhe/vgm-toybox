@@ -346,4 +346,4 @@ constexpr int defaultPeakFallDbPerSec = 24;
 | 本文档与 README 更新 | 设计与使用说明同步（`02e2137`） |
 | 审查修复 | `9d8f4d0`（`MeterLevels` 字段/参数命名，R-7）、`cb3b1aa`（点击重置后 `cleared` 等待新峰值，R-1）、`5ebd50e`（Mixer 页语言切换重排，R-6）、`bb34b77`（harness 视图哨兵与参数校验，R-8）、`830f7f3`（`MixerStripColour.h` 纯函数，R-4）、`be88a83`（共享设置行表与数值滑块助手、`SettingsStore` 配色助手，R-2/R-3）；详见 `docs/review/2027-01-02-mixer-meters-and-colours-review.md` §七 |
 
-验证（`toybox-build --test`，含发布 `dist/`）：`ctest` **68/68 通过**；`vgm_ui_test`（含 `checkPeakHold`/`checkRotaryArc`/`checkMixerContrast`）、`vgm_keyboard_test`、`mixer-meters.txt`、`keyboard-range.txt`、`keyboard-colours.txt` 全部 `all checks passed`；`mixer-meters-shot.txt` 全部截图已人工查看（深/浅主题、四种配色、pan 左/中/右、峰值保持线与 Master >0 dB 警示色、混音器设置页）。颜色字面量自检与 `git diff --check` 为空。真实窗口（Standalone）的手感/观感验收待用户确认。
+验证（`toybox-build --test`，含发布 `dist/`）：`ctest` **68/68 通过**；`vgm_ui_test`（含 `checkPeakHold`/`checkRotaryArc`/`checkMixerContrast`）、`vgm_keyboard_test`、`mixer-meters.txt`、`keyboard-range.txt`、`keyboard-colours.txt` 全部 `all checks passed`；`mixer-meters-shot.txt` 全部截图已人工查看（深/浅主题、四种配色、pan 左/中/右、峰值保持线与 Master >0 dB 警示色、混音器设置页）。颜色字面量自检与 `git diff --check` 为空。真实窗口（Standalone）的手感/观感已由用户确认「效果不错」。
