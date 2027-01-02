@@ -1,0 +1,102 @@
+# Screenshots of the mixer's channel colours, centre-start pan arcs, peak-hold lines and the
+# Mixer settings page. For human review - the assertions live in mixer-meters.txt.
+#
+# Run:  mkdir build\shots  (if needed)
+#       build\plugin\vgm_app_test plugin\Tests\scripts\mixer-meters-shot.txt
+# Output: build/shots/mixer-meters-*.png and build/shots/settings-mixer-dark.png
+#
+# Uses the repository asset vrc7_song.nsf (11 tracks: 2A03 x5 then VRC7 FM 1..6).
+# Pans are set left / centre / right on the first three strips, gains differ so the fader fills
+# have different heights, and the master gain is raised with all tracks loud enough that the
+# master peak crosses 0 dBFS - its peak-hold line then shows the warning colour.
+host 0.0 stopped
+size 1500 1000
+menu invoke theme.dark
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+
+menu invoke view.mixer
+tick
+
+set mixer.pan.0 -1
+set mixer.pan.1 0
+set mixer.pan.2 1
+set mixer.gain.0 2
+set mixer.gain.1 1.4
+set mixer.gain.2 0.5
+set mixer.gain.3 2
+set mixer.gain.4 2
+set mixer.gain.5 2
+set mixer.gain.6 2
+set mixer.gain.7 2
+set mixer.gain.8 2
+set mixer.gain.9 2
+set mixer.gain.10 2
+set mixer.master.gain 2
+
+engine play
+host 0.2 playing
+host 0.4 playing
+host 0.6 playing
+host 0.8 playing
+tick
+sleep 120
+shot build/shots/mixer-meters-dark-track.png
+
+# The Mixer settings page (defaults: track, 1000 ms, 24 dB/s).
+settings mixer
+tick
+sleep 120
+shot build/shots/settings-mixer-dark.png
+click settings.close
+tick
+
+# Mute a track and the master, then advance a few ticks: the bars decay while the held levels
+# stay, so the peak-hold lines appear above them (the master's above 0 dBFS in the warning
+# colour; track 2's in the normal colour).
+click mixer.track.2.mute
+click mixer.master.mute
+host 1.0 playing
+tick
+tick
+tick
+tick
+sleep 120
+shot build/shots/mixer-meters-dark-lines.png
+
+# The remaining colour modes on the same playing mixer.
+settings mixer
+tick
+set settings.mixer.colorMode 0
+click settings.close
+tick
+sleep 120
+shot build/shots/mixer-meters-dark-family.png
+
+settings mixer
+tick
+set settings.mixer.colorMode 1
+click settings.close
+tick
+sleep 120
+shot build/shots/mixer-meters-dark-chip.png
+
+settings mixer
+tick
+set settings.mixer.colorMode 2
+click settings.close
+tick
+sleep 120
+shot build/shots/mixer-meters-dark-single.png
+
+# Back to one colour per track, light theme.
+settings mixer
+tick
+set settings.mixer.colorMode 3
+click settings.close
+tick
+menu invoke theme.light
+tick
+sleep 120
+shot build/shots/mixer-meters-light-track.png

@@ -1,0 +1,140 @@
+# The mixer's channel colour modes, peak-hold lines and Mixer settings page.
+#
+# Run:  build\plugin\vgm_app_test plugin\Tests\scripts\mixer-meters.txt
+#
+# Uses the repository asset vrc7_song.nsf (11 tracks: 2A03 pulse/triangle/noise/DMC then VRC7
+# FM 1..6). The mixer resolves each strip's colour through the shared playback::channelColorSlot()
+# mapping; `engine mixerSlot.<track>` reads the slot the strip was coloured from.
+# `engine mixerHold.<track|master>` and `mixerLine.<track|master>` read the peak-hold state the
+# strips were fed (line shown = 1 while the held level sits above the bar).
+
+host 0.0 stopped
+size 1400 900
+
+load plugin/Tests/assets/vrc7_song.nsf
+tick
+
+menu invoke view.mixer
+tick
+
+# Default: one colour per track (mixer.colorMode == track), so every strip takes its track index.
+assert engine mixerSlot.0 == 0
+assert engine mixerSlot.5 == 5
+assert engine mixerSlot.10 == 10
+assert engine mixerSlot.99 == -2
+
+# The Mixer page is the one after Oscilloscope in the sidebar and shows the three settings with
+# their defaults: track, 1000 ms and 24 dB/s.
+settings mixer
+tick
+assert settings.page.mixer visible == true
+assert settings.mixer.colorMode visible == true
+assert settings.mixer.colorMode text == "One colour per channel"
+assert settings.mixer.peakHoldMs visible == true
+assert settings.mixer.peakHoldMs value ~= 1000
+assert settings.mixer.peakHoldMs text == "1000 ms"
+assert settings.mixer.peakFallDbPerSec visible == true
+assert settings.mixer.peakFallDbPerSec value ~= 24
+assert settings.mixer.peakFallDbPerSec text == "24 dB/s"
+
+# By channel type: two pulses share slot 0, triangle 1, noise 3, DMC (PCM) 6, FM 4.
+set settings.mixer.colorMode 0
+assert settings.mixer.colorMode text == "By channel type"
+click settings.close
+tick
+assert engine mixerSlot.0 == 0
+assert engine mixerSlot.1 == 0
+assert engine mixerSlot.2 == 1
+assert engine mixerSlot.3 == 3
+assert engine mixerSlot.4 == 6
+assert engine mixerSlot.5 == 4
+assert engine mixerSlot.10 == 4
+
+# By chip: the five 2A03 tracks share the first chip entry, the six VRC7 tracks the second.
+settings mixer
+tick
+set settings.mixer.colorMode 1
+assert settings.mixer.colorMode text == "By chip"
+click settings.close
+tick
+assert engine mixerSlot.0 == 0
+assert engine mixerSlot.4 == 0
+assert engine mixerSlot.5 == 1
+assert engine mixerSlot.10 == 1
+
+# Single colour: every strip takes slot 0.
+settings mixer
+tick
+set settings.mixer.colorMode 2
+assert settings.mixer.colorMode text == "Single colour"
+click settings.close
+tick
+assert engine mixerSlot.0 == 0
+assert engine mixerSlot.5 == 0
+assert engine mixerSlot.10 == 0
+
+# The two peak-hold sliders round-trip through the store and the page.
+settings mixer
+tick
+set settings.mixer.peakHoldMs 500
+assert settings.mixer.peakHoldMs value ~= 500
+assert settings.mixer.peakHoldMs text == "500 ms"
+set settings.mixer.peakFallDbPerSec 48
+assert settings.mixer.peakFallDbPerSec value ~= 48
+assert settings.mixer.peakFallDbPerSec text == "48 dB/s"
+set settings.mixer.peakHoldMs 1000
+set settings.mixer.peakFallDbPerSec 24
+set settings.mixer.colorMode 3
+assert settings.mixer.colorMode text == "One colour per channel"
+click settings.close
+tick
+assert engine mixerSlot.5 == 5
+
+# Peak hold: track 2 (noise) sounds during the opening block. Its bar and its line start equal,
+# so the line is hidden; muting the track makes the bar decay while the held level stays, and
+# the line appears above it.
+engine play
+host 0.2 playing
+tick
+assert engine mixerHold.2 != 0
+assert engine mixerLine.2 == 0
+
+# A mixer slot only exists while the mixer is the current view, and the keyboard and the mixer
+# resolve the same track slot in track mode.
+menu invoke view.keyboard
+tick
+host 0.3 playing
+tick
+assert engine mixerSlot.2 == -2
+assert engine keyboardSlot.2 == 2
+menu invoke view.mixer
+tick
+assert engine mixerSlot.2 == 2
+
+click mixer.track.2.mute
+host 0.3 playing
+tick
+assert engine mixerLine.2 == 1
+
+# Clicking the meter strip clears the hold to zero at once: the line is gone and the held level
+# drops to the current bar (a fresh peak starts from here, not the old high).
+clickat mixer.track.2 10 100
+assert engine mixerLine.2 == 0
+assert engine mixerHold.2 != 0.1290
+
+# Pausing clears every hold to exactly zero: the line disappears and stays gone.
+engine pause
+tick
+assert engine mixerHold.2 == 0
+assert engine mixerLine.2 == 0
+assert engine mixerHold.master == 0
+
+# Stopping does the same for a sounding track (track 5 is FM 1).
+engine play
+host 0.4 playing
+tick
+assert engine mixerHold.5 != 0
+engine stop
+tick
+assert engine mixerHold.5 == 0
+assert engine mixerLine.5 == 0

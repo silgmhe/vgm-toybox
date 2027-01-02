@@ -1226,7 +1226,7 @@ list(SORT _toybox_scripts)
 # Every script that only takes pictures. The list had drifted to one entry while two more were
 # being registered as tests: they pass, because a script with no assertions passes, so nothing
 # pointed out that ctest was spending a run on something that asserts nothing.
-set(_toybox_shot_scripts "keyboard-shot;keyboard-colours-shot;keyboard-range-shot;export-options-shot;mixer-glow-shot;settings-shot;oscilloscope-shots")
+set(_toybox_shot_scripts "keyboard-shot;keyboard-colours-shot;keyboard-range-shot;export-options-shot;mixer-glow-shot;mixer-meters-shot;settings-shot;oscilloscope-shots")
 
 foreach(_script_file IN LISTS _toybox_scripts)
 	get_filename_component(_script_name "${_script_file}" NAME_WE)

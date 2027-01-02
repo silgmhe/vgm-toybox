@@ -366,6 +366,7 @@ private:
 		if (command == "load") { commandLoad (tokens); }
 		else if (command == "press") { commandPress (tokens); }
 		else if (command == "click" || command == "toggle") { commandClick (tokens, command == "toggle"); }
+		else if (command == "clickat") { commandClickAt (tokens); }
 		else if (command == "hover") { commandHover (tokens); }
 		else if (command == "wheel") { commandWheel (tokens); }
 		else if (command == "set") { commandSet (tokens); }
@@ -597,6 +598,41 @@ private:
 					   + (button->getClickingTogglesState()
 							  ? juce::String (" -> checked=") + (button->getToggleState() ? "true" : "false")
 							  : juce::String (" -> sent (its panel decides what it looks like)")));
+	}
+
+	/** `clickat <componentId> <x> <y>` sends a mouse-down and mouse-up at a point inside a
+		component. `click` only drives juce::Button; this reaches painted hit areas such as the
+		mixer strip's meter, where clicking resets the peak-hold lines (design doc D4). */
+	void commandClickAt (const juce::StringArray& tokens)
+	{
+		if (tokens.size() < 4)
+		{
+			report (false, "clickat needs a component id and x y");
+			return;
+		}
+
+		auto* target = findByID (editor, tokens[1]);
+
+		if (target == nullptr)
+		{
+			report (false, "clickat: no component '" + tokens[1] + "'");
+			return;
+		}
+
+		const juce::Point<float> local ((float) tokens[2].getIntValue (),
+										(float) tokens[3].getIntValue ());
+		const auto now = juce::Time::getCurrentTime ();
+
+		const juce::MouseEvent event (juce::Desktop::getInstance().getMainMouseSource (),
+									  local,
+									  juce::ModifierKeys(),
+									  0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+									  nullptr, target,
+									  now, local, now, 1, false);
+
+		target->mouseDown (event);
+		target->mouseUp (event);
+		report (true, "clickat " + tokens[1] + " " + tokens[2] + "," + tokens[3]);
 	}
 
 	void commandSet (const juce::StringArray& tokens)
@@ -1232,6 +1268,50 @@ private:
 			return;
 		}
 
+		// `assert engine mixerSlot.<trackIndex>` reads the palette slot the mixer resolved for
+		// that track - the value the strip's pan arc and fader fill were coloured from.
+		// `mixerHold.<track|master>` is the held peak level (0 = no line) and
+		// `mixerLine.<track|master>` is 1 while that line is drawn above its bar.
+		if (tokens[1] == "engine"
+			&& (tokens[2].startsWith ("mixerSlot.") || tokens[2].startsWith ("mixerHold.")
+				|| tokens[2].startsWith ("mixerLine.")))
+		{
+			auto* slot = dynamic_cast<toybox::ui::ContentSlot*> (findByID (editor, "content.slot"));
+
+			if (slot == nullptr)
+			{
+				report (false, "assert engine " + tokens[2] + ": no content slot");
+				return;
+			}
+
+			const auto arg = tokens[2].fromFirstOccurrenceOf (".", false, false);
+			juce::String actual;
+
+			if (tokens[2].startsWith ("mixerSlot."))
+			{
+				actual = juce::String (slot->mixerColourSlotForTrack (arg.getIntValue ()));
+			}
+			else
+			{
+				const int trackIndex = arg == "master" ? -1 : arg.getIntValue ();
+
+				if (tokens[2].startsWith ("mixerLine."))
+				{
+					actual = slot->mixerPeakLineShown (trackIndex) ? "1" : "0";
+				}
+				else
+				{
+					const float held = slot->mixerPeakHold (trackIndex);
+					actual = held == 0.0f ? juce::String ("0") : juce::String (held, 4);
+				}
+			}
+
+			report (fieldMatches (actual, tokens[3], tokens[4]),
+					"engine." + tokens[2] + " " + tokens[3] + " '" + tokens[4]
+						+ "'   (was: " + actual + ")");
+			return;
+		}
+
 		// `assert engine scope*` read the oscilloscope panel's own numbers. The panel is a
 		// component in the tree (id view.oscilloscope), so the harness asks the same object the
 		// painting code uses instead of keeping a second count. The applied-option queries are
@@ -1411,7 +1491,7 @@ private:
 
 	static void printHelp (void)
 	{
-		std::printf ("    load <path> | press <key> [unhandled] | click <id> | toggle <id> | set <id> <value>\n");
+		std::printf ("    load <path> | press <key> [unhandled] | click <id> | clickat <id> <x> <y> | toggle <id> | set <id> <value>\n");
 		std::printf ("    hover <id> <x> <y> | wheel <id> <x> <y> <deltaY> [ctrl|alt]   point/wheel at a component\n");
 		std::printf ("    settings <pageId>                 open Settings on that page, for a shot\n");
 		std::printf ("    unhandled: the key must leave the editor (it is the host's)\n");
@@ -1427,6 +1507,8 @@ private:
 		std::printf ("    assert engine scopeCards|scopeColumns|scopeFallback|scopeWindowSamples|scopeTrigger|scopeRemoveDc|scopeNormalise|scopeMutedDisplay|scopeMsButtons|scopeReadoutHover|scopeTooltip|scopeEmpty|scopeSlot.<n>|scopeFlat.<n>|scopeTileWindow.<n>|scopeTileZoom.<n>|scopeReadout.<n> <op> <value>\n");
 		std::printf ("    assert engine keyboardSlot.<trackIndex> <op> <value>   the keyboard row's resolved palette slot\n");
 		std::printf ("    assert engine keyboardBase|keyboardWhiteKeys <op> <value>   the keyboard's visible range window (-1 outside the keyboard view)\n");
+		std::printf ("    assert engine mixerSlot.<trackIndex> <op> <value>   the mixer strip's resolved palette slot (-2 outside the mixer view)\n");
+		std::printf ("    assert engine mixerHold|mixerLine.<trackIndex|master> <op> <value>   the peak-hold level and whether its line is drawn\n");
 		std::printf ("    ops: == != contains ~= (~= is numeric, within 0.05 = one block of slack)\n");
 	}
 
