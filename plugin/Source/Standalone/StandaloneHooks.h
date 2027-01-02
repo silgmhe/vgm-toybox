@@ -45,7 +45,7 @@ struct Hooks
 	std::function<void (juce::Component&)> applyWindowTitleBar;
 
 	/** Puts the table back to "nobody filled it in", for when the holder the hooks point into is
-		gone. Lives next to the fields on purpose: a third hook added later is added here too,
+		gone. Lives next to the fields on purpose: a hook added later is added here too,
 		where the clear is impossible to miss - a field left pointing into a destroyed holder
 		passes every null check and crashes on the first call.
 

@@ -3,7 +3,7 @@
 > 日期：2027-01-02
 > 分支：`feature/optimisation`（基于 `master` `c723bff`）
 > 关联：`docs/desgin/2027-01-01-oscilloscope-panel.md` §4.6（32 色与 `colorSlot`）、`docs/memo/2027-01-01-keyboard-page-shared-32-colours.md`（复用这份调色板的备忘）、`docs/desgin/keyboard-view-design.md`、`docs/desgin/keyboard-visual-refinement.md`、`docs/desgin/2027-01-02-keyboard-colours.md`（设计）、`docs/desgin/2027-01-02-keyboard-colours-prototype.html`（UI/UE 原型）
-> 状态：**调研完成并已实现**（Q1–Q8 已确认；设计/原型评审通过；M1–M4 提交 `94baf75`/`9666f69`/`ea1225d`/`facb95a`，干净构建 `ctest` 66/66）
+> 状态：**调研完成并已实现**（Q1–Q8 已确认；设计/原型评审通过；M1–M4 提交 `94baf75`/`9666f69`/`ea1225d`/`facb95a`，黑键修复 `0cddc33`，文档同步 `20bc935`，干净构建 `ctest` 66/66）
 
 ## 0. 结论先行
 

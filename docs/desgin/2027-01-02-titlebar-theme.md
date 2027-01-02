@@ -83,9 +83,9 @@ ToyboxAudioProcessorEditor::applyPalette()            [PluginEditor.cpp:267-271]
 |---|---|
 | `plugin/Source/Standalone/TitleBar.h`（新增） | `struct TitleBarStyle { bool darkChrome = false; juce::Colour caption, text, border; };`；声明 `titleBarStyleFor(const ui::theme::Palette&, ui::theme::Id)`、`colorRefFor(juce::Colour)`、`applyTitleBarStyle(juce::Component&, const TitleBarStyle&)` |
 | `plugin/Source/Standalone/TitleBar.cpp`（新增） | 实现 `titleBarStyleFor()`（§4.1 映射）与 `colorRefFor()`（`r \| g<<8 \| b<<16`，忽略 alpha，钉住 `0x00BBGGRR`）；不含平台代码 |
-| `plugin/Source/Standalone/TitleBar_windows.cpp`（新增） | Win32 `DwmSetWindowAttribute` + `SetWindowPos(SWP_FRAMECHANGED…)`；属性常量本地命名（20 / 19 / 34 / 35 / 36 / `0xFFFFFFFF`）；高对比度检测；`HRESULT` 检查；`#if JUCE_WINDOWS` 包裹 |
-| `plugin/Source/Standalone/TitleBar_mac.mm`（新增） | `NSWindow` appearance 切换（`Aqua` / `DarkAqua`）；`#if JUCE_MAC` 或仅随 Apple 目标编译 |
-| `plugin/Source/Standalone/TitleBar_linux.cpp`（新增） | 空实现（注释说明：窗口装饰由 WM 绘制，无标准协议） |
+| `plugin/Source/Standalone/TitleBar_windows.cpp`（新增） | Win32 `DwmSetWindowAttribute` + `SetWindowPos(SWP_FRAMECHANGED…)`；属性常量本地命名（20 / 19 / 34 / 35 / 36 / `0xFFFFFFFF`）；高对比度检测；`HRESULT` 检查；文件内不设平台 `#if`，由 `plugin/CMakeLists.txt` 按平台选择源文件 |
+| `plugin/Source/Standalone/TitleBar_mac.mm`（新增） | `NSWindow` appearance 切换（`Aqua` / `DarkAqua`）；由 `plugin/CMakeLists.txt` 按平台选择源文件，文件内不设平台 `#if` |
+| `plugin/Source/Standalone/TitleBar_linux.cpp`（新增） | 空实现（注释说明：窗口装饰由 WM 绘制，无标准协议；文件内不设平台 `#if`，由 `plugin/CMakeLists.txt` 的 `else()` 分支选入） |
 | `plugin/Source/Standalone/StandaloneHooks.h`（修改） | 新增 `std::function<void (void)> paletteApplied;` 与 `std::function<void (juce::Component&)> applyWindowTitleBar;`（M5）字段、注释、`clear()` 中对应赋空（沿用现有的 typed 空 function 写法，避免 clang 空花括号二义）；`namespace juce { class Component; }` 前置声明 |
 | `plugin/Source/Standalone/StandaloneApp.cpp`（修改） | include `Standalone/TitleBar.h` 与 `ui/Theme.h`；`installHooks` 设 `paletteApplied`、`applyWindowTitleBar`，并把 `showAudioSettings` 改为 `showThemedAudioSettingsDialog(holder)`；`initialise()` 在 `mainWindow->setVisible(true)` 之后调用 `applyTitleBar()`；私有 `applyTitleBarToWindow()` / `applyTitleBar()`（含已打开 `DialogWindow` 遍历）/ `showThemedAudioSettingsDialog()`（Desktop 顶层组件差集）与缓存字段 `lastTitleBarTheme` / `titleBarApplied` |
 | `plugin/Source/PluginEditor.h`（修改） | 继承列表增加 `private juce::DarkModeSettingListener`；声明 `void darkModeSettingChanged (void) override;` |
