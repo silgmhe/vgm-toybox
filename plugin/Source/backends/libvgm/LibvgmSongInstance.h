@@ -110,4 +110,18 @@ private:
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LibvgmSongInstance)
 };
 
+/** **Which chip-card entry each device belongs to**, parallel to `devices`: the index into
+	`SongInfo::chips` for a device that has a card entry, or -1 when it has none.
+
+	A track device normally owns the next card entry in device order. The second half of a
+	T6W28 (a stereo-coupled SN76496 with an odd instance) is hidden from the card because its
+	group would only repeat its sibling's; its channels still carry audio as mixer tracks, so
+	it shares the entry of its even-instance sibling of the same type and config.
+
+	Pure over the device records so the attribution is asserted with synthetic devices (a
+	T6W28 song is not needed), and independent of whether the sibling is listed before or after
+	the hidden half.
+*/
+std::vector<int> chipCardIndices (const std::vector<PLR_DEV_INFO>& devices);
+
 } // namespace toybox::backends::libvgm

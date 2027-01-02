@@ -20,6 +20,7 @@
 
 	  // the linked-device policy: the isolation and the MIDI capability both read it
 #include "backends/libvgm/LibvgmMuteIsolation.h"
+#include "backends/libvgm/LibvgmSongInstance.h"
 #include "backends/libvgm/LibvgmTrackPlayer.h"
 #include "playback/ChipState.h"
 #include "playback/WaveShape.h"
@@ -483,6 +484,79 @@ bool dumpPitchReport (toybox::PlaybackEngine& engine)
 	return true;
 }
 
+/** **The chip-card grouping of a T6W28's two halves** (R-7): the card hides the second half
+	because its group would repeat the first's, while the oscilloscope's "by chip" colouring
+	needs both halves' tracks to point at the one visible entry. The rule is pure over the
+	device records, so the cases run on synthetic devices without a T6W28 song. */
+void checkChipCardIndices (void)
+{
+	using toybox::backends::libvgm::chipCardIndices;
+	using toybox::playback::DeviceId;
+
+	DEV_GEN_CFG stereo {};
+	stereo.flags = 0x01;			// T6W28 stereo coupling
+	DEV_GEN_CFG plain {};
+	DEV_GEN_CFG sameFlagsOtherConfig {};
+	sameFlagsOtherConfig.flags = 0x01;
+
+	const auto makeDevice = [] (DeviceId id, DEV_ID type, const DEV_GEN_CFG* config,
+								uint16_t instance, uint32_t parentIdx)
+	{
+		PLR_DEV_INFO device {};
+		device.id = id;
+		device.type = type;
+		device.devCfg = config;
+		device.instance = instance;
+		device.parentIdx = parentIdx;
+		return device;
+	};
+
+	constexpr uint32_t kTrackParent = (uint32_t) -1;
+
+	// Hidden half listed first, its even sibling second: it still resolves to the sibling's entry.
+	{
+		const std::vector<PLR_DEV_INFO> devices
+		{
+			makeDevice (11, DEVID_SN76496, &stereo, 1, kTrackParent),	// hidden second half
+			makeDevice (10, DEVID_SN76496, &stereo, 0, kTrackParent),	// visible first half
+		};
+		const std::vector<int> expected { 0, 0 };
+		check (chipCardIndices (devices) == expected,
+			   "a hidden T6W28 half shares its even sibling's entry even when listed first");
+	}
+
+	// Two T6W28 pairs, a plain SN76496 and a linked device: each pair owns one entry, the plain
+	// chip is never hidden, and the linked device has no entry of its own.
+	{
+		const std::vector<PLR_DEV_INFO> devices
+		{
+			makeDevice (20, DEVID_SN76496, &stereo, 0, kTrackParent),
+			makeDevice (21, DEVID_SN76496, &stereo, 1, kTrackParent),
+			makeDevice (22, DEVID_SN76496, &stereo, 2, kTrackParent),
+			makeDevice (23, DEVID_SN76496, &stereo, 3, kTrackParent),
+			makeDevice (24, DEVID_SN76496, &plain, 1, kTrackParent),
+			makeDevice (25, DEVID_SN76496, &stereo, 0, 20),			// linked to device 20
+		};
+		const std::vector<int> expected { 0, 0, 1, 1, 2, -1 };
+		check (chipCardIndices (devices) == expected,
+			   "two T6W28 pairs own two entries, a plain SN76496 owns one and a linked device none");
+	}
+
+	// A lone hidden half has no entry, and a sibling is matched by config identity rather than
+	// by equal flags on two different config objects.
+	{
+		const std::vector<PLR_DEV_INFO> devices
+		{
+			makeDevice (30, DEVID_SN76496, &stereo, 5, kTrackParent),		// no sibling at all
+			makeDevice (31, DEVID_SN76496, &stereo, 0, kTrackParent),
+			makeDevice (32, DEVID_SN76496, &sameFlagsOtherConfig, 1, kTrackParent),
+		};
+		const std::vector<int> expected { -1, 0, -1 };
+		check (chipCardIndices (devices) == expected,
+			   "a lone hidden half and a different config object do not get a card entry");
+	}
+}
+
 int main (int argc, char* argv[])
 {
 	std::setvbuf (stdout, nullptr, _IONBF, 0);	// unbuffered, so nothing is lost on a crash
@@ -490,6 +564,8 @@ int main (int argc, char* argv[])
 	// Before anything can construct the store: these runs pin absolute notes, and
 	// `pitch.useSampleRoot` moves them, so the machine's own settings must not take part.
 	const toybox::test::ScopedSettingsDirectory settings;
+
+	checkChipCardIndices();
 
 	if (argc < 2)
 	{

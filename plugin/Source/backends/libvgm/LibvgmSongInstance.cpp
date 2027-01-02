@@ -78,6 +78,15 @@ namespace
 		return info.parentIdx == (uint32_t) -1;
 	}
 
+	/** The second half of a T6W28 (a stereo-coupled SN76496 with an odd instance). Its group
+		would only repeat its sibling's, so the chip card hides it while the mixer keeps its
+		channels; see chipCardIndices(). */
+	bool isHiddenT6W28Half (const PLR_DEV_INFO& device)
+	{
+		return device.type == DEVID_SN76496 && device.devCfg != nullptr
+			   && (device.devCfg->flags & 0x01) != 0 && (device.instance & 0x01) != 0;
+	}
+
 	/** What the MIDI decoder will be able to do for one channel of a device. This is deliberately
 	/** Which MIDI chip a libvgm device id names.
 
@@ -519,6 +528,47 @@ struct SongDescription
 	std::vector<PLR_DEV_INFO> devices;
 };
 
+std::vector<int> chipCardIndices (const std::vector<PLR_DEV_INFO>& devices)
+{
+	std::vector<int> indices (devices.size(), -1);
+	int nextIndex = 0;
+
+	for (size_t i = 0; i < devices.size(); ++i)
+	{
+		if (isTrackDevice (devices[i]) && ! isHiddenT6W28Half (devices[i]))
+		{
+			indices[i] = nextIndex++;
+		}
+	}
+
+	// A hidden half shares the entry of its even-instance sibling. Matching only devices that
+	// already own an entry excludes both the hidden device itself (same type/config/instance&~1)
+	// and linked devices, so the lookup does not depend on which of the pair comes first.
+	for (size_t i = 0; i < devices.size(); ++i)
+	{
+		const auto& device = devices[i];
+
+		if (! isTrackDevice (device) || ! isHiddenT6W28Half (device))
+		{
+			continue;
+		}
+
+		for (size_t j = 0; j < devices.size(); ++j)
+		{
+			const auto& sibling = devices[j];
+
+			if (indices[j] >= 0 && sibling.type == device.type && sibling.devCfg == device.devCfg
+				&& (sibling.instance & ~1u) == (device.instance & ~1u))
+			{
+				indices[i] = indices[j];
+				break;
+			}
+		}
+	}
+
+	return indices;
+}
+
 SongDescription describeSong (LibvgmTrackPlayer* probe)
 {
 	SongDescription result;
@@ -578,18 +628,10 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 	}
 
 	// the chips card: one entry per device (the second half of a T6W28 would only repeat its
-	// group, so it stays hidden here - the mixer *must* keep it, its channels carry audio)
-	//
-	// Which card entry each device belongs to is recorded at the same time, so the track rows
-	// below (and later the oscilloscope's "by chip" colouring) read one fact instead of matching
-	// names. The hidden half of a T6W28 is mapped to its sibling after the loop, by device
-	// type/instance rather than by loop order.
-	std::map<playback::DeviceId, int> chipIndexById;
-	const auto isHiddenT6W28Half = [] (const PLR_DEV_INFO& device)
-	{
-		return device.type == DEVID_SN76496 && device.devCfg != nullptr
-			   && (device.devCfg->flags & 0x01) != 0 && (device.instance & 0x01) != 0;
-	};
+	// group, so it stays hidden here - the mixer *must* keep it, its channels carry audio).
+	// Which card entry each device belongs to is one rule (`chipCardIndices`), so the card loop
+	// and the track rows below read the same answer instead of matching names.
+	const std::vector<int> chipCardIndex = chipCardIndices (devices);
 
 	for (const auto& device : devices)
 	{
@@ -603,32 +645,7 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 		chip.name = juce::String (chipName != NULL ? chipName : "?");
 		chip.core = fccToString (device.core);
 		chip.deviceId = device.id;
-		chipIndexById[device.id] = (int) result.info.chips.size();
 		result.info.chips.push_back (chip);
-	}
-
-	// The hidden half of a T6W28 shares the card entry of its even-instance sibling.
-	for (const auto& device : devices)
-	{
-		if (! isTrackDevice (device) || ! isHiddenT6W28Half (device))
-		{
-			continue;
-		}
-
-		for (const auto& sibling : devices)
-		{
-			if (sibling.type == device.type && sibling.devCfg == device.devCfg
-				&& (sibling.instance & ~1u) == (device.instance & ~1u))
-			{
-				const auto it = chipIndexById.find (sibling.id);
-
-				if (it != chipIndexById.end ())
-				{
-					chipIndexById[device.id] = it->second;
-					break;
-				}
-			}
-		}
 	}
 
 	// the mixer tracks: one per channel, or one for the whole device when the core the song
@@ -699,7 +716,7 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 		// `sourceId` and `deviceChannel` are what identify the voice: `device.id` is the head's, which a
 		// linked voice set shares, and `channelIndex` is the song-wide number. Both are known here and
 		// nowhere downstream, so they are written down rather than reconstructed later.
-		const auto addTrack = [&result, &device, deviceIndex, &chipIndexById] (int channelIndex,
+		const auto addTrack = [&result, &device, deviceIndex, headIndex, &chipCardIndex] (int channelIndex,
 																 const juce::String& name,
 																 bool trackIsolatable,
 																 playback::DeviceId sourceId,
@@ -722,8 +739,7 @@ SongDescription describeSong (LibvgmTrackPlayer* probe)
 			track.groupName = trackGroup;
 			// `device` is always the head here, including for linked voice sets: they belong to
 			// the head's chip card entry (design doc §4.2).
-			const auto chipIt = chipIndexById.find (device.id);
-			track.chipIndex = chipIt != chipIndexById.end () ? chipIt->second : -1;
+			track.chipIndex = chipCardIndex[headIndex];
 			// **Capability belongs to the source device, not to the head.** A linked YMF262 has
 			// its own 18+5 plan; asking the parent's 24-voice plan about channel 24 answered
 			// "unavailable" and would have left every FM row out of the MIDI grid.
