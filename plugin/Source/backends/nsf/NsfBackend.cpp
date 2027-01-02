@@ -150,7 +150,7 @@ public:
 		info_.songIndex = file.startSong > 0 ? file.startSong - 1 : 0;
 
 		// The header has no length and the driver never ends, so the timeline comes from the
-		// setting: three minutes unless the user says otherwise.
+		// setting: five minutes by default (SettingsDefaults::nsf::defaultDurationSeconds).
 		length = (double) settings::SettingsStore::getInstance ().getNsfDurationSeconds ();
 		info_.durationSeconds = length;
 		info_.singlePassSeconds = length;

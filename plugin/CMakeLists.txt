@@ -138,7 +138,7 @@ juce_add_plugin(VGMToybox
 	COMPANY_NAME "silgmhe"
 	COMPANY_WEBSITE "https://github.com/silgmhe/vgm-toybox"
 	COMPANY_EMAIL "silgmhe@gmail.com"
-	COMPANY_COPYRIGHT "Copyright (c) 2026 silgmhe - AGPL-3.0-or-later - based on VGMPlay and libvgm by Valley Bell and contributors"
+	COMPANY_COPYRIGHT "Copyright (c) 2026 silgmhe - AGPL-3.0-or-later - based on VGMPlay/libvgm by Valley Bell and contributors, and NSFPlay by Brad Smith and contributors"
 	# The plugin codes are the identity a host keeps for the plugin, so they are deliberately
 	# left alone: changing them makes every DAW project that references this plugin lose it (a
 	# rename would also let the new build sit next to an installed older one).
@@ -150,7 +150,7 @@ juce_add_plugin(VGMToybox
 	BUNDLE_ID "com.vgmtoybox.VGMToybox"
 	# the format list is the backend registry's job (it drives the file dialogs and hints), this
 	# is just the one-line blurb a host shows
-	DESCRIPTION "Chiptune player (VGM, VGZ, S98, DRO, GYM)"
+	DESCRIPTION "Chiptune player (VGM, VGZ, S98, DRO, GYM, NSF)"
 	# juceaide turns these two into the .ico the executable carries (16/32/48/256) and picks the
 	# best source per size, so the small one is the artwork drawn for 16 px rather than a
 	# downscale of the big one. Both must be ordinary images - an .ico input fails the configure
@@ -159,15 +159,13 @@ juce_add_plugin(VGMToybox
 	ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon/vgmtoybox-16.png"
 	FORMATS VST3 Standalone ${TOYBOX_AU_FORMAT} ${TOYBOX_AAX_FORMAT}
 	IS_SYNTH TRUE
-	# MIDI input is declared although nothing reads it: JUCE registers the VST3 event input bus
-	# from this flag at compile time, and an *instrument* class without one is a shape some hosts
-	# refuse to load (Ableton Live does not load such a plugin at all). The events are accepted
-	# and dropped in processBlock() - the song drives playback, not notes.
+	# MIDI input is declared although the song drives playback, not incoming notes: JUCE registers
+	# the VST3 event input bus from this flag at compile time, and an *instrument* class without
+	# one is a shape some hosts refuse to load (Ableton Live does not load such a plugin at all).
+	# The events are accepted and dropped in processBlock().
 	NEEDS_MIDI_INPUT TRUE
-	# An event output bus is declared although nothing is emitted yet: it is reserved for a future
-	# MIDI-out feature, and having the class advertise it now keeps the routing a host sees stable.
-	# processBlock() clears the MIDI buffer, which is also what stops the input events from being
-	# echoed back out now that the VST3 wrapper would forward whatever is left in it.
+	# The event output bus carries the mixer's per-track MIDI output to the host. processBlock()
+	# clears the buffer on entry so incoming events are not echoed back.
 	NEEDS_MIDI_OUTPUT TRUE
 	IS_MIDI_EFFECT FALSE
 	EDITOR_WANTS_KEYBOARD_FOCUS TRUE

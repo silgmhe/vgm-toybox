@@ -284,7 +284,7 @@ public:
 		on its next look.
 	*/
 	/** `seconds` is the song's length as the backend reports it: the walk reads all of it, so the
-		sample list it publishes covers everything the song plays rather than a fixed three minutes. */
+		sample list it publishes covers everything the song plays rather than a fixed five minutes. */
 	void scanSong (double seconds = kDefaultScanSeconds);
 
 	/** Asks the scan to stop early. Checked once per block; a scan that has been asked to stop

@@ -9,7 +9,7 @@
 	knows can open the file. Without the declarations below the .app never appears under
 	"Open With" - which is how Windows gets away with a README line and macOS does not.
 
-	The five formats get their own exported type declarations rather than borrowing a system UTI:
+	The six formats get their own exported type declarations rather than borrowing a system UTI:
 	none of them has one, and inventing an identifier here is what "this application opens it"
 	means to the Finder. LSHandlerRank Alternate keeps the application from claiming the
 	association for every user - it is offered, not taken.
@@ -33,6 +33,7 @@
 				<string>com.vgmtoybox.s98</string>
 				<string>com.vgmtoybox.dro</string>
 				<string>com.vgmtoybox.gym</string>
+				<string>com.vgmtoybox.nsf</string>
 			</array>
 		</dict>
 	</array>
@@ -121,6 +122,23 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>gym</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.vgmtoybox.nsf</string>
+			<key>UTTypeDescription</key>
+			<string>NES sound file</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>nsf</string>
 				</array>
 			</dict>
 		</dict>

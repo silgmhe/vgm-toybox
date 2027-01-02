@@ -2,8 +2,8 @@ id: zh-Hans
 language: 简体中文
 
 "about.bilibili" = "BiliBili：";
-"about.credit" = "作者 silgmhe - 基于 Valley Bell 与贡献者的 VGMPlay 和 libvgm 构建。";
-"about.description" = "支持 VGM、VGZ、S98、DRO 和 GYM 的芯片音乐播放器。";
+"about.credit" = "作者 silgmhe - 基于 Valley Bell 与贡献者的 VGMPlay/libvgm，以及 Brad Smith 与贡献者的 NSFPlay 构建。";
+"about.description" = "支持 VGM、VGZ、S98、DRO、GYM 和 NSF 的芯片音乐播放器。";
 "about.github" = "GitHub：";
 "about.license" = "依据 AGPL-3.0-or-later 许可发布。";
 "about.version" = "版本 {0}   -   提交 {1}";

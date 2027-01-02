@@ -6,16 +6,22 @@
 
 <p align="center"><a href="README.zh-CN.md">简体中文</a> | English</p>
 
-A chiptune music player as a **VST3 / AU plugin** and a standalone application, built on
-[libvgm](https://github.com/ValleyBell/libvgm.git). It reads `.vgm`, `.vgz`, `.s98`, `.dro` and `.gym`
-(plus `.m3u` playlists), lists the chips a song uses, and gives every chip channel its own mixer strip.
-Up to 64 stereo output buses let a song be recorded as stems in one pass.
+A chiptune music player as a **VST3 / AU plugin** (plus an unsigned AAX build for Pro Tools
+developer builds) and a standalone application. Playback runs on
+[libvgm](https://github.com/ValleyBell/libvgm.git) for `.vgm`, `.vgz`, `.s98`, `.dro` and `.gym`,
+and on [NSFPlay](https://bbbradsmith.github.io/nsfplay/) for `.nsf`.
+
+Every chip channel gets its own mixer strip, and the play page can also show the music as a live
+piano keyboard or a per-track oscilloscope. Up to 64 stereo output buses let a song be recorded as
+stems in one pass; the plugin emits per-track MIDI, and captured samples and wavetable cycles can
+be exported or dragged into another instrument.
 
 ## Building
 
 The third-party libraries are vendored as source under `libs/`, so there are no submodules to fetch.
-JUCE and zlib are fetched by CPM and pinned in `plugin/CMakeLists.txt`; zlib is compiled once for
-`.vgz`.
+JUCE (`JUCE_TAG` in `plugin/CMakeLists.txt`) and zlib (`LIBVGM_ZLIB_TAG` in
+`libs/libvgm/utils/CMakeLists.txt`) are fetched by CPM at configure time and cached afterwards;
+zlib serves `.vgz` and compressed GYMX data.
 
 ### Windows
 
@@ -93,7 +99,8 @@ somebody else. The floor is **macOS 10.15**, and 11.0 for the arm64 half - `CMAK
 in `CMakeLists.txt` sets it, because left unsaid it follows the SDK of whatever machine builds it.
 
 The bundles land in `build/plugin/VGMToybox_artefacts/Release/`: `VST3/VGMToybox.vst3`,
-`AU/VGMToybox.component` and `Standalone/VGMToybox.app`.
+`AU/VGMToybox.component`, `AAX/VGMToybox.aaxplugin` (unsigned, for Pro Tools developer builds) and
+`Standalone/VGMToybox.app`.
 
 ### Linux
 
@@ -118,10 +125,10 @@ exactly that reason.
 
 ### Tests
 
-The console tests are `EXCLUDE_FROM_ALL`, so they are asked for by name, and `ctest` is the runner:
+The console tests are `EXCLUDE_FROM_ALL`, so build the shared bundle target, then run `ctest`:
 
 ```bash
-cmake --build build --target vgm_core_test vgm_ui_test vgm_app_test vgm_mixer_test
+cmake --build build --target console_tests
 ctest --test-dir build --output-on-failure
 ```
 
@@ -134,7 +141,89 @@ scripts. `vgm_mixer_test` is the sample-exact one: it renders a real song twice,
 exists when a song does - the repository ships `plugin/Tests/assets/minimal.vgm`, and
 `-DTOYBOX_TEST_SONG=<file>` points it at a bigger one.
 
+The same tree carries a uv-managed developer workspace in `tools/`: on Windows,
+`uv run --project tools toybox-build --test` configures with MSVC + Ninja, builds, publishes to
+`dist/` and runs CTest; `uv run --project tools pytest` checks the generated test assets. See
+`tools/README.md` for the full list.
+
 ## Using it
+
+### Supported formats
+
+| Extension | Engine | Notes |
+|---|---|---|
+| `.vgm`, `.vgz` | libvgm | Video Game Music logs; `.vgz` is a gzip-compressed `.vgm` |
+| `.s98` | libvgm | PC-98 sound logs |
+| `.dro` | libvgm | DOSBox raw OPL captures |
+| `.gym` | libvgm | Genesis YM2612 logs (raw and GYMX-compressed) |
+| `.nsf` | NSFPlay | NES music: 2A03 (two pulse, triangle, noise, DPCM) and the VRC6, VRC7, FDS, MMC5, Sunsoft 5B and N163 expansion chips |
+
+A song can be opened with **File → Open Song...**, dragged onto the window, or passed to the
+standalone on the command line. An NSF has no length in its header and loops until stopped, so
+**Settings → NSF** sets the song length (5 minutes by default), the output gain (+8 dB by default)
+and whether to use the hardware's non-linear mixer (off by default: channels sum flat; on: each
+channel goes through the console's mixing curve and depends on what the others play). **Settings →
+VGM** has the libvgm/VGZ-only option to skip tracks that never sound and their emulation, which
+saves memory on large multi-chip logs.
+
+### Views
+
+The play page keeps the song information and chip mute card above, and the transport below the
+content area. **View** (Ctrl+1/2/3) switches the content area between:
+
+- **Mixer** - one strip per chip channel: level and pan, mute and solo, a channel glyph, output-bus
+  selector and MIDI channel selector. The master strip has master level, mute, output and merged
+  MIDI. The header switches the mixer on/off (off uses one plain player and less CPU), toggles the
+  mixer's audio DC blocker, and offers *Spread outputs* and *Merge to master* routing shortcuts.
+  The chip card above the mixer mutes a whole chip at a time.
+- **Keyboard** - one row per channel, grouped by chip: channel name, mute/solo, current note,
+  waveform/table preview, a live piano keyboard with the sounding key lit, and a level meter. The
+  octave range follows the window width; **Settings → Keyboard** picks the lowest key, note-off
+  delay and whether out-of-range notes draw an arrow at the keyboard edge. Chips that report
+  per-channel state fill their rows; others show a notice.
+- **Oscilloscope** - one tile per track showing that track's live waveform after gain and
+  mute/solo, before pan. Each tile has M/S buttons and a readout (`33 ms · 1.00×`); Ctrl+wheel
+  changes that tile's window (10-100 ms), Alt+wheel its visual amplitude (0.25x up to the
+  configured ceiling, 32x by default). The gear button opens **Settings → Oscilloscope**: grid
+  columns, default window, trigger mode (peak / rising edge / off), colouring (channel type / chip
+  / single / one per channel, 32 colours per theme), refresh rate (10-60 Hz), remove DC offset
+  (display only), normalise amplitude, wheel step percentages, maximum amplitude zoom (1-64x) and
+  what muted or solo-excluded tiles show (a flat line or a frozen last frame). With the mixer off
+  it shows one combined "Mix" waveform instead. Paused playback holds the last frame; Stop and seek
+  clear it.
+
+### MIDI output
+
+In the plugin, each mixer strip's MIDI selector sends that channel's notes to the host's MIDI
+output (Off by default, or channels 1-16); the master strip's selector sends the merged output of
+every audible, MIDI-enabled track. The mixer header selects the channeling new songs start with:
+one channel per track, everything on Ch1, or MIDI off. Melodic channels send notes plus pitch
+bend; channels without pitch (noise, samples) send fixed one-shot notes. Mute and solo apply to
+MIDI exactly as to audio, and no MIDI is emitted while the mixer is off. MIDI output is real-time
+only - there is no MIDI file export, and incoming MIDI is not used.
+
+### Exporting
+
+- **File → Export → All PCM Samples...** writes every captured PCM/DPCM sample and wavetable cycle
+  in the current song as WAV files into a folder. The item keeps its historical name; chips with
+  stored waveform tables contribute their cycles alongside the captured samples. **Settings →
+  Export** limits sample length, picks the export sample rate (host rate by default, or the chip's
+  own) and controls cleanup of the temporary files created by wavetable dragging.
+- On the **Keyboard** page, **Export snapshot** opens a dialog for the wavetable/sample shapes
+  shown there: single-cycle wavetables for wavetable synths, or a looped sample at A4 for a
+  sampler, with selectable bit depth and fixed render pitch.
+- A waveform preview on the Keyboard page can also be **dragged** straight into a wavetable synth
+  or sampler, or onto a folder to save the snapshot. The drag writes a temporary WAV; cleanup is
+  off by default.
+
+### Settings
+
+The **Settings** overlay gathers the preferences in one sidebar: **Appearance** (theme, interface
+font), **General** (startup behaviour, settings folder, paint diagnostics), **Language**, **MIDI**
+(pitch bend range, send pitch bend, sample-root transpose), **NSF**, **VGM**, **Keyboard**,
+**Oscilloscope**, **FM** (how FM notes are rendered for display and export), **Export**, and in the
+standalone **Audio** (the audio/MIDI device dialog). Most switches also appear in the **Options**
+and **Theme** menus from the same stored values.
 
 ### The standalone
 
@@ -158,7 +247,7 @@ yours to create, change and undo:
 
 1. right-click a song and choose **Open with** → **Choose another app**;
 2. pick `VGMToybox.exe` (*More apps* → *Look for another app on this PC* finds it the first time);
-3. tick **Always use this app**, and repeat for `.vgz`, `.s98`, `.dro` and `.gym` if you want those too.
+3. tick **Always use this app**, and repeat for `.vgz`, `.s98`, `.dro`, `.gym` and `.nsf` if you want those too.
 
 Windows keeps the choice per user, and *Settings* → *Apps* → *Default apps* is where it is edited -
 deleting the folder removes all of it. Two things worth knowing: a recorded association stores a
@@ -173,7 +262,7 @@ window of its own - which is what you want when two songs are meant to be compar
 
 - **macOS** never starts a second copy of a running application: the Finder hands the document to
   the one that is open, so there is nothing to switch and the page states the behaviour instead. The
-  `.app` declares the five formats, so *Open With* offers it (unsigned, so the first launch needs
+  `.app` declares the six formats, so *Open With* offers it (unsigned, so the first launch needs
   *Open* from the context menu).
 - **Linux** is not wired up - JUCE's cross-process hand-over has no implementation there - so the
   setting is not shown and every launch is its own process.
@@ -240,6 +329,10 @@ value, so turning the switch back on restores what was there. Turning it off mid
 message to a channel this engine left off-centre, so the mode does not inherit the last vibrato as a
 permanent detune.
 
+**Transpose by the sample's root** (on by default) adds the root measured from a sampled voice's own
+bytes to the transposition its registers ask for; turning it off places sampled voices by the
+documented reference-rate formula instead. The switch reloads the current song and keeps its position.
+
 ### In a DAW
 
 Copy the bundle into the plugin folder and rescan:
@@ -282,12 +375,14 @@ instead of soloing chips one by one.
 3. **Arm one host track per bus and record.** Each chip channel lands on its own track, and the routing
    is remembered as the default for the next song you load.
 
-Every strip is a separately rendered libvgm instance, so the stems add up to exactly the mix you would
-have heard - `vgm_mixer_test` proves that sum is sample-exact.
+Every strip is rendered separately by the engine - the libvgm backend runs one player per channel,
+while the NSF backend renders all its channels from a single emulation - so the stems add up to
+exactly the mix you would have heard - `vgm_mixer_test` proves that sum is sample-exact.
 
 ### Mixer off
 
-Runs libvgm's plain mix; its unity-gain sum is bit-identical to the mixer's.
+Uses one plain player instead: libvgm's plain mix for VGM-family files, or the single NSF emulation.
+Its unity-gain sum matches the mixer's, at lower CPU.
 
 ## Licence
 
@@ -309,16 +404,12 @@ table is an overview, not a replacement for the licence text in each source tree
 | [libvgm](https://github.com/ValleyBell/libvgm) | VGM/VGZ/S98/DRO/GYM decoding, chip emulation and playback | Per-file: BSD-3-Clause, GPL-2.0 / GPL-2.0-or-later, LGPL-2.1-or-later, MIT; see the file headers |
 | [JUCE](https://github.com/juce-framework/JUCE) 8.0.9 | VST3/AU/AAX and standalone framework, UI and host integration | AGPLv3 or commercial; this project uses the AGPLv3 option |
 | [nsfplay](https://bbbradsmith.github.io/nsfplay/) | NSF decoding: the 6502, the APU and DPCM, and the expansion chips | "You may reuse this code without restriction" (see `libs/nsfplay/README-nsfplay.txt`) |
-| [inih](https://github.com/benhoyt/inih) | INI parser for configuration — **no longer built** | BSD-3-Clause |
-| [wingetopt](https://github.com/alex85k/wingetopt) | getopt for the MSVC command-line build — **no longer built** | ISC, with a BSD-3-Clause part |
-| [zlib](https://zlib.net/) 1.3.1 | DEFLATE for `.vgz` | zlib |
+| [zlib](https://zlib.net/) 1.3.1 | DEFLATE for `.vgz` and compressed GYMX data | zlib |
 | [CPM.cmake](https://github.com/cpm-cmake/CPM.cmake) | build-only dependency manager; not shipped | MIT |
 
-libvgm and nsfplay are vendored under `libs/` and built by the root `CMakeLists.txt`; JUCE and zlib
-are fetched by CPM at configure time. The pinned JUCE version is `JUCE_TAG` in
-`plugin/CMakeLists.txt`. inih and wingetopt are still on disk because their upstream revisions and
-licences live with them, but nothing builds them any more — they served the command-line player,
-which is gone.
+libvgm and nsfplay are vendored under `libs/` and built by the root `CMakeLists.txt`; JUCE is
+pinned by `JUCE_TAG` in `plugin/CMakeLists.txt` and zlib by `LIBVGM_ZLIB_TAG` in
+`libs/libvgm/utils/CMakeLists.txt`, both fetched by CPM at configure time.
 
 ## Subscribe
 

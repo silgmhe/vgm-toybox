@@ -6,8 +6,8 @@ language: English
 // them. Comments and blank lines are ignored by the parser.
 
 "about.bilibili" = "BiliBili: ";
-"about.credit" = "by silgmhe - built on VGMPlay and libvgm by Valley Bell and contributors.";
-"about.description" = "A chiptune player for VGM, VGZ, S98, DRO and GYM songs.";
+"about.credit" = "by silgmhe - built on VGMPlay and libvgm by Valley Bell and contributors, and NSFPlay by Brad Smith and contributors.";
+"about.description" = "A chiptune player for VGM, VGZ, S98, DRO, GYM and NSF songs.";
 "about.github" = "GitHub: ";
 "about.license" = "Licensed under the AGPL-3.0-or-later.";
 "about.version" = "Version {0}   -   commit {1}";

@@ -667,9 +667,10 @@ namespace
 
 int SettingsStore::getNsfDurationSeconds (void) const
 {
-	// Three minutes by default: an NSF header has no length, so the only honest source is a number
-	// the user can see and change. Clamped on read, like every other number here, so a hand-edited
-	// file cannot produce a seek bar that lies.
+	// Five minutes by default (SettingsDefaults::nsf::defaultDurationSeconds): an NSF header has
+	// no length, so the only honest source is a number the user can see and change. Clamped on
+	// read, like every other number here, so a hand-edited file cannot produce a seek bar that
+	// lies.
 	return juce::jlimit (nsf::minDurationSeconds, nsf::maxDurationSeconds,
 						 file->getIntValue (kNsfDurationKey, nsf::defaultDurationSeconds));
 }

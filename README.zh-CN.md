@@ -6,11 +6,13 @@
 
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 
-一个 chiptune 音乐播放器，既是 **VST3 / AU 插件**，也是独立程序，基于 [libvgm](https://github.com/ValleyBell/libvgm.git) 构建。可读 `.vgm`、`.vgz`、`.s98`、`.dro`、`.gym`（以及 `.m3u` 播放列表），会列出曲子用到的每一种芯片，并给每个芯片声道一条独立混音条。最多 64 路立体声输出总线，一首曲子可以一次录成分轨。
+一个 chiptune 音乐播放器，既是 **VST3 / AU 插件**（另有面向 Pro Tools 开发者版的未签名 AAX 构建），也是独立程序。播放由 [libvgm](https://github.com/ValleyBell/libvgm.git)（`.vgm`、`.vgz`、`.s98`、`.dro`、`.gym`）与 [NSFPlay](https://bbbradsmith.github.io/nsfplay/)（`.nsf`）驱动。
+
+每个芯片声道都有自己的混音条，播放页还能把音乐实时画成钢琴键盘或逐轨示波器。最多 64 路立体声输出总线让一首曲子可以一次录成分轨；插件还能按轨道输出 MIDI，采集到的采样与波表周期可以导出，或直接拖进其它乐器。
 
 ## 构建
 
-第三方库以源码形式随仓库提供，放在 `libs/` 下，没有子模块需要拉取。JUCE 与 zlib 由 CPM 拉取，版本固定在 `plugin/CMakeLists.txt`；zlib 编译一次，用于 `.vgz` 解压。
+第三方库以源码形式随仓库提供，放在 `libs/` 下，没有子模块需要拉取。JUCE（`plugin/CMakeLists.txt` 中的 `JUCE_TAG`）与 zlib（`libs/libvgm/utils/CMakeLists.txt` 中的 `LIBVGM_ZLIB_TAG`）由 CPM 在配置阶段拉取并缓存；zlib 用于 `.vgz` 与压缩的 GYMX 数据。
 
 ### Windows
 
@@ -71,7 +73,7 @@ cmake --build build --parallel
 
 去掉 `CMAKE_OSX_ARCHITECTURES` 就是本机构建；通用包是为了把 bundle 交给别人用。最低版本是 **macOS 10.15**，arm64 那一半是 11.0 —— 由 `CMakeLists.txt` 里的 `CMAKE_OSX_DEPLOYMENT_TARGET` 指定，因为不写的话它会跟着构建机的 SDK 走。
 
-产物落在 `build/plugin/VGMToybox_artefacts/Release/`：`VST3/VGMToybox.vst3`、`AU/VGMToybox.component` 与 `Standalone/VGMToybox.app`。
+产物落在 `build/plugin/VGMToybox_artefacts/Release/`：`VST3/VGMToybox.vst3`、`AU/VGMToybox.component`、`AAX/VGMToybox.aaxplugin`（未签名，仅供 Pro Tools 开发者版）与 `Standalone/VGMToybox.app`。
 
 ### Linux
 
@@ -93,10 +95,10 @@ cmake --build build --parallel
 
 ### 测试
 
-控制台测试是 `EXCLUDE_FROM_ALL`，要按名字请求，运行器是 `ctest`：
+控制台测试是 `EXCLUDE_FROM_ALL`，先构建统一的测试 bundle 目标，再跑 `ctest`：
 
 ```bash
-cmake --build build --target vgm_core_test vgm_ui_test vgm_app_test vgm_mixer_test
+cmake --build build --target console_tests
 ctest --test-dir build --output-on-failure
 ```
 
@@ -107,7 +109,74 @@ ctest --test-dir build --output-on-failure
 那个：它把一首真实的曲子渲染两遍，所以只有存在歌曲时才注册 —— 仓库自带
 `plugin/Tests/assets/minimal.vgm`，`-DTOYBOX_TEST_SONG=<file>` 可换成更大的曲子。
 
+仓库还带一个由 uv 管理的开发者工具工作区 `tools/`：在 Windows 上，
+`uv run --project tools toybox-build --test` 用 MSVC + Ninja 配置、构建、发布到 `dist/` 并运行
+CTest；`uv run --project tools pytest` 校验生成的测试资产。完整列表见 `tools/README.md`。
+
 ## 使用方法
+
+### 支持的格式
+
+| 扩展名 | 引擎 | 说明 |
+|---|---|---|
+| `.vgm`、`.vgz` | libvgm | Video Game Music 日志；`.vgz` 是 gzip 压缩的 `.vgm` |
+| `.s98` | libvgm | PC-98 音频日志 |
+| `.dro` | libvgm | DOSBox 原始 OPL 捕获 |
+| `.gym` | libvgm | Genesis YM2612 日志（原始格式与 GYMX 压缩格式） |
+| `.nsf` | NSFPlay | NES 音乐：2A03（两个脉冲、三角、噪声、DPCM）以及 VRC6、VRC7、FDS、MMC5、Sunsoft 5B 与 N163 扩展芯片 |
+
+歌曲可以用 **文件 → 打开歌曲...** 打开、直接拖到窗口里，或作为命令行参数交给独立程序。NSF
+头部没有时长且驱动会一直循环，所以 **设置 → NSF** 里设定歌曲长度（默认 5 分钟）、输出增益
+（默认 +8 dB），以及是否启用硬件的非线性混音（默认关闭：各声道线性相加；开启时每个声道按主机
+的混音曲线叠加，声音取决于其它声道在播什么）。**设置 → VGM** 中“自动识别无音轨并释放其播放实例”
+仅对 libvgm 播放的 VGM/VGZ 生效，用于在多芯片大日志上节省内存。
+
+### 视图
+
+播放页的上方固定显示曲目信息与芯片静音卡片，下方固定显示走带控制；**视图** 菜单（Ctrl+1/2/3）
+切换中间的内容区：
+
+- **混音器（Mixer）**——每个芯片声道一条混音条：电平、声像、静音/独奏、通道图标、输出总线选择器
+  与 MIDI 通道选择器。Master 条有总电平、静音、输出与合并后的 MIDI。标题栏可以开关混音器（关闭后
+  改用单一普通播放器，CPU 占用更低）、切换混音器的音频去直流，并提供 *Spread outputs* 与
+  *Merge to master* 路由快捷操作。混音器上方的芯片卡片可以整颗芯片静音。
+- **键盘（Keyboard）**——每个声道一行，按芯片分组：声道名、静音/独奏、当前音高、波形/波表预览、
+  点亮当前音的实时钢琴键盘以及电平表。八度范围随窗口宽度变化；**设置 → 键盘** 可选最低键、
+  关音延迟与超范围音符的箭头提示。能报告逐通道状态的芯片填充各行，其余显示提示。
+- **示波器（Oscilloscope）**——每条轨道一格，显示该轨道经过增益与静音/独奏之后、声像之前的
+  实时波形。每格带 M/S 按钮与常驻读数（如 `33 ms · 1.00×`）；Ctrl+滚轮 调该格窗口长度
+  （10–100 ms），Alt+滚轮 调可视化振幅（0.25× 到上限，默认 32×）。齿轮按钮打开
+  **设置 → 示波器**：列数、默认窗口长度、触发方式（峰值 / 上升沿 / 关闭）、配色（按通道类型 /
+  按芯片 / 单色 / 每个通道独立，每套主题 32 色）、刷新率（10–60 Hz）、去直流（仅显示）、
+  幅度归一化、滚轮步进百分比、最大振幅放大倍数（1–64×），以及静音/独奏排除后的显示（归零平直线
+  或冻结最后一帧）。混音器关闭时显示一张合并的「总混音」波形。暂停时保持最后一帧；停止与 seek
+  清空。
+
+### MIDI 输出
+
+在插件里，每条混音条的 MIDI 选择器把该通道的音符送到宿主的 MIDI 输出（默认关闭，可选通道
+1–16）；Master 条的选择器输出所有可听且启用了 MIDI 的轨道的合并结果。混音器标题栏可选择新歌
+默认的通道分配：每轨一个通道、全部合并到 Ch1、或关闭 MIDI。有音高的通道发 note 与 pitch bend；
+无音高的通道（噪声、采样）只发固定的单次触发音符。静音/独奏对 MIDI 的作用与音频完全一致；
+混音器关闭时不发任何 MIDI。MIDI 输出仅限实时，不支持导出 MIDI 文件，也不使用输入 MIDI。
+
+### 导出
+
+- **文件 → 导出 → All PCM Samples...** 会把当前歌曲采集到的全部 PCM/DPCM 采样与波表周期写成
+  WAV 文件，放进一个文件夹。菜单项保留历史名称；带存储波表的芯片除了采样外也会输出自己的周期
+  波形。**设置 → 导出** 可以限制采样长度、选择导出采样率（默认跟随宿主，或使用芯片自身采样率），
+  并控制波表拖拽产生的临时文件的清理。
+- **键盘**页的 **Export snapshot** 按钮打开一个对话框，导出该页显示的波表/采样形状：面向波表
+  合成器的单周期波表，或面向采样器的 A4 循环采样，可选位深与固定渲染音高。
+- 键盘页上的波形预览还可以直接 **拖入** 波表合成器或采样器，或拖到文件夹里保存快照。拖拽时会在
+  临时目录写一个 WAV；清理默认关闭。
+
+### 设置
+
+**设置** 遮罩用侧边栏集中管理偏好：**外观**（主题、界面字体）、**常规**（启动行为、设置文件夹、
+重绘诊断）、**语言**、**MIDI**（弯音范围、发送弯音、按采样根音移调）、**NSF**、**VGM**、**键盘**、
+**示波器**、**FM**（FM 音符在显示与导出时的渲染方式）、**导出**，以及独立版才有的 **音频**（音频/
+MIDI 设备对话框）。多数开关也会从同一份存储值出现在 **选项** 与 **主题** 菜单中。
 
 ### 独立程序
 
@@ -128,13 +197,13 @@ Linux 上是 `~/.config/VGMToybox`）：`settings.xml` 存放与插件共用的�
 
 1. 右键一首曲子，选 **打开方式** → **选择其他应用**；
 2. 选 `VGMToybox.exe`（第一次要靠 *更多应用* → *在这台电脑上查找其他应用* 找到它）；
-3. 勾选 **始终使用此应用**；`.vgz`、`.s98`、`.dro`、`.gym` 想要的话照做一遍。
+3. 勾选 **始终使用此应用**；`.vgz`、`.s98`、`.dro`、`.gym`、`.nsf` 想要的话照做一遍。
 
 Windows 按用户保存这个选择，改在 *设置* → *应用* → *默认应用* 里 —— 删掉文件夹就什么都不剩。另有两点：关联记的是路径，移动或替换可执行文件后双击会失效（留一份、升级时换那个文件）；启动时用不上交给它的曲子，程序会往 `%TEMP%\vgmtoybox-startup.log` 写一行说明 —— 正常启动什么都不写。
 
 默认情况下，双击的曲子会**交给已经打开的那个窗口**：它替换掉正在播的曲子，并把窗口提到前面，第二个进程直接退出、不画窗口。*设置* → *常规* → **复用已打开的窗口** 关掉之后，每次双击都会开自己的窗口 —— 想两首曲子对比时正是要这个。
 
-- **macOS** 永远不会给一个正在运行的 app 开第二份：Finder 把文档交给已经打开的那个，所以那里没有可切换的东西，设置页会把这件事写出来而不是给一个假开关。`.app` 已经声明了五种格式，*打开方式* 里能看到它（未签名，第一次要从右键菜单选 *打开*）。
+- **macOS** 永远不会给一个正在运行的 app 开第二份：Finder 把文档交给已经打开的那个，所以那里没有可切换的东西，设置页会把这件事写出来而不是给一个假开关。`.app` 已经声明了六种格式，*打开方式* 里能看到它（未签名，第一次要从右键菜单选 *打开*）。
 - **Linux** 没有接这条路径（JUCE 的跨进程投递在那里是空实现），所以设置项不显示，每次启动都是独立进程。
 - 没能用上的投递会在 `%TEMP%\vgmtoybox-second-instance.log` 留一行，和上面那次启动日志同一个意图。
 
@@ -183,6 +252,9 @@ id: zh-Hans
 范围一行会变灰但保留数值，开关打开时还是原来的值。播放中关掉开关时，引擎会给被自己带偏的通道补发一次
 居中消息，免得这个模式把残留的颤音当成永久的失谐。
 
+**按采样根音移调**（默认开启）会把从采样自身字节测得的根音加到寄存器要求的移调上；关闭后按文档化的
+参考速率公式放置采样声部。切换会重新加载当前歌曲并保持位置。
+
 ### 在 DAW 里
 
 把 bundle 复制到插件目录并重新扫描：
@@ -205,11 +277,13 @@ id: zh-Hans
 2. **分配通道条**：点混音条标题栏的 *spread outputs*（第 1 条 → `Out 1/2`，第 2 条 → `Out 3/4`，…），不合适的再逐条在输出选择器里改 —— 或者全部送到 master 总线，路由不动。
 3. **每条总线在宿主里开一条轨，录制。** 每个芯片声道落到自己的轨道上，路由选择会被记成下次加载曲子时的默认值。
 
-每条通道条都是独立的 libvgm 实例，所以分轨加起来正好等于你听到的混音 —— `vgm_mixer_test` 保证这个求和是逐样本一致的。
+每条通道条都由引擎单独渲染——libvgm 后端为每个通道跑一个播放实例，NSF 后端则用一份仿真渲染所有
+声道——所以分轨加起来正好等于你听到的混音 —— `vgm_mixer_test` 保证这个求和是逐样本一致的。
 
 ### 关闭 mixer
 
-走的是 libvgm 原本的混音，其单位增益求和与 mixer 的逐样本一致。
+改用单一普通播放器：VGM 系文件走 libvgm 原本的混音，NSF 走单份仿真。其单位增益求和与 mixer 的
+一致，CPU 占用更低。
 
 ## 许可证
 
@@ -226,12 +300,12 @@ VGMToybox 建立在以下上游项目之上。它们各自的许可证适用于�
 | [libvgm](https://github.com/ValleyBell/libvgm) | VGM/VGZ/S98/DRO/GYM 解码、芯片仿真与播放 | 按文件：BSD-3-Clause、GPL-2.0 / GPL-2.0-or-later、LGPL-2.1-or-later、MIT；见各文件头 |
 | [JUCE](https://github.com/juce-framework/JUCE) 8.0.9 | VST3/AU/AAX 与独立程序框架、UI 和宿主集成 | AGPLv3 或商业；本项目使用 AGPLv3 |
 | [nsfplay](https://bbbradsmith.github.io/nsfplay/) | NSF 解码：6502、APU 与 DPCM，以及扩展芯片 | "You may reuse this code without restriction"（见 `libs/nsfplay/README-nsfplay.txt`） |
-| [inih](https://github.com/benhoyt/inih) | 配置文件 INI 解析 —— **已不参与构建** | BSD-3-Clause |
-| [wingetopt](https://github.com/alex85k/wingetopt) | MSVC 命令行构建使用的 getopt —— **已不参与构建** | ISC，含 BSD-3-Clause 部分 |
-| [zlib](https://zlib.net/) 1.3.1 | `.vgz` 使用的 DEFLATE | zlib |
+| [zlib](https://zlib.net/) 1.3.1 | `.vgz` 与压缩 GYMX 数据使用的 DEFLATE | zlib |
 | [CPM.cmake](https://github.com/cpm-cmake/CPM.cmake) | 仅构建期依赖管理，不随二进制分发 | MIT |
 
-libvgm 与 nsfplay 以源码形式放在 `libs/` 下，由根 `CMakeLists.txt` 构建；JUCE 与 zlib 由 CPM 在配置阶段拉取。JUCE 的固定版本是 `plugin/CMakeLists.txt` 中的 `JUCE_TAG`。inih 与 wingetopt 仍留在磁盘上，因为它们的上游版本与许可证随目录保存，但已经没有任何东西构建它们——它们服务于已被移除的命令行播放器。
+libvgm 与 nsfplay 以源码形式放在 `libs/` 下，由根 `CMakeLists.txt` 构建；JUCE 的版本固定在
+`plugin/CMakeLists.txt` 的 `JUCE_TAG`，zlib 固定在 `libs/libvgm/utils/CMakeLists.txt` 的
+`LIBVGM_ZLIB_TAG`，两者都在配置阶段由 CPM 拉取。
 
 ## 关于作者
 
