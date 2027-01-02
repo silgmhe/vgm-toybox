@@ -285,50 +285,54 @@ jobs:
         VST3, Audio Unit (macOS only) and standalone builds for Windows, macOS and Linux - x64 and
         arm64 on Windows and Linux, and one universal bundle for macOS.
 
-        **New: S98, DRO and GYM songs now show the same panels, MIDI and exports as VGM.** All
-        three formats already played through libvgm, but their panels, MIDI list and sample
-        exports were empty. Each now has its own loader into the same SongIr - dispatched on the
-        player libvgm actually chooses, so playback and analysis read one command stream:
+        **New: NSF (NES) music plays in the plugin and standalone.** \`.nsf\` files now run on
+        NSFPlay alongside libvgm's VGM, S98, DRO and GYM support, with the 2A03 (pulse, triangle,
+        noise, DPCM) and the VRC6, VRC7, FDS, MMC5, Sunsoft 5B and N163 expansion chips. Since an
+        NSF has no length in its header, **Settings > NSF** sets the song length (5 minutes by
+        default), the output gain (+8 dB by default) and whether the hardware's non-linear mixer
+        is used (off by default).
 
-        - **S98** (versions 0-3): YM2149/AY-8910, YM2203, YM2612, YM2608, YM2151, YM2413, YM3526,
-          YM3812, YMF262 and SN76489 rows, MIDI notes and exports; on the YM2608 the ADPCM-B data
-          port is rebuilt in memory so its samples export like VGM's.
-        - **DRO (DOSBox Raw OPL)** v0, v1 and v2: OPL2, DualOPL2 and OPL3 (including the OPL3
-          upgrade detected from the \`0x105\` initialization register), with the chips' rows and
-          MIDI notes. DRO carries no PCM samples.
-        - **GYM (Genecyst)**: YM2612 (6 FM + DAC) and SN76489 (3 tones + noise). GYM has no PCM
-          block, so the \`0x2A\` stream itself becomes the DAC sample bank (gated on the DAC enable
-          bit), split by the same 512-sample pause rule as VGM; real songs therefore export their
-          DAC passages as long recordings, and long ones are cut at the export limit.
+        **New: Oscilloscope view and Keyboard colour modes.** View (Ctrl+1/2/3) now offers three
+        content views:
+        - **Oscilloscope**: one tile per track after gain and mute/solo, before pan, with per-tile
+          M/S buttons and a readout; Ctrl+wheel changes that tile's window (10-100 ms), Alt+wheel
+          its visual amplitude (up to the configured ceiling, 32x by default). **Settings >
+          Oscilloscope** picks columns, window, trigger (peak / rising / off), colour mode,
+          refresh rate (10-60 Hz), DC removal, normalisation, wheel steps, max zoom and the
+          muted-tile display (flat line or frozen frame). With the mixer off it shows one combined
+          Mix wave.
+        - **Keyboard**: rows, their waveforms, lit keys, hover ring and meters take the channel
+          colour from a shared 32-colour palette (**Settings > Keyboard** picks channel type /
+          chip / single / one per channel). The auto-ranging keyboard is drawn in one visible
+          window, so it no longer tears when a note extends the range, and a fixed start note can
+          be chosen and keeps the shift controls inert.
 
-        **Fix: a dragged DAC sample plays at the right speed.** Dragging a long YM2612 DAC run out
-        of the keyboard page used to write a file sped up by up to 30x (the row kept a
-        display-thinned copy of the wave while the rate described the full run), while
-        File > Export wrote the correct one. Both now use the whole run; FM model exports were
-        unaffected.
+        **New: Mixer peak-hold lines, coloured strips and a Mixer settings page.** Each meter draws
+        a thin, semi-transparent peak-hold line above the bar (held 1 s then falling at 24 dB/s by
+        default, turning to the warning colour above 0 dBFS); clicking a meter, pausing, stopping
+        or changing song clears it to zero and it stays hidden until a new peak. Track strips take
+        their channel colour from the same 32-colour palette on the pan arc and fader fill, while
+        the master keeps the accent; a centred pan draws no arc. **Settings > Mixer** sets the
+        colour mode, peak-hold time (0-3000 ms) and fall speed (6-120 dB/s).
 
-        **The developer tools moved to Python.** The PowerShell and Batch scripts are gone: the
-        31 test-asset generators live in a uv project under \`tools/\`
-        (\`uv run --project tools toybox-assets\`), together with \`toybox-build\`,
-        \`toybox-rip-baseline\` and \`toybox-qsound-probe\`; \`pytest\` checks every generated asset
-        byte for byte. CI builds with plain CMake and Ninja on all three platforms (no uv is
-        installed for builds; uv only runs the asset checks), and \`libvgm/utils\` now orders
-        \`zlibstatic\` before \`vgm-utils\` so a clean default Visual Studio build links.
+        **New: the standalone window and its dialogs follow the app theme.** The Windows 11 title
+        bar, the Windows 10 fallback and the macOS window appearance follow the chosen palette,
+        and the Choose Font and Audio/MIDI Settings dialogs are themed to match.
 
-        **Also here:** the tool workspace, CI wording and README build instructions (plain CMake
-        and MSVC, Ninja optional, with proxy guidance for CPM) were updated in the same cycle,
-        and the S98/DRO/GYM review fixes are included (the raw-GYM heuristic checks libvgm's first
-        0x200 bytes, a truncated DRO header names itself, and the test gaps are closed).
+        **Fixes:** Settings dropdowns now open with one compact popup row height (Keyboard and
+        Mixer boxes match the other pages instead of opening oversized menus), and the Mixer page's
+        explanation takes the secondary text colour from the moment it is built. Settings pages
+        share one row table and numeric slider builder, so a new row no longer needs items in
+        several lists. The keyboard range and mixer review fixes from earlier this cycle are
+        included.
 
         **Upgrading:** no project-format change - saved projects open as before, and the new
-        formats only fill in visualisation, MIDI and exports for files that already played. If
-        you built from source with \`build.ps1\` or \`build.bat\`, those scripts are removed:
-        configure with CMake as the README describes (Visual Studio or Ninja), or use
-        \`uv run --project tools toybox-build\`. Projects from 0.0.5 or older still need the song
-        loaded again, as 0.1.0 said: since then the song travels *inside* the project as data, so
-        a project opens on a machine that never saw the file, and a restored project always
-        comes up **stopped at the top** of the song. A song over 16 MB is not embedded (it would
-        not fit a project file sanely); everything else is restored and the song can be reloaded.
+        format, views and settings only add to what already played. Projects from 0.0.5 or older
+        still need the song loaded again, as 0.1.0 said: since then the song travels *inside* the
+        project as data, so a project opens on a machine that never saw the file, and a restored
+        project always comes up **stopped at the top** of the song. A song over 16 MB is not
+        embedded (it would not fit a project file sanely); everything else is restored and the
+        song can be reloaded.
 
         **Installing**
         - Windows: put \`VGMToybox.vst3\` in \`C:\\Program Files\\Common Files\\VST3\`, or run \`VGMToybox.exe\`.
